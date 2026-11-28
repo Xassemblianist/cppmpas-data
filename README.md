@@ -185,6 +185,18 @@ compared with `refcompare` (0 differences in every case file):
 - rgv48l-001 = rgv48l-002 (run 46114186647, 127 files);
 - rg120l-001 = rg120l-002 (run 46128266028, 164 files).
 
+MPAS's own default configuration on x1.40962 (ci/rgdef/README.md, ci/rgdt/README.md), same build asset and runners:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgdef-001` | RGDEF (24 h, generated defaults) | 46182813541 | AMD EPYC 9V74 | 6577032840 B (4 parts) | `8b2abfbd2d823c5f65bd93a8de6992a07e756f9b9183026a0ac8dc0e113aa534` |
+| `mpas842-dbl-rgdef-002` | RGDEF | 46187040640 | Intel Xeon 6975P-C | 6577032855 B (4 parts) | `0a6a0616142a1e7c0c3dc97274adf7f4020bde87978d28f91fa5936cb385f76f` |
+| `mpas842-dbl-rgdt-001` | RGDT (6 h, dt 480 s, 09 UTC) | 46184265406 | Intel Xeon 6975P-C | 5321963870 B (3 parts) | `61adf4dc3bca93540ab55dfdee53471e3ab1d3e36d38fc30935d4c6617c3066f` |
+| `mpas842-dbl-rgdt-002` | RGDT | 46182562727 | AMD EPYC 7763 | 5321963676 B (3 parts) | `427c45023e1dec471df036f589e0fce0ddac9d0e8f6e342390e0758085155b06` |
+
+- rgdef-001 = rgdef-002 (run 46199829997, 162 files, 28 NetCDF);
+- rgdt-001 = rgdt-002 (run 46191451387, 153 files, 19 NetCDF).
+
 The 60-km mesh (163842 cells) needs more memory than the runner has: one-rank `atmosphere_model` is killed at
 15.25 GB resident without swap, so RG60 and RG60L run with a 40 GiB swap file and a capped container
 (`ci/host.sh`, ci/rg60/README.md), which makes a step take about 200 s. With that, NCAR's smallest
