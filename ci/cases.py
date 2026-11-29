@@ -81,9 +81,17 @@ CASES = {
     # writing x1.10242.sfc_update.nc; the model runs read it through the 'surface' stream every 6 h. A restart phase
     # continues the forecast from its 24:00 checkpoint to 48:00 (RESTART_CASES).
     "RGSST": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    # RGOV and RGOFF: RG's mesh and init with RGSST's package (MPAS's generated default namelist and streams, RGDEF's)
+    # for 24 h, with overrides of the mesoscale_reference suite (ci/rgov/README.md, ci/rgoff/README.md). RGOV: the
+    # radiation, convection and PBL intervals changed and the accumulated rain and radiation buckets on; RGOFF: the
+    # convection, the GWDO and the cloud fraction off (cld_incidence), the table background and snow albedo, and the
+    # YSU top-down mixing. Both write the restart every 12 h and continue from 12:00 to 24:00 in a restart phase
+    # (RESTART_CASES).
+    "RGOV": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    "RGOFF": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
 }
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
-            "RGDEF", "RGDT", "RGL", "RGSST", "RGCP120")
+            "RGDEF", "RGDT", "RGL", "RGSST", "RGCP120", "RGOV", "RGOFF")
 CP_CASES = ("RGCP", "RGCP24", "RGCP120")
 STATIC_CASES = ("RGVR", "RGVRL", "RGV48", "RGV48L")
 # Long cases: (forecast seconds, history interval seconds); one restart one step after the midpoint.
@@ -100,11 +108,13 @@ LONG_CASES = {
     "RGDT": (6 * 3600, 6 * 3600),
     "RGL": (86400, 6 * 3600),
     "RGSST": (2 * 86400, 6 * 3600),
+    "RGOV": (86400, 6 * 3600),
+    "RGOFF": (86400, 6 * 3600),
 }
 # Cases whose forecast runs the package's streams.atmosphere unchanged (the generated defaults): no stream interval
 # is set, and the restart is the package's own (RGDEF: output_interval 1_00:00:00, written at the end of the 24 h;
 # RGSST: at 24:00 and at the end of its 48 h).
-DEFAULT_STREAM_CASES = ("RGDEF", "RGL", "RGSST")
+DEFAULT_STREAM_CASES = ("RGDEF", "RGL", "RGSST", "RGOV", "RGOFF")
 # Long cases on the 163842-cell meshes run no 10-step bisection phase (their short case has it), so that the two
 # trials' forecasts fit in one runner job.
 NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24")
@@ -123,7 +133,12 @@ NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24")
 # diagnostics every 3 h after it (27:00 ... 48:00; the forecast's history at 30:00, 36:00, 42:00 and 48:00 is compared
 # in continuity.txt) and its checkpoint at the end. On the restart MPAS anchors the 'surface' stream's input alarm and
 # the physics SST-update alarm at the restart time too.
-RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "RGSST": (86400, 3 * 3600, 86400)}
+# RGOV and RGOFF restart from their 12:00 checkpoint (the package's restart every 12 h) and run to 24:00 with history
+# and diagnostics every 3 h and the checkpoint at the end. RGOV's alarms of 20 min (SW radiation), 30 min (convection)
+# and 1 h (LW radiation) keep their phase at 12:00; its 50-min bucket alarm does not (43200 s is not a multiple of
+# 3000 s), so its restart run need not continue the forecast bit for bit (continuity.txt records it).
+RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "RGSST": (86400, 3 * 3600, 86400),
+                 "RGOV": (43200, 3 * 3600, 43200), "RGOFF": (43200, 3 * 3600, 43200)}
 RESTART_PHASE = "restart"
 # One-rank atmosphere_model on a 163842-cell mesh needs more than a standard runner's 16 GB of memory (rg60-001
 # attempt, run 46066643405: killed at 15.25 GB resident, before the first step), so ci/host.sh adds a swap file of this
@@ -141,6 +156,7 @@ RG_PACKAGES.update({case: ("rgv48", "x5.30210.graph.info") for case in ("RGV48",
 RG_PACKAGES.update({"RGDEF": ("rgdef", "x1.40962.graph.info"), "RGDT": ("rgdt", "x1.40962.graph.info")})
 RG_PACKAGES.update({"RGL": ("rgl", "rgl.graph.info")})
 RG_PACKAGES.update({"RGSST": ("rgsst", "x1.10242.graph.info")})
+RG_PACKAGES.update({"RGOV": ("rgov", "x1.10242.graph.info"), "RGOFF": ("rgoff", "x1.10242.graph.info")})
 # Limited-area cases: the first-guess files of the lbc phase, as (release-safe name in `inputs`, the name
 # init_atmosphere case 9 reads: config_met_prefix and the time), every config_fg_interval seconds from the start time
 # to config_stop_time of namelist.init_atmosphere.lbc. The 00 UTC file is RG's analysis (RG_MET); the others are the
