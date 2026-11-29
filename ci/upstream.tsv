@@ -27,3 +27,12 @@ RGL	rg-gfs-20261012T06.wps	WPS 4.6.0 ungrib of NCEP GFS 2026-10-12 00 UTC cycle 
 RGL	rg-gfs-20261012T12.wps	WPS 4.6.0 ungrib of NCEP GFS 2026-10-12 00 UTC cycle (gfs.0p25 f012), Vtable.GFS; local file FILE:2026-10-12_12
 RGL	rg-gfs-20261012T18.wps	WPS 4.6.0 ungrib of NCEP GFS 2026-10-12 00 UTC cycle (gfs.0p25 f018), Vtable.GFS; local file FILE:2026-10-12_18
 RGL	rg-gfs-20261013T00.wps	WPS 4.6.0 ungrib of NCEP GFS 2026-10-12 00 UTC cycle (gfs.0p25 f024), Vtable.GFS; local file FILE:2026-10-13_00
+RGSST	rgsst-gfs-sfc-20261012T00.wps	WPS 4.6.0 ungrib of NCEP GFS 2026-10-12 00 UTC cycle (gfs.0p25 f000), Vtable.GFS reduced to SEAICE, LANDSEA, SKINTEMP; local file SST:2026-10-12_00
+RGSST	rgsst-gfs-sfc-20261012T06.wps	WPS 4.6.0 ungrib of NCEP GFS 2026-10-12 00 UTC cycle (gfs.0p25 f006), Vtable.GFS reduced to SEAICE, LANDSEA, SKINTEMP; local file SST:2026-10-12_06
+RGSST	rgsst-gfs-sfc-20261012T12.wps	WPS 4.6.0 ungrib of NCEP GFS 2026-10-12 00 UTC cycle (gfs.0p25 f012), Vtable.GFS reduced to SEAICE, LANDSEA, SKINTEMP; local file SST:2026-10-12_12
+RGSST	rgsst-gfs-sfc-20261012T18.wps	WPS 4.6.0 ungrib of NCEP GFS 2026-10-12 00 UTC cycle (gfs.0p25 f018), Vtable.GFS reduced to SEAICE, LANDSEA, SKINTEMP; local file SST:2026-10-12_18
+RGSST	rgsst-gfs-sfc-20261013T00.wps	WPS 4.6.0 ungrib of NCEP GFS 2026-10-12 00 UTC cycle (gfs.0p25 f024), Vtable.GFS reduced to SEAICE, LANDSEA, SKINTEMP; local file SST:2026-10-13_00
+RGSST	rgsst-gfs-sfc-20261013T06.wps	WPS 4.6.0 ungrib of NCEP GFS 2026-10-12 00 UTC cycle (gfs.0p25 f030), Vtable.GFS reduced to SEAICE, LANDSEA, SKINTEMP; local file SST:2026-10-13_06
+RGSST	rgsst-gfs-sfc-20261013T12.wps	WPS 4.6.0 ungrib of NCEP GFS 2026-10-12 00 UTC cycle (gfs.0p25 f036), Vtable.GFS reduced to SEAICE, LANDSEA, SKINTEMP; local file SST:2026-10-13_12
+RGSST	rgsst-gfs-sfc-20261013T18.wps	WPS 4.6.0 ungrib of NCEP GFS 2026-10-12 00 UTC cycle (gfs.0p25 f042), Vtable.GFS reduced to SEAICE, LANDSEA, SKINTEMP; local file SST:2026-10-13_18
+RGSST	rgsst-gfs-sfc-20261014T00.wps	WPS 4.6.0 ungrib of NCEP GFS 2026-10-12 00 UTC cycle (gfs.0p25 f048), Vtable.GFS reduced to SEAICE, LANDSEA, SKINTEMP; local file SST:2026-10-14_00
