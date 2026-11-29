@@ -197,6 +197,16 @@ MPAS's own default configuration on x1.40962 (ci/rgdef/README.md, ci/rgdt/README
 - rgdef-001 = rgdef-002 (run 46199829997, 162 files, 28 NetCDF);
 - rgdt-001 = rgdt-002 (run 46191451387, 153 files, 19 NetCDF).
 
+The convection_permitting suite on x1.40962 (ci/rgcp/README.md, RGCP120), same build asset and runners:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgcp120-001` | RGCP120 (steps, 24 h, dt 720 s) | 46226461940 | Intel Xeon 6975P-C | 8332772535 B (5 parts) | `690c5dbdd23d4d7a1a1f4405d51cab09ce943b9e3762aea5f423ef47a2920f78` |
+| `mpas842-dbl-rgcp120-002` | RGCP120 | 46226464070 | AMD EPYC 7763 | 8332772445 B (5 parts) | `7828e807b496412de6987e0b95b069889e543b99de643b818f2f902601c60943` |
+
+- rgcp120-001 = rgcp120-002 (run 46244323648, 193 files, 32 NetCDF). The two runs took 3 h 06 min (Intel) and
+  3 h 54 min (AMD) for both trials.
+
 The 60-km mesh (163842 cells) needs more memory than the runner has: one-rank `atmosphere_model` is killed at
 15.25 GB resident without swap, so RG60 and RG60L run with a 40 GiB swap file and a capped container
 (`ci/host.sh`, ci/rg60/README.md), which makes a step take about 200 s. With that, NCAR's smallest
