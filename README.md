@@ -287,6 +287,22 @@ Phases: init, the 10-step phase, the 24 h forecast (history every 6 h, diagnosti
   87 common variables of the 24:00 checkpoint). RGOV's does not (47 of 99 variables differ at 18:00 and 24:00): on the
   restart MPAS starts the 50-min bucket alarm again at 12:00, which is not a ring time of the forecast's.
 
+## Kain-Fritsch reference
+
+RGKF (ci/rgkf/README.md) runs RGOV's set-up (x1.10242, RG's init, RGSST's package for 24 h, the restart every 12 h,
+a restart run from 12:00 to 24:00) with only `config_convection_scheme = 'cu_kain_fritsch'` added; MPAS needs no other
+change. Same build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgkf-001` | RGKF (24 h, restart from 12:00) | 46250176525 | AMD EPYC 9V45 | 2744371091 B (2 parts) | `37f1ee5df169aafa2babb4a98795b66286cf4f1b555ac84eba2785ad4e1ba525` |
+| `mpas842-dbl-rgkf-002` | RGKF | 46250280660 | Intel Xeon 6975P-C | 2744371144 B (2 parts) | `b51526eef0c6db4a743c186dd3f309e89fc8753ff836b141bf47ae4cae535183` |
+
+- Each run's two trials were identical (38 NetCDF files).
+- rgkf-001 = rgkf-002 (`refcompare` run 46255456973): 229 files, 38 NetCDF, 0 differences.
+- `continuity.txt`: the restart run equals the uninterrupted forecast (0 of 99 history variables at 18:00 and 24:00;
+  the 24:00 checkpoint's common variables equal the history).
+
 ## Dispatch
 
 `mpas-build` must exist as a release before the first build. Dispatch the references from the same commit
