@@ -221,6 +221,34 @@ writing `lbc/lbc.*.nc`), the 10-step phase and a 24 h forecast with MPAS's gener
 - each run's two trials were identical (33 NetCDF files); rgl-001 = rgl-002 (`refcompare` run 46212228771, 181 files,
   33 NetCDF, 0 differences).
 
+## SST-update reference
+
+RGSST (ci/rgsst/README.md) runs on x1.10242 with RG's init (case 7) and `config_sst_update`,
+`config_sstdiurn_update` and `config_deepsoiltemp_update` set to true. It uses MPAS's generated default namelist and
+streams (RGDEF's), with the `surface` stream read every 6 h.
+
+Phases:
+
+1. `sfc`: init_atmosphere case 8 on the static file and the GFS SKINTEMP, SEAICE and LANDSEA fields every 6 h from
+   the 2026-10-12 00 UTC cycle, f000 to f048 (`rgsst-gfs-sfc-*.wps` in `inputs`). It writes
+   `sfc/x1.10242.sfc_update.nc`, 9 records.
+2. The 10-step phase.
+3. A 48 h forecast, with restarts at 24:00 and 48:00.
+4. A restart run from 24:00 to 48:00.
+
+The surface files are not in the package; their SHA-256 are in `provenance.json` (`sfc_first_guess_sha256`). Same
+build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgsst-001` | RGSST (48 h, restart from 24:00) | 46219363044 | AMD EPYC 7763 | 3544103697 B (2 parts) | `b97e8bd3239e0d1b1b52f1141844ed622aa0156e34e89b88a9e81d89caa2e8a9` |
+| `mpas842-dbl-rgsst-002` | RGSST | 46222323483 | Intel Xeon 6975P-C | 3544103684 B (2 parts) | `616390e843cff49d69262fcf1823e1f827e5d7551219adb67148b14fad38ab2c` |
+
+- Each run's two trials were identical (59 NetCDF files).
+- rgsst-001 = rgsst-002 (`refcompare` run 46230908934: 227 files, 59 NetCDF, 0 differences).
+- `continuity.txt`: the restart run equals the uninterrupted forecast. That holds for its history at 30:00, 36:00,
+  42:00 and 48:00 (0 of 99 variables differ) and for its 48:00 checkpoint (0 of 90 common variables).
+
 ## Dispatch
 
 `mpas-build` must exist as a release before the first build. Dispatch the references from the same commit
