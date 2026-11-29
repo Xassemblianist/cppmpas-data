@@ -31,7 +31,7 @@ quasi-uniform mesh x1.163842 (ci/rg60/README.md); RG120 and RG120L: on the 120-k
 RGV48 and RGV48L: on NCAR's 240-48 km variable-resolution mesh x5.30210, whose static fields MPAS's init_atmosphere
 computes in each trial from WPS geographic data (ci/rgv48/README.md). RGDEF: MPAS's own generated default namelist and streams on x1.40962
 (dt 720 s, config_len_disp from the mesh, 6 h history, 3 h diagnostics, daily restart) for 24 h, changed only in the
-start time (ci/rgdef/README.md); RGDT: the same with dt 480 s and a 09 UTC start, 6 h (ci/rgdt/README.md). RGVR and RGVRL, the same on the 92-25 km
+start time (ci/rgdef/README.md); RGDT: the same with dt 480 s and a 09 UTC start, 6 h (ci/rgdt/README.md); RGL: a limited-area forecast with lateral boundary conditions (below, ci/rgl/README.md). RGVR and RGVRL, the same on the 92-25 km
 x4.163842, are defined but do not fit in a runner job (ci/rgvr/README.md). Every run preloads CPPWRF's Intel libmvec log/log10
 (ci/mvec_intel, see ci/ref.py), because the physics' vectorised logs differ in the last bits between Intel and AMD
 CPUs; with it the references are the same on any runner.
@@ -203,6 +203,23 @@ The 60-km mesh (163842 cells) needs more memory than the runner has: one-rank `a
 variable-resolution mesh, 92-25 km x4.163842 (163842 cells, a 150 s step), would need about 8.4 h for its two
 trials, beyond the job limit (ci/rgvr/README.md), so the variable-resolution references use the 240-48 km
 x5.30210 of the MPAS tutorial.
+
+## Limited-area reference
+
+RGL (ci/rgl/README.md): a limited-area forecast on a 3621-cell circle of 3000 km around 40 N, 20 E, cut from
+x1.40962.static.nc by MPAS-Limited-Area v2.2 (`rgl_static.tar.gz` in `inputs`), with init_atmosphere case 7, a fifth
+phase `lbc` (case 9 on the trial's init file and the 6-hourly GFS forecast of the 2026-10-12 00 UTC cycle, f000-f024,
+writing `lbc/lbc.*.nc`), the 10-step phase and a 24 h forecast with MPAS's generated default namelist and streams,
+`config_apply_lbcs = true` and the `lbc_in` stream every 6 h. The first-guess files are not in the package (SHA-256 in
+`provenance.json`, `lbc_first_guess_sha256`). Same build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgl-001` | RGL (24 h, LBCs every 6 h) | 46207096491 | AMD EPYC 9V74 | 651259483 B (1 part) | `267145029750e74abd053265300f87d99d1241bc45bb82116647ba18c3870125` |
+| `mpas842-dbl-rgl-002` | RGL | 46210676042 | Intel Xeon 6975P-C | 651259560 B (1 part) | `53e74c3666521fe02c263946864155231d62d9f0db30788972d30588c433f063` |
+
+- each run's two trials were identical (33 NetCDF files); rgl-001 = rgl-002 (`refcompare` run 46212228771, 181 files,
+  33 NetCDF, 0 differences).
 
 ## Dispatch
 
