@@ -6,7 +6,7 @@
 
 <immutable_stream name="output"
                   type="output"
-                  filename_template="rgl.init.nc"
+                  filename_template="rgl.init.unused.nc"
                   packages="initial_conds"
                   output_interval="initial_only" />
 

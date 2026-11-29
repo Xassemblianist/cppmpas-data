@@ -41,7 +41,9 @@ The namelists and streams are RGDEF's (MPAS's own generated defaults, `ci/rgdef/
 - `streams.atmosphere`: the `lbc_in` stream reads every 6 h, `input_interval="6:00:00"` (generated: 3 h);
 - `namelist.init_atmosphere.lbc`, `streams.init_atmosphere.lbc` (the lbc phase): the init files with
   `config_init_case = 9`, `config_stop_time = '2026-10-13_00:00:00'`, `config_fg_interval = 21600`, the input
-  stream reading `rgl.init.nc` and the `lbc` stream writing every 6 h (`output_interval="6:00:00"`).
+  stream reading `rgl.init.nc`, the `lbc` stream writing every 6 h (`output_interval="6:00:00"`), and the `output`
+  stream renamed `rgl.init.unused.nc`: case 9 does not write it (its package `initial_conds` is off), but MPAS's
+  stream parser refuses an output stream with the input's file name.
 
 The boundaries are every 6 h because the GFS files at hand are the 6-hourly output of the 2026-10-12 00 UTC cycle
 (f000 is RG's analysis; f006, f012, f018 and f024 are `rg-gfs-20261012T06.wps` ... `rg-gfs-20261013T00.wps`, from
