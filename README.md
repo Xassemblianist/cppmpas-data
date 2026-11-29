@@ -303,6 +303,23 @@ change. Same build asset:
 - `continuity.txt`: the restart run equals the uninterrupted forecast (0 of 99 history variables at 18:00 and 24:00;
   the 24:00 checkpoint's common variables equal the history).
 
+## Noah-MP reference
+
+RGNMP (ci/rgnmp/README.md) runs RGOV's set-up (x1.10242, RG's init, RGSST's package for 24 h, the restart every 12 h,
+a restart run from 12:00 to 24:00) with only `config_lsm_scheme = 'sf_noahmp'` added, the generated
+`&physics_lsm_noahmp` record keeping the Registry defaults of the 23 `config_noahmp_iopt_*` options; MPAS needs no other
+change (RG's init already holds Noah-MP's static soil fields, the build stages `NoahmpTable.TBL`). Same build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgnmp-001` | RGNMP (24 h, restart from 12:00) | 46256945476 | AMD EPYC 7763 | 2753244879 B (2 parts) | `baae9c0021abc22894b68718a27e2ac558721ef6124bae0ff2a7d745efde7842` |
+| `mpas842-dbl-rgnmp-002` | RGNMP | 46256947853 | Intel Xeon 6975P-C | 2753244931 B (2 parts) | `909a1b39a2e16c488a8f7b78d9572a556dd4e8bfe6395dea6f2c820d6c82b5c3` |
+
+- Each run's two trials were identical (38 NetCDF files).
+- rgnmp-001 = rgnmp-002 (`refcompare` run 46262503875): 238 files, 38 NetCDF, 0 differences.
+- `continuity.txt`: the restart run equals the uninterrupted forecast (0 of 99 history variables at 18:00 and 24:00;
+  the 24:00 checkpoint's common variables equal the history).
+
 ## Dispatch
 
 `mpas-build` must exist as a release before the first build. Dispatch the references from the same commit
