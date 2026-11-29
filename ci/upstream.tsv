@@ -21,3 +21,9 @@ GEOG	soilgrids.tar.bz2	https://www2.mmm.ucar.edu/wrf/src/wps_files/soilgrids.tar
 RG120	x1.40962_static.tar.gz	https://www2.mmm.ucar.edu/projects/mpas/atmosphere_meshes/x1.40962_static.tar.gz
 RGV48	x5.30210.tar.gz	https://www2.mmm.ucar.edu/projects/mpas/atmosphere_meshes/x5.30210.tar.gz
 GEOG	landuse_30s.tar.bz2	https://www2.mmm.ucar.edu/wrf/src/wps_files/landuse_30s.tar.bz2
+RGL	rgl_static.tar.gz	MPAS-Limited-Area v2.2 create_region on x1.40962.static.nc (x1.40962_static.tar.gz) with rgl.circle.pts; ci/rgl/README.md
+RGL	mpas-limited-area-657d897.tar.gz	https://codeload.github.com/MPAS-Dev/MPAS-Limited-Area/tar.gz/657d8970f67b612b5085fce19380fadb1d3f3693
+RGL	rg-gfs-20261012T06.wps	WPS 4.6.0 ungrib of NCEP GFS 2026-10-12 00 UTC cycle (gfs.0p25 f006), Vtable.GFS; local file FILE:2026-10-12_06
+RGL	rg-gfs-20261012T12.wps	WPS 4.6.0 ungrib of NCEP GFS 2026-10-12 00 UTC cycle (gfs.0p25 f012), Vtable.GFS; local file FILE:2026-10-12_12
+RGL	rg-gfs-20261012T18.wps	WPS 4.6.0 ungrib of NCEP GFS 2026-10-12 00 UTC cycle (gfs.0p25 f018), Vtable.GFS; local file FILE:2026-10-12_18
+RGL	rg-gfs-20261013T00.wps	WPS 4.6.0 ungrib of NCEP GFS 2026-10-12 00 UTC cycle (gfs.0p25 f024), Vtable.GFS; local file FILE:2026-10-13_00

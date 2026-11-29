@@ -142,8 +142,11 @@ def stage_trial(trial, target):
     shutil.copyfile(trial / "plan.json", target / "plan.json")
     (target / "package").mkdir()
     plan = json.loads((trial / "plan.json").read_text())
+    # the limited-area cases' first-guess files (4 GB) are inputs of the `inputs` release, whose SHA-256 the receipt
+    # lists (lbc_first_guess_sha256); the package holds the rest
+    skip = {plan["mesh"], *plan.get("lbc", {}).get("first_guess", [])}
     for path in sorted(package.iterdir()):
-        if path.name != plan["mesh"]:
+        if path.name not in skip:
             shutil.copyfile(path, target / "package" / path.name)
     patches = []
     for phase in cases.plan_phases(plan):
@@ -263,6 +266,11 @@ def main():
             "package_files_sha256": {p.name: sha256(p) for p in sorted((case_path / "package").iterdir())},
             "seconds": timings, "peak_rss_kib": peaks, "plan": plan,
         }
+        if case in cases.LBC_CASES:
+            receipt["cases"][case]["lbc_first_guess_sha256"] = {
+                release_name: sha256(downloads / release_name) for release_name, _ in cases.LBC_CASES[case][1]}
+            receipt["cases"][case]["region_tool_sha256"] = {
+                name: sha256(downloads / name) for name in ("mpas-limited-area-657d897.tar.gz",)}
         if plan.get("geog_datasets"):
             receipt["cases"][case]["geog_sha256"] = {
                 f"{name}.tar.bz2": sha256(downloads / f"{name}.tar.bz2") for name in plan["geog_datasets"]}

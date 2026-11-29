@@ -65,9 +65,15 @@ CASES = {
     # generated. RGDT: the same with config_dt = 480 s and a 09 UTC start, a 6 h forecast (ci/rgdt/README.md).
     "RGDEF": (7, "x1.40962_static.tar.gz", "x1.40962.static.nc"),
     "RGDT": (7, "x1.40962_static.tar.gz", "x1.40962.static.nc"),
+    # RGL: a limited-area forecast (ci/rgl/README.md). The regional static file rgl.static.nc was cut from NCAR's
+    # x1.40962.static.nc by MPAS-Limited-Area v2.2 (a circle of 3000 km around 40 N, 20 E, 3621 cells). The init reads
+    # it (case 7); a fifth phase, lbc, runs init_atmosphere case 9 on the trial's init file and the GFS first guess every
+    # 6 h (LBC_CASES); the forecast runs MPAS's generated default namelist and streams with config_apply_lbcs = true and
+    # the lbc_in stream reading the lbc phase's files.
+    "RGL": (7, "rgl_static.tar.gz", "rgl.static.nc"),
 }
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
-            "RGDEF", "RGDT")
+            "RGDEF", "RGDT", "RGL")
 CP_CASES = ("RGCP", "RGCP24")
 STATIC_CASES = ("RGVR", "RGVRL", "RGV48", "RGV48L")
 # Long cases: (forecast seconds, history interval seconds); one restart one step after the midpoint.
@@ -81,10 +87,11 @@ LONG_CASES = {
     "RGV48L": (12 * 3600, 3 * 3600),
     "RGDEF": (86400, 6 * 3600),
     "RGDT": (6 * 3600, 6 * 3600),
+    "RGL": (86400, 6 * 3600),
 }
 # Cases whose forecast runs the package's streams.atmosphere unchanged (the generated defaults): no stream interval
 # is set, and the restart is the package's own (RGDEF: output_interval 1_00:00:00, written at the end of the 24 h).
-DEFAULT_STREAM_CASES = ("RGDEF",)
+DEFAULT_STREAM_CASES = ("RGDEF", "RGL")
 # Long cases on the 163842-cell meshes run no 10-step bisection phase (their short case has it), so that the two
 # trials' forecasts fit in one runner job.
 NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24")
@@ -115,6 +122,18 @@ RG_PACKAGES.update({case: ("rgvr", "x4.163842.graph.info") for case in ("RGVR", 
 RG_PACKAGES.update({case: ("rg120", "x1.40962.graph.info") for case in ("RG120", "RG120L")})
 RG_PACKAGES.update({case: ("rgv48", "x5.30210.graph.info") for case in ("RGV48", "RGV48L")})
 RG_PACKAGES.update({"RGDEF": ("rgdef", "x1.40962.graph.info"), "RGDT": ("rgdt", "x1.40962.graph.info")})
+RG_PACKAGES.update({"RGL": ("rgl", "rgl.graph.info")})
+# Limited-area cases: the first-guess files of the lbc phase, as (release-safe name in `inputs`, the name
+# init_atmosphere case 9 reads: config_met_prefix and the time), every config_fg_interval seconds from the start time
+# to config_stop_time of namelist.init_atmosphere.lbc. The 00 UTC file is RG's analysis (RG_MET); the others are the
+# 6, 12, 18 and 24 h forecasts of the same GFS cycle (2026-10-12 00 UTC), from the same WPS 4.6.0 ungrib run.
+LBC_CASES = {"RGL": (21600, (("rg-gfs-20261012T00.wps", "FILE:2026-10-12_00"),
+                             ("rg-gfs-20261012T06.wps", "FILE:2026-10-12_06"),
+                             ("rg-gfs-20261012T12.wps", "FILE:2026-10-12_12"),
+                             ("rg-gfs-20261012T18.wps", "FILE:2026-10-12_18"),
+                             ("rg-gfs-20261013T00.wps", "FILE:2026-10-13_00")))}
+LBC_PHASE = "lbc"
+LBC_SUFFIX = ".lbc"  # namelist.init_atmosphere.lbc and streams.init_atmosphere.lbc
 # The WPS geographic data sets the static stage reads (mpas_init_atm_static.F, mpas_init_atm_gwd.F, for the default
 # config_*_data options): each tarball holds one top-level directory of that name, extracted under GEOG_DIR, which
 # namelist.init_atmosphere.static names as config_geog_data_path.
@@ -174,7 +193,7 @@ INITDUMP_FIELDS = (
 PHASES = ("init", "steps", "forecast")
 CP_PHASES = ("tables",) + PHASES
 STATIC_PHASES = ("static",) + PHASES
-INIT_CORE_PHASES = ("static", "init")  # run by init_atmosphere_model
+INIT_CORE_PHASES = ("static", "init", "lbc")  # run by init_atmosphere_model
 
 
 def plan_phases(plan):
@@ -262,6 +281,9 @@ def stage_rg(case, downloads, package):
     if not (package / mesh).is_file():
         raise ValueError(f"{archive} lacks the static file {mesh}")
     shutil.copyfile(downloads / RG_MET[0], package / flat_name(met_name(case)))
+    for release_name, name in LBC_CASES.get(case, (0, ()))[1]:
+        if name != met_name(case):
+            shutil.copyfile(downloads / release_name, package / flat_name(name))
     for item in sorted((CI_DIR / directory).iterdir()):
         if item.name.startswith(PACKAGE_PREFIXES):
             shutil.copyfile(item, package / item.name)
@@ -421,6 +443,9 @@ def prepare(case, downloads, build, trial):
                                  "diagnostics_template": flat_name(diagnostics.get("filename_template")),
                                  "start_time": stamp_of(restart_start),
                                  "input_restart": expand(restart_template, restart_start)})
+    if case in LBC_CASES:
+        plan.update(phases=["init", LBC_PHASE] + [p for p in plan_phases(plan) if p != "init"],
+                    lbc=stage_lbc(case, trial, package, init_file, atm_text, package_streams, forecast_seconds))
     if case in NO_STEPS_CASES:
         plan.update(phases=[phase for phase in plan_phases(plan) if phase != "steps"])
         for key in ("bisection_steps", "bisection_template", "bisection_fields", "initdump_template",
@@ -439,6 +464,9 @@ def prepare(case, downloads, build, trial):
             # The restart stream reads the forecast's checkpoint (mpas_atm_core.F:129-149); a restart run does not
             # read the input stream, whose file is linked as in the other phases.
             (run / restart_run["input_restart"]).symlink_to(Path("..") / "forecast" / restart_run["input_restart"])
+        for name in plan.get("lbc", {}).get("files", []):
+            # the lbc_in stream reads the lbc phase's files (filename_interval = input_interval)
+            (run / name).symlink_to(Path("..") / LBC_PHASE / name)
         for table in sorted((build / "tables").iterdir()):
             (run / table.name).symlink_to(table.resolve())
         for name in plan.get("thompson_tables", []):
@@ -492,6 +520,44 @@ def prepare(case, downloads, build, trial):
             continue
         tree.write(run / "streams.atmosphere", encoding="unicode")
     (trial / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+
+
+def stage_lbc(case, trial, package, init_file, atm_text, package_streams, forecast_seconds):
+    """The lbc phase of a limited-area case: init_atmosphere case 9 on the trial's init file and the first-guess files
+    every config_fg_interval seconds (mpas_init_atm_cases.F:301-361), writing the 'lbc' stream at the same interval.
+    Checks that its times cover the forecast and that the forecast's lbc_in stream reads exactly those files."""
+    every, mets = LBC_CASES[case]
+    run = trial / LBC_PHASE
+    run.mkdir()
+    (run / init_file).symlink_to(Path("..") / "init" / init_file)
+    for _, name in mets:
+        (run / flat_name(name)).symlink_to(Path("..") / "package" / name)
+    for name in ("namelist.init_atmosphere", "streams.init_atmosphere"):
+        shutil.copyfile(package / (name + LBC_SUFFIX), run / name)
+    text = (run / "namelist.init_atmosphere").read_text()
+    start = datetime.strptime(nml_value(atm_text, "config_start_time"), "%Y-%m-%d_%H:%M:%S")
+    stop = datetime.strptime(nml_value(text, "config_stop_time"), "%Y-%m-%d_%H:%M:%S")
+    if (int(nml_value(text, "config_init_case")) != 9 or int(nml_value(text, "config_fg_interval")) != every
+            or nml_value(text, "config_start_time") != stamp_of(start)
+            or stop != start + timedelta(seconds=forecast_seconds)):
+        raise ValueError(f"{case} lbc namelist must be case 9 every {every} s from the forecast start to its end")
+    times = [start + timedelta(seconds=s) for s in range(0, forecast_seconds + 1, every)]
+    if [name for _, name in mets] != [nml_value(text, "config_met_prefix") + ":" + stamp_of(m)[:13] for m in times]:
+        raise ValueError(f"{case} first-guess files do not match the lbc times")
+    streams = ET.parse(run / "streams.init_atmosphere").getroot()
+    if flat_name(stream(streams, "input").get("filename_template")) != init_file:
+        raise ValueError(f"{case} lbc phase does not read {init_file}")
+    output = stream(streams, "lbc")
+    template = output.get("filename_template")
+    if interval(output.get("output_interval")) != every or output.get("filename_interval") != "output_interval":
+        raise ValueError(f"{case} lbc stream does not write one file every {every} s")
+    lbc_in = stream(package_streams, "lbc_in")
+    if (lbc_in.get("filename_template") != template or interval(lbc_in.get("input_interval")) != every
+            or lbc_in.get("filename_interval") != "input_interval"
+            or nml_value(atm_text, "config_apply_lbcs").lower().strip(".") not in {"true", "t"}):
+        raise ValueError(f"{case} forecast does not apply the LBCs of the lbc phase")
+    return {"template": template, "interval_seconds": every, "files": [expand(template, m) for m in times],
+            "first_guess": [name for _, name in mets]}
 
 
 def stamp_of(moment):
@@ -579,6 +645,29 @@ def validate(trial):
     if len(start_stamps) != 1:
         raise ValueError(f"Init file has {len(start_stamps)} records")
     start = time_value(start_stamps[0])
+
+    lbc = plan.get("lbc")
+    if lbc:
+        # init_atmosphere case 9 wrote one file per interval, each one record at its time, descending from init; the
+        # model runs read those files
+        written = files_at(trial / LBC_PHASE, lbc["template"])
+        if [p.name for p in written] != lbc["files"]:
+            raise ValueError(f"{LBC_PHASE}/ wrote {[p.name for p in written]}, expected {lbc['files']}")
+        if offsets(written, start) != [timedelta(seconds=n * lbc["interval_seconds"]) for n in range(len(written))]:
+            raise ValueError(f"{LBC_PHASE}/ files do not hold one record every {lbc['interval_seconds']} s")
+        for path in written:
+            with nc.Dataset(path) as data:
+                if data.getncattr("parent_id").split("\n")[0].strip() != init_id:
+                    raise ValueError(f"{LBC_PHASE}/{path.name} does not descend from {plan['init_file']}")
+                missing = [f for f in ("lbc_u", "lbc_w", "lbc_rho", "lbc_theta", "lbc_qv") if f not in data.variables]
+            if missing:
+                raise ValueError(f"{LBC_PHASE}/{path.name} lacks {missing}")
+        for phase in plan_phases(plan):
+            if phase in INIT_CORE_PHASES:
+                continue
+            for name in lbc["files"]:
+                if (trial / phase / name).resolve() != (trial / LBC_PHASE / name).resolve():
+                    raise ValueError(f"{phase}/{name} does not read {LBC_PHASE}/{name}")
 
     has_steps = "steps" in plan_phases(plan)
     if not has_steps and (trial / "steps").exists():
