@@ -95,9 +95,15 @@ CASES = {
     # RGNMP: RG's mesh and init with RGSST's package for 24 h and config_lsm_scheme = 'sf_noahmp' (ci/rgnmp/README.md);
     # the restart every 12 h and a restart phase from 12:00 to 24:00 (RESTART_CASES), as RGOV.
     "RGNMP": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    # RGCFT: RG's mesh and init with RGSST's package for 24 h and config_radt_cld_scheme = 'cld_fraction_thompson'
+    # (ci/rgcft/README.md); RGSFC: the same with config_sfclayer_scheme = 'sf_monin_obukhov' (ci/rgsfc/README.md);
+    # the restart every 12 h and a restart phase from 12:00 to 24:00 (RESTART_CASES), as RGOV.
+    "RGCFT": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    "RGSFC": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
 }
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
-            "RGDEF", "RGDT", "RGL", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP")
+            "RGDEF", "RGDT", "RGL", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
+            "RGCFT", "RGSFC")
 CP_CASES = ("RGCP", "RGCP24", "RGCP120")
 STATIC_CASES = ("RGVR", "RGVRL", "RGV48", "RGV48L")
 # Long cases: (forecast seconds, history interval seconds); one restart one step after the midpoint.
@@ -118,11 +124,13 @@ LONG_CASES = {
     "RGOFF": (86400, 6 * 3600),
     "RGKF": (86400, 6 * 3600),
     "RGNMP": (86400, 6 * 3600),
+    "RGCFT": (86400, 6 * 3600),
+    "RGSFC": (86400, 6 * 3600),
 }
 # Cases whose forecast runs the package's streams.atmosphere unchanged (the generated defaults): no stream interval
 # is set, and the restart is the package's own (RGDEF: output_interval 1_00:00:00, written at the end of the 24 h;
 # RGSST: at 24:00 and at the end of its 48 h).
-DEFAULT_STREAM_CASES = ("RGDEF", "RGL", "RGSST", "RGOV", "RGOFF", "RGKF", "RGNMP")
+DEFAULT_STREAM_CASES = ("RGDEF", "RGL", "RGSST", "RGOV", "RGOFF", "RGKF", "RGNMP", "RGCFT", "RGSFC")
 # Long cases on the 163842-cell meshes run no 10-step bisection phase (their short case has it), so that the two
 # trials' forecasts fit in one runner job.
 NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24")
@@ -147,7 +155,8 @@ NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24")
 # 3000 s), so its restart run need not continue the forecast bit for bit (continuity.txt records it).
 RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "RGSST": (86400, 3 * 3600, 86400),
                  "RGOV": (43200, 3 * 3600, 43200), "RGOFF": (43200, 3 * 3600, 43200),
-                 "RGKF": (43200, 3 * 3600, 43200), "RGNMP": (43200, 3 * 3600, 43200)}
+                 "RGKF": (43200, 3 * 3600, 43200), "RGNMP": (43200, 3 * 3600, 43200),
+                 "RGCFT": (43200, 3 * 3600, 43200), "RGSFC": (43200, 3 * 3600, 43200)}
 RESTART_PHASE = "restart"
 # One-rank atmosphere_model on a 163842-cell mesh needs more than a standard runner's 16 GB of memory (rg60-001
 # attempt, run 46066643405: killed at 15.25 GB resident, before the first step), so ci/host.sh adds a swap file of this
@@ -168,6 +177,7 @@ RG_PACKAGES.update({"RGSST": ("rgsst", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGOV": ("rgov", "x1.10242.graph.info"), "RGOFF": ("rgoff", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGKF": ("rgkf", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGNMP": ("rgnmp", "x1.10242.graph.info")})
+RG_PACKAGES.update({"RGCFT": ("rgcft", "x1.10242.graph.info"), "RGSFC": ("rgsfc", "x1.10242.graph.info")})
 # Limited-area cases: the first-guess files of the lbc phase, as (release-safe name in `inputs`, the name
 # init_atmosphere case 9 reads: config_met_prefix and the time), every config_fg_interval seconds from the start time
 # to config_stop_time of namelist.init_atmosphere.lbc. The 00 UTC file is RG's analysis (RG_MET); the others are the
