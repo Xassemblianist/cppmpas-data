@@ -8,6 +8,16 @@ initial file is RG's, and RG's atmosphere streams and stream lists.
   the 3-hourly diag stream at 0 h, and one restart at 01:10.
 - RGCP24, like RG24: a 24 h forecast, history and diag every 3 h, one restart at 12:10.
 
+## RGCP120: the same suite on x1.40962
+
+RGCP120 is RG120 (`ci/rg120/README.md`: NCAR's 120-km mesh x1.40962, `config_dt = 720.0`,
+`config_len_disp = 120000.0`, RG's first-guess file) with the same one change, `config_physics_suite =
+'convection_permitting'`, and the tables phase. It runs as RGCP24 does: steps 0-10 with the bisection and initdump
+streams, then a 24 h forecast with history and diag every 3 h and one restart one step after 12 h (12:12).
+`config_dt = 720.0` is MPAS's default time step, the one for this mesh; the suite needs no other value there
+(Thompson runs n_microp = max(nint(720/90), 1) = 8 substeps, `mpas_atmphys_manager.F:686-693`; Grell-Freitas is
+scale-aware through `config_len_disp`). Its inputs are RG120's (`ci/inputs.sh`).
+
 ## Changes from RG
 
 `namelist.atmosphere`: one change, made by `ci/cases.py` (`CP_NAMELIST`) when it stages the package:

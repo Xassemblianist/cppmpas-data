@@ -11,14 +11,14 @@ dest=${2:?download directory required}
 shift 2
 case "$mode" in
     build) roles=(build) ;;
-    cases)   # RG24, RGR, RGR24, RGCP and RGCP24 use RG's inputs; the larger-mesh cases also RG's first-guess file; RGDEF and RGDT are RG120's; RGL adds its regional static archive, the region tool and the 6-hourly first guess; RGSST adds its 6-hourly surface files
+    cases)   # RG24, RGR, RGR24, RGCP and RGCP24 use RG's inputs; the larger-mesh cases also RG's first-guess file; RGDEF, RGDT and RGCP120 are RG120's; RGL adds its regional static archive, the region tool and the 6-hourly first guess; RGSST adds its 6-hourly surface files
         roles=()
         for id in "$@"; do
             case "$id" in
                 RG24|RGR|RGR24|RGCP|RGCP24) ids=(RG) ;;
                 RG60|RG60L) ids=(RG RG60) ;;
                 RGVR|RGVRL) ids=(RG RGVR GEOG) ;;
-                RG120|RG120L|RGDEF|RGDT) ids=(RG RG120) ;;
+                RG120|RG120L|RGDEF|RGDT|RGCP120) ids=(RG RG120) ;;
                 RGV48|RGV48L) ids=(RG RGV48 GEOG) ;;
                 RGL) ids=(RG RGL) ;;
                 RGSST) ids=(RG RGSST) ;;

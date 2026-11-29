@@ -56,6 +56,9 @@ CASES = {
     # RGV48L: on NCAR's 240-48 km variable-resolution mesh x5.30210, with the static phase of RGVR (ci/rgv48/README.md).
     "RG120": (7, "x1.40962_static.tar.gz", "x1.40962.static.nc"),
     "RG120L": (7, "x1.40962_static.tar.gz", "x1.40962.static.nc"),
+    # RGCP120: RG120's package with RGCP's change (config_physics_suite = 'convection_permitting', CP_NAMELIST) and
+    # the tables phase, a 24 h forecast as RGCP24's (ci/rgcp/README.md).
+    "RGCP120": (7, "x1.40962_static.tar.gz", "x1.40962.static.nc"),
     "RGV48": (7, "x5.30210.tar.gz", "x5.30210.grid.nc"),
     "RGV48L": (7, "x5.30210.tar.gz", "x5.30210.grid.nc"),
     # RGDEF: MPAS's own generated default namelist.atmosphere and streams (namelist_gen and streams_gen, as the core
@@ -80,14 +83,15 @@ CASES = {
     "RGSST": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
 }
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
-            "RGDEF", "RGDT", "RGL", "RGSST")
-CP_CASES = ("RGCP", "RGCP24")
+            "RGDEF", "RGDT", "RGL", "RGSST", "RGCP120")
+CP_CASES = ("RGCP", "RGCP24", "RGCP120")
 STATIC_CASES = ("RGVR", "RGVRL", "RGV48", "RGV48L")
 # Long cases: (forecast seconds, history interval seconds); one restart one step after the midpoint.
 LONG_CASES = {
     "RG24": (86400, 3 * 3600),
     "RGR24": (86400, 3 * 3600),
     "RGCP24": (86400, 3 * 3600),
+    "RGCP120": (86400, 3 * 3600),
     "RG60L": (3 * 3600, 3 * 3600),
     "RGVRL": (3 * 3600, 3 * 3600),
     "RG120L": (48 * 3600, 3 * 3600),
@@ -132,7 +136,7 @@ SWAP_GIB.update({case: 16 for case in ("RGV48", "RGV48L")})
 RG_PACKAGES = {case: ("rg", "x1.10242.graph.info") for case in ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24")}
 RG_PACKAGES.update({case: ("rg60", "x1.163842.graph.info") for case in ("RG60", "RG60L")})
 RG_PACKAGES.update({case: ("rgvr", "x4.163842.graph.info") for case in ("RGVR", "RGVRL")})
-RG_PACKAGES.update({case: ("rg120", "x1.40962.graph.info") for case in ("RG120", "RG120L")})
+RG_PACKAGES.update({case: ("rg120", "x1.40962.graph.info") for case in ("RG120", "RG120L", "RGCP120")})
 RG_PACKAGES.update({case: ("rgv48", "x5.30210.graph.info") for case in ("RGV48", "RGV48L")})
 RG_PACKAGES.update({"RGDEF": ("rgdef", "x1.40962.graph.info"), "RGDT": ("rgdt", "x1.40962.graph.info")})
 RG_PACKAGES.update({"RGL": ("rgl", "rgl.graph.info")})
