@@ -353,3 +353,23 @@ case's `forecast/` namelist and streams, and the tables of the recorded build as
 files in the run directories take precedence).
 
 Repository recipes are GPL-3.0-or-later. MPAS, its dependencies and the upstream datasets have their own terms.
+
+## Thompson cloud fraction and MM5 surface-layer references
+
+RGCFT (ci/rgcft/README.md) and RGSFC (ci/rgsfc/README.md) run RGOV's set-up (x1.10242, RG's init, RGSST's package for
+24 h, the restart every 12 h, a restart run from 12:00 to 24:00) with only `config_radt_cld_scheme =
+'cld_fraction_thompson'` (RGCFT) or `config_sfclayer_scheme = 'sf_monin_obukhov'` (RGSFC) added; MPAS needs no other
+change. Same build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgcft-001` | RGCFT (24 h, restart from 12:00) | 46307162004 | AMD EPYC 9V45 | 2756100167 B (2 parts) | `936db292a8219a7f8cfa80eb9d6be6c3f328e2bb0bfea2443acfc83d7493a100` |
+| `mpas842-dbl-rgcft-002` | RGCFT | 46307679288 | Intel Xeon 6975P-C | 2756100194 B (2 parts) | `647eb85c2621606e450eeace46173c31818d5bd62f2a9a75627841e1a1df7690` |
+| `mpas842-dbl-rgsfc-001` | RGSFC (24 h, restart from 12:00) | 46307670326 | AMD EPYC 9V74 | 2752123446 B (2 parts) | `b9ce3e256ca6eb085e5ed0cca13c8b9c3d974f5e043bcef06482ce70dab3fd9a` |
+| `mpas842-dbl-rgsfc-002` | RGSFC | 46308185013 | Intel Xeon 6975P-C | 2752123562 B (2 parts) | `0e88c2d274de238cdf52fd8605dfafe4935402bcd72721c0905231e0fb9cecc5` |
+
+- Each run's two trials were identical (38 NetCDF files).
+- rgcft-001 = rgcft-002 (`refcompare` run 46313884822) and rgsfc-001 = rgsfc-002 (run 46313888865): 256 files each,
+  38 NetCDF, 0 differences.
+- `continuity.txt`: in both, the restart run equals the uninterrupted forecast (0 of 99 history variables at 18:00 and
+  24:00; the 24:00 checkpoint's common variables equal the history).
