@@ -31,7 +31,7 @@ quasi-uniform mesh x1.163842 (ci/rg60/README.md); RG120 and RG120L: on the 120-k
 RGV48 and RGV48L: on NCAR's 240-48 km variable-resolution mesh x5.30210, whose static fields MPAS's init_atmosphere
 computes in each trial from WPS geographic data (ci/rgv48/README.md). RGDEF: MPAS's own generated default namelist and streams on x1.40962
 (dt 720 s, config_len_disp from the mesh, 6 h history, 3 h diagnostics, daily restart) for 24 h, changed only in the
-start time (ci/rgdef/README.md); RGDT: the same with dt 480 s and a 09 UTC start, 6 h (ci/rgdt/README.md); RGL: a limited-area forecast with lateral boundary conditions (below, ci/rgl/README.md). RGSST: the SST and sea-ice update, the diurnal SST cycle and the deep-soil temperature update on x1.10242 for 48 h, with MPAS's generated default namelist and streams, init_atmosphere case 8's surface update file and a restart from 24:00 (ci/rgsst/README.md). RGVR and RGVRL, the same on the 92-25 km
+start time (ci/rgdef/README.md); RGDT: the same with dt 480 s and a 09 UTC start, 6 h (ci/rgdt/README.md); RGL: a limited-area forecast with lateral boundary conditions (below, ci/rgl/README.md). RGSST: the SST and sea-ice update, the diurnal SST cycle and the deep-soil temperature update on x1.10242 for 48 h, with MPAS's generated default namelist and streams, init_atmosphere case 8's surface update file and a restart from 24:00 (ci/rgsst/README.md). RGOV and RGOFF: overrides of the mesoscale_reference suite on x1.10242 with RGSST's package for 24 h and a restart from 12:00: changed physics intervals and the accumulation buckets (ci/rgov/README.md); the convection, the GWDO and the cloud fraction off, the table albedo and the YSU top-down mixing (ci/rgoff/README.md). RGVR and RGVRL, the same on the 92-25 km
 x4.163842, are defined but do not fit in a runner job (ci/rgvr/README.md). Every run preloads CPPWRF's Intel libmvec log/log10
 (ci/mvec_intel, see ci/ref.py), because the physics' vectorised logs differ in the last bits between Intel and AMD
 CPUs; with it the references are the same on any runner.
@@ -258,6 +258,34 @@ build asset:
 - rgsst-001 = rgsst-002 (`refcompare` run 46230908934: 227 files, 59 NetCDF, 0 differences).
 - `continuity.txt`: the restart run equals the uninterrupted forecast. That holds for its history at 30:00, 36:00,
   42:00 and 48:00 (0 of 99 variables differ) and for its 48:00 checkpoint (0 of 90 common variables).
+
+## Physics-override references
+
+RGOV (ci/rgov/README.md) and RGOFF (ci/rgoff/README.md) run on x1.10242 with RG's init (case 7) and RGSST's package
+(MPAS's generated default namelist and streams) for 24 h, with the restart every 12 h:
+
+- RGOV: `config_radtlw_interval = '01:00:00'`, `config_radtsw_interval = '00:20:00'`, `config_conv_interval =
+  '00:30:00'`, `config_pbl_interval = '00:24:00'`, `config_bucket_update = '00:50:00'`, `config_bucket_rainc = 2.0`,
+  `config_bucket_rainnc = 2.0`, `config_bucket_radt = 5.0e6`.
+- RGOFF: `config_convection_scheme`, `config_gwdo_scheme` and `config_radt_cld_scheme` `'off'` (MPAS sets
+  `cld_incidence`), `config_sfc_albedo = false`, `config_sfc_snowalbedo = false`, `config_ysu_pblmix = true`.
+
+Phases: init, the 10-step phase, the 24 h forecast (history every 6 h, diagnostics every 3 h, restarts at 12:00 and
+24:00) and a restart run from 12:00 to 24:00. Same build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgov-001` | RGOV (24 h, restart from 12:00) | 46244195657 | AMD EPYC 9V45 | 2761150700 B (2 parts) | `e0c39aacfbd7dbaaa5d075359ef0eaa9d6ed662d106a8b86b761849102b72f2c` |
+| `mpas842-dbl-rgov-002` | RGOV | 46244198330 | Intel Xeon 6975P-C | 2761154947 B (2 parts) | `026376e20fbffb2626367c9df6172827e7bf2aaa3ff3f2509fd2afec5b208113` |
+| `mpas842-dbl-rgoff-001` | RGOFF (24 h, restart from 12:00) | 46244201122 | AMD EPYC 7763 | 2737410377 B (2 parts) | `ea4b898f38937a1cf004032de43b2b339ff5bbcf3ee9a0e913ff02d07d507171` |
+| `mpas842-dbl-rgoff-002` | RGOFF | 46244701415 | Intel Xeon 6975P-C | 2737410537 B (2 parts) | `cd2320af86b834267fbfb7b28cd560506cdc8f5dd013f1a9a7e8775e0f9c8e8f` |
+
+- Each run's two trials were identical (38 NetCDF files).
+- rgov-001 = rgov-002 (`refcompare` run 46248616452) and rgoff-001 = rgoff-002 (run 46249118796): 220 files, 38
+  NetCDF, 0 differences each.
+- `continuity.txt`: RGOFF's restart run equals its uninterrupted forecast (0 of 96 variables at 18:00 and 24:00, 0 of
+  87 common variables of the 24:00 checkpoint). RGOV's does not (47 of 99 variables differ at 18:00 and 24:00): on the
+  restart MPAS starts the 50-min bucket alarm again at 12:00, which is not a ring time of the forecast's.
 
 ## Dispatch
 
