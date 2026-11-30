@@ -843,7 +843,9 @@ def validate(trial):
         if missing:
             raise ValueError(f"{SFC_PHASE}/{sfc['file']} lacks {missing}")
         for phase in plan_phases(plan):
-            if phase not in INIT_CORE_PHASES and (trial / phase / sfc["file"]).resolve() != path.resolve():
+            # the model runs read it; the tables phase (build_tables) does not
+            if phase not in INIT_CORE_PHASES + ("tables",) \
+                    and (trial / phase / sfc["file"]).resolve() != path.resolve():
                 raise ValueError(f"{phase}/{sfc['file']} does not read {SFC_PHASE}/{sfc['file']}")
 
     has_steps = "steps" in plan_phases(plan)
