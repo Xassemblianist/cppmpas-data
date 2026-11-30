@@ -142,6 +142,8 @@ theta, surface pressure, the accumulated rain, the PBL and surface fields and th
 | --- | --- | --- | --- | --- | --- |
 | `mpas842-dbl-rgcp-001` | RGCP | 46013527381 | Intel Xeon 6975P-C | 1873269384 B (1 part) | `3abb3d828df91f7e631a68279a3b0052d0254c1413afb0a4e4faa9e73275afbb` |
 | `mpas842-dbl-rgcp24-001` | RGCP24 | 46032373796 | Intel Xeon 6975P-C | 2482191079 B (2 parts) | `e82ed02ee318c231f99a75d2d5e2dad26f6680d7a895893ffba4c3c1a9633e99` |
+| `mpas842-dbl-rgcpr-001` | RGCPR | 46491680001 | AMD EPYC 9V74 | 2349520230 B (2 parts) | `4ca7124da116dca8771eb39fff3db68a33185f619a11c94063024e68e4f0b5d8` |
+| `mpas842-dbl-rgcpr-002` | RGCPR | 46488760109 | Intel Xeon 6975P-C | 2349520302 B (2 parts) | `31d5f5a046b9bdb3c4ac8bcbb71706354c02cf038e9ea68708377b1ed3a0e333` |
 
 Both come from build asset `mpas-8.4.2-double-7be24aab….tar.zst` (SHA-256 `40313ccf…66c4`), whose
 `atmosphere_model` and `init_atmosphere_model` are bit-identical to those of the earlier asset that made the RG
@@ -155,6 +157,12 @@ trials were identical, tables included. Cross-checks, compared with `refcompare`
 So with the Intel log/log10 preload, Intel and AMD runners give the same convection_permitting references; no other
 libmvec function needed replacing (ci/rgcp/README.md). The Thompson tables are also attached to
 `mpas842-dbl-rgcp-001` as separate assets with `mpas842-dbl-rgcp-001.tables.sha256`.
+
+RGCPR is RGCP24's restart (ci/rgcp/README.md), as RGR24 is RG24's: RGCP24's tables, init and 24 h forecast, then
+`restart/` from the 12:10 checkpoint to 24:00, with history and diagnostics at 15:10, 18:10 and 21:10 and the
+checkpoint at 24:00. rgcpr-001 = rgcpr-002 (`refcompare` run 46506449390: 280 files, 27 NetCDF, 0 differences); each
+run's two trials were identical. MPAS's restarted run does not continue its uninterrupted forecast bit for bit: the
+24:00 checkpoint and the forecast's 24:00 history differ in 40 of the 92 variables both hold (`RGCPR/continuity.txt`).
 
 ## Larger-mesh references
 
