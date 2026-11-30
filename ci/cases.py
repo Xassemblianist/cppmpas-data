@@ -755,7 +755,8 @@ def validate(trial):
         for name in plan["thompson_tables"]:
             if (tables / name).is_symlink() or not (tables / name).stat().st_size:
                 raise ValueError(f"tables/{name} is empty or a link")
-            for phase in ("steps", "forecast"):
+            # every model run of the trial (RGCPR has no steps phase; its restart phase reads the tables too)
+            for phase in (p for p in plan_phases(plan) if p in ("steps", "forecast", RESTART_PHASE)):
                 if (trial / phase / name).resolve() != (tables / name).resolve():
                     raise ValueError(f"{phase}/{name} does not read tables/{name}")
     if plan.get("static_file"):
