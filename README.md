@@ -373,3 +373,19 @@ change. Same build asset:
   38 NetCDF, 0 differences.
 - `continuity.txt`: in both, the restart run equals the uninterrupted forecast (0 of 99 history variables at 18:00 and
   24:00; the 24:00 checkpoint's common variables equal the history).
+
+## Original Tiedtke convection references
+
+RGTDK (ci/rgtdk/README.md) runs RGOV's set-up (x1.10242, RG's init, RGSST's package for 24 h, the restart every 12 h,
+a restart run from 12:00 to 24:00) with only `config_convection_scheme = 'cu_tiedtke'` added (the `cu_ntiedtke_in`
+package; MPAS needs no other change). Same build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgtdk-001` | RGTDK (24 h, restart from 12:00) | 46321749308 | AMD EPYC 9V74 | 2741397990 B (2 parts) | `4fe78f417349f7f5f988478f8aac71f37a6b8bdca8256a69151d475fb5dd16f5` |
+| `mpas842-dbl-rgtdk-002` | RGTDK | 46325223212 | Intel Xeon 6975P-C | 2741398059 B (2 parts) | `034771b7524218d3ab24d52a66f7d9a5c5cc288a4c92e0d447e6a3c2c1d13344` |
+
+- Each run's two trials were identical (38 NetCDF files).
+- rgtdk-001 = rgtdk-002 (`refcompare` run 46333117132): 265 files, 38 NetCDF, 0 differences.
+- `continuity.txt`: the restart run equals the uninterrupted forecast (0 of 99 history variables at 24:00; the 24:00
+  checkpoint's common variables equal the history).
