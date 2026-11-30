@@ -8,6 +8,15 @@ initial file is RG's, and RG's atmosphere streams and stream lists.
   the 3-hourly diag stream at 0 h, and one restart at 01:10.
 - RGCP24, like RG24: a 24 h forecast, history and diag every 3 h, one restart at 12:10.
 
+## RGCPR: the restart of RGCP24
+
+RGCPR is to RGCP24 what RGR24 is to RG24: RGCP24's tables, init and 24 h forecast (the same namelists and streams, so
+the same 12:10 checkpoint), then a restart phase (`config_do_restart = true`) from `restart.2026-10-12_12.10.00.nc`
+to 24:00 (71 steps), with history and diagnostics every 3 h after the restart (15:10, 18:10, 21:10) and its
+checkpoint at 24:00 (`ci/cases.py` `RESTART_CASES`). It has no steps phase. Both model runs read the trial's
+Thompson tables. `continuity.txt` compares the 24:00 checkpoint with the forecast's 24:00 history in the variables
+both hold.
+
 ## RGCP120: the same suite on x1.40962
 
 RGCP120 is RG120 (`ci/rg120/README.md`: NCAR's 120-km mesh x1.40962, `config_dt = 720.0`,

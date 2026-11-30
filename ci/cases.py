@@ -42,6 +42,10 @@ CASES = {
     # fourth phase, tables, runs MPAS's build_tables before the init, and both model runs read its Thompson tables.
     "RGCP": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
     "RGCP24": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    # RGCPR: RGCP24's tables, init and 24 h forecast (the same namelists and streams, so the same 12:10 checkpoint),
+    # then the restart phase from that checkpoint to 24:00 (RESTART_CASES), as RGR24 is to RG24. No steps phase (RGCP
+    # and RGCP24 have it).
+    "RGCPR": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
     # RG60 and RG60L: RG's recipe on NCAR's 60-km quasi-uniform mesh x1.163842, from NCAR's published static file
     # (ci/rg60/README.md). RG60 is RG's short case; RG60L the long forecast.
     "RG60": (7, "x1.163842_static.tar.gz", "x1.163842.static.nc"),
@@ -108,10 +112,10 @@ CASES = {
     # to 24:00 (RESTART_CASES), as RGOV.
     "RGTHA": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
 }
-RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
+RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
             "RGDEF", "RGDT", "RGL", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
             "RGCFT", "RGSFC", "RGTDK", "RGTHA")
-CP_CASES = ("RGCP", "RGCP24", "RGCP120")
+CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120")
 # Cases whose microphysics is Thompson's and so run the tables phase: the convection_permitting cases and RGTHA
 # (mesoscale_reference with config_microp_scheme = 'mp_thompson_aerosols').
 THOMPSON_CASES = CP_CASES + ("RGTHA",)
@@ -121,6 +125,7 @@ LONG_CASES = {
     "RG24": (86400, 3 * 3600),
     "RGR24": (86400, 3 * 3600),
     "RGCP24": (86400, 3 * 3600),
+    "RGCPR": (86400, 3 * 3600),
     "RGCP120": (86400, 3 * 3600),
     "RG60L": (3 * 3600, 3 * 3600),
     "RGVRL": (3 * 3600, 3 * 3600),
@@ -146,7 +151,7 @@ DEFAULT_STREAM_CASES = ("RGDEF", "RGL", "RGSST", "RGOV", "RGOFF", "RGKF", "RGNMP
                         "RGTHA")
 # Long cases on the 163842-cell meshes run no 10-step bisection phase (their short case has it), so that the two
 # trials' forecasts fit in one runner job.
-NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24")
+NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR")
 # Restart cases: (restart run seconds, output interval seconds of its history and diagnostics streams, seconds of its
 # checkpoint after the restart, or None for one step after the midpoint). The restart phase starts at the forecast's
 # checkpoint. MPAS anchors every output alarm and the physics alarms at the clock's
@@ -158,6 +163,7 @@ NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24")
 # both divides the run and ends at 24:00). Its history and diagnostics write every 3 h after the restart (15:10, 18:10,
 # 21:10), none a time of the forecast's history, and its checkpoint is written at the end, 24:00, so the final state
 # is in the reference; continuity.txt compares that checkpoint with the forecast's 24:00 history.
+# RGCPR restarts RGCP24's forecast at 12:10 and runs to 24:00 exactly as RGR24 does RG24's.
 # RGSST restarts from its first checkpoint, 24:00 (the generated daily restart), and runs to 48:00 with history and
 # diagnostics every 3 h after it (27:00 ... 48:00; the forecast's history at 30:00, 36:00, 42:00 and 48:00 is compared
 # in continuity.txt) and its checkpoint at the end. On the restart MPAS anchors the 'surface' stream's input alarm and
@@ -166,7 +172,8 @@ NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24")
 # and diagnostics every 3 h and the checkpoint at the end. RGOV's alarms of 20 min (SW radiation), 30 min (convection)
 # and 1 h (LW radiation) keep their phase at 12:00; its 50-min bucket alarm does not (43200 s is not a multiple of
 # 3000 s), so its restart run need not continue the forecast bit for bit (continuity.txt records it).
-RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "RGSST": (86400, 3 * 3600, 86400),
+RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "RGCPR": (42600, 3 * 3600, 42600),
+                 "RGSST": (86400, 3 * 3600, 86400),
                  "RGOV": (43200, 3 * 3600, 43200), "RGOFF": (43200, 3 * 3600, 43200),
                  "RGKF": (43200, 3 * 3600, 43200), "RGNMP": (43200, 3 * 3600, 43200),
                  "RGCFT": (43200, 3 * 3600, 43200), "RGSFC": (43200, 3 * 3600, 43200),
@@ -180,7 +187,7 @@ SWAP_GIB = {case: 40 for case in ("RG60", "RG60L", "RGVR", "RGVRL")}
 # 14195472 KiB resident (run 46076927558) on a 16 GB runner, so RGV48 gets swap too.
 SWAP_GIB.update({case: 16 for case in ("RGV48", "RGV48L")})
 # Each real-data case's ci/ package directory and the graph file kept from its mesh archive.
-RG_PACKAGES = {case: ("rg", "x1.10242.graph.info") for case in ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24")}
+RG_PACKAGES = {case: ("rg", "x1.10242.graph.info") for case in ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR")}
 RG_PACKAGES.update({case: ("rg60", "x1.163842.graph.info") for case in ("RG60", "RG60L")})
 RG_PACKAGES.update({case: ("rgvr", "x4.163842.graph.info") for case in ("RGVR", "RGVRL")})
 RG_PACKAGES.update({case: ("rg120", "x1.40962.graph.info") for case in ("RG120", "RG120L", "RGCP120")})
