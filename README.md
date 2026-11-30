@@ -389,3 +389,21 @@ package; MPAS needs no other change). Same build asset:
 - rgtdk-001 = rgtdk-002 (`refcompare` run 46333117132): 265 files, 38 NetCDF, 0 differences.
 - `continuity.txt`: the restart run equals the uninterrupted forecast (0 of 99 history variables at 24:00; the 24:00
   checkpoint's common variables equal the history).
+
+## Aerosol-aware Thompson microphysics references
+
+RGTHA (ci/rgtha/README.md) runs RGOV's set-up (x1.10242, RG's init, RGSST's package for 24 h, the restart every 12 h,
+a restart run from 12:00 to 24:00) with only `config_microp_scheme = 'mp_thompson_aerosols'` added (the
+`mp_thompson_aers_in` package: the scalars `nc`, `nifa`, `nwfa`, MPAS's initial aerosol profiles, the RRTMG
+shortwave aerosol optics), and the tables phase (build_tables' Thompson tables, in the archive's `RGTHA/tables`).
+Same build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgtha-001` | RGTHA (24 h, restart from 12:00) | 46402270244 | AMD EPYC 9V74 | 3171149348 B (2 parts) | `bcd9a85cfac468666a4c040ffb12da3b59b2ec5ecb2ec253b442b456dc125ecb` |
+| `mpas842-dbl-rgtha-002` | RGTHA | 46402275103 | Intel Xeon 6975P-C | 3171149403 B (2 parts) | `97585e60b86087fd96c24f44f5c9d33f5f76d6a1adb2307a89e7cf80120ca7f6` |
+
+- Each run's two trials were identical (38 NetCDF files).
+- rgtha-001 = rgtha-002 (`refcompare` run 46414647579): 279 files, 38 NetCDF, 0 differences.
+- `continuity.txt`: the restart run equals the uninterrupted forecast (0 of 104 history variables at 24:00; the 24:00
+  checkpoint's common variables equal the history).
