@@ -407,3 +407,23 @@ Same build asset:
 - rgtha-001 = rgtha-002 (`refcompare` run 46414647579): 279 files, 38 NetCDF, 0 differences.
 - `continuity.txt`: the restart run equals the uninterrupted forecast (0 of 104 history variables at 24:00; the 24:00
   checkpoint's common variables equal the history).
+
+## Effective-radii references (config_microp_re)
+
+RGRE (ci/rgre/README.md) runs RGOV's set-up (x1.10242, RG's init, RGSST's package for 24 h, the restart every 12 h,
+a restart run from 12:00 to 24:00) with only `config_microp_re = true` added (WSM6's effective radii in RRTMG LW and
+SW). RGCPRE (ci/rgcpre/README.md) is RGCP24 (convection_permitting, the tables phase, steps 0-10, the 24 h forecast)
+with the same one option (Thompson's radii); it has no restart phase. Same build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgre-001` | RGRE (24 h, restart from 12:00) | 46482321982 | AMD EPYC 9V74 | 2753823206 B (2 parts) | `a80512300fcc068a5a25cd3c73c1ab81b3db1662fe06b2aa4d4ecd2e56a8a987` |
+| `mpas842-dbl-rgre-002` | RGRE | 46480782006 | Intel (GenuineIntel) | 2753823295 B (2 parts) | `1d7dd78acd66a6677df08dda33cde3af07fc7d3213b3ff3b3b38885222ae74a6` |
+| `mpas842-dbl-rgcpre-001` | RGCPRE (24 h) | 46480787991 | AMD EPYC 9V74 | 2483728819 B (2 parts) | `cbf8fd56aa7b433ff45b396a495a1a74a2761ad6a66feea59711b0ffbd707627` |
+| `mpas842-dbl-rgcpre-002` | RGCPRE | 46484037991 | Intel (GenuineIntel) | 2483728966 B (2 parts) | `8a450266257562e2988992f674a906519b0f07bebd8ee00726c0ffdcac4adb06` |
+
+- Each run's two trials were identical.
+- rgre-001 = rgre-002 (`refcompare` run 46494662232): 292 files, 38 NetCDF, 0 differences.
+- rgcpre-001 = rgcpre-002 (`refcompare` run 46494668957): 283 files, 32 NetCDF, 0 differences.
+- RGRE's `continuity.txt`: the restart run equals the uninterrupted forecast (0 of 99 history variables at 24:00; the
+  24:00 checkpoint's common variables equal the history).
