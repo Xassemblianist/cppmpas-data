@@ -111,11 +111,17 @@ CASES = {
     # (ci/rgtha/README.md); the tables phase (THOMPSON_CASES), the restart every 12 h and a restart phase from 12:00
     # to 24:00 (RESTART_CASES), as RGOV.
     "RGTHA": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    # RGRE: RG's mesh and init with RGSST's package for 24 h and config_microp_re = true (ci/rgre/README.md: WSM6's
+    # effective radii in RRTMG); the restart every 12 h and a restart phase from 12:00 to 24:00 (RESTART_CASES), as RGOV.
+    "RGRE": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    # RGCPRE: RGCP24 (RG's package with CP_NAMELIST, the tables phase, steps 0-10 and the 24 h forecast) with
+    # config_microp_re = true in its package (ci/rgcpre/README.md: Thompson's effective radii in RRTMG).
+    "RGCPRE": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
 }
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
             "RGDEF", "RGDT", "RGL", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
-            "RGCFT", "RGSFC", "RGTDK", "RGTHA")
-CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120")
+            "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGRE", "RGCPRE")
+CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE")
 # Cases whose microphysics is Thompson's and so run the tables phase: the convection_permitting cases and RGTHA
 # (mesoscale_reference with config_microp_scheme = 'mp_thompson_aerosols').
 THOMPSON_CASES = CP_CASES + ("RGTHA",)
@@ -143,12 +149,14 @@ LONG_CASES = {
     "RGSFC": (86400, 6 * 3600),
     "RGTDK": (86400, 6 * 3600),
     "RGTHA": (86400, 6 * 3600),
+    "RGRE": (86400, 6 * 3600),
+    "RGCPRE": (86400, 3 * 3600),
 }
 # Cases whose forecast runs the package's streams.atmosphere unchanged (the generated defaults): no stream interval
 # is set, and the restart is the package's own (RGDEF: output_interval 1_00:00:00, written at the end of the 24 h;
 # RGSST: at 24:00 and at the end of its 48 h).
 DEFAULT_STREAM_CASES = ("RGDEF", "RGL", "RGSST", "RGOV", "RGOFF", "RGKF", "RGNMP", "RGCFT", "RGSFC", "RGTDK",
-                        "RGTHA")
+                        "RGTHA", "RGRE")
 # Long cases on the 163842-cell meshes run no 10-step bisection phase (their short case has it), so that the two
 # trials' forecasts fit in one runner job.
 NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR")
@@ -177,7 +185,8 @@ RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "
                  "RGOV": (43200, 3 * 3600, 43200), "RGOFF": (43200, 3 * 3600, 43200),
                  "RGKF": (43200, 3 * 3600, 43200), "RGNMP": (43200, 3 * 3600, 43200),
                  "RGCFT": (43200, 3 * 3600, 43200), "RGSFC": (43200, 3 * 3600, 43200),
-                 "RGTDK": (43200, 3 * 3600, 43200), "RGTHA": (43200, 3 * 3600, 43200)}
+                 "RGTDK": (43200, 3 * 3600, 43200), "RGTHA": (43200, 3 * 3600, 43200),
+                 "RGRE": (43200, 3 * 3600, 43200)}
 RESTART_PHASE = "restart"
 # One-rank atmosphere_model on a 163842-cell mesh needs more than a standard runner's 16 GB of memory (rg60-001
 # attempt, run 46066643405: killed at 15.25 GB resident, before the first step), so ci/host.sh adds a swap file of this
@@ -201,6 +210,7 @@ RG_PACKAGES.update({"RGNMP": ("rgnmp", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGCFT": ("rgcft", "x1.10242.graph.info"), "RGSFC": ("rgsfc", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGTDK": ("rgtdk", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGTHA": ("rgtha", "x1.10242.graph.info")})
+RG_PACKAGES.update({"RGRE": ("rgre", "x1.10242.graph.info"), "RGCPRE": ("rgcpre", "x1.10242.graph.info")})
 # Limited-area cases: the first-guess files of the lbc phase, as (release-safe name in `inputs`, the name
 # init_atmosphere case 9 reads: config_met_prefix and the time), every config_fg_interval seconds from the start time
 # to config_stop_time of namelist.init_atmosphere.lbc. The 00 UTC file is RG's analysis (RG_MET); the others are the
