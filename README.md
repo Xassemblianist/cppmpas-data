@@ -435,3 +435,25 @@ with the same one option (Thompson's radii); it has no restart phase. Same build
 - rgcpre-001 = rgcpre-002 (`refcompare` run 46494668957): 283 files, 32 NetCDF, 0 differences.
 - RGRE's `continuity.txt`: the restart run equals the uninterrupted forecast (0 of 99 history variables at 24:00; the
   24:00 checkpoint's common variables equal the history).
+
+## The override sets with convection_permitting
+
+RGCPSST, RGCPOV and RGCPOFF (ci/rgcpsst/README.md, ci/rgcpov/README.md, ci/rgcpoff/README.md) are RGSST, RGOV and
+RGOFF with `config_physics_suite = 'convection_permitting'` and the tables phase, on the same packages, phases and
+restart runs; RGCPOFF leaves out `config_ysu_pblmix`, which only YSU reads. Same build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgcpsst-001` | RGCPSST (48 h, restart from 24:00) | 46528088659 | AMD | 3893977599 B (2 parts) | `e6b0082d2ac95aebc689367153581be86b74213118c3dc105372aee79dd6ead6` |
+| `mpas842-dbl-rgcpsst-002` | RGCPSST | 46526731760 | Intel | 3893977768 B (2 parts) | `9e1d599349edbe8951b203d8d60dbeeee247009907287f2dfb1b83b803af970b` |
+| `mpas842-dbl-rgcpov-001` | RGCPOV (24 h, restart from 12:00) | 46513757301 | AMD | 3097724782 B (2 parts) | `6837257fcedf0e5b6569a7222ef3c0d9326c429c22c707004c017fad81493c8b` |
+| `mpas842-dbl-rgcpov-002` | RGCPOV | 46513764941 | Intel | 3097724857 B (2 parts) | `2b5687ea83fd91faeff1259f1cb2c3300351aba0c68e1737b418497d555c537a` |
+| `mpas842-dbl-rgcpoff-001` | RGCPOFF (24 h, restart from 12:00) | 46513772179 | AMD | 3065289462 B (2 parts) | `d04fa95aff4b74d5f815f2c1cea5eb1c64e77aa67ce62740fdaa868d8965fa5e` |
+| `mpas842-dbl-rgcpoff-002` | RGCPOFF | 46513779192 | Intel | 3065201742 B (2 parts) | `ff4068bc5b95f7ea564f744af885be14382057b0a7124d4c97e3f6dae9f999ea` |
+
+- Each run's two trials were identical.
+- rgcpsst-001 = rgcpsst-002 (`refcompare` run 46551675785): 351 files, 59 NetCDF, 0 differences.
+- rgcpov-001 = rgcpov-002 (`refcompare` run 46528778641): 326 files, 38 NetCDF, 0 differences.
+- rgcpoff-001 = rgcpoff-002 (`refcompare` run 46526141088): 326 files, 38 NetCDF, 0 differences.
+- `continuity.txt`: RGCPSST's and RGCPOFF's restart runs equal their uninterrupted forecasts (0 of 101 and 0 of 98
+  history variables); RGCPOV's does not, because its 50-min bucket alarm starts again at 12:00, as in RGOV.
