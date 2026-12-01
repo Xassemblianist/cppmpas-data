@@ -239,6 +239,22 @@ writing `lbc/lbc.*.nc`), the 10-step phase and a 24 h forecast with MPAS's gener
 - each run's two trials were identical (33 NetCDF files); rgl-001 = rgl-002 (`refcompare` run 46212228771, 181 files,
   33 NetCDF, 0 differences).
 
+RGLR (ci/rglr/README.md) restarts RGL between two boundary records: RGL's package with the restart every 9 h, the
+init, lbc and 24 h forecast phases (no steps phase), then a restart phase from the 09:00 checkpoint to 24:00 with
+history and diagnostics every 3 h and the checkpoint at 24:00. Its `lbc_in` stream has `reference_time` at the
+forecast's start (MPAS anchors the stream's alarm and file names there; by default it would be the restart time, for
+which no lbc file exists), so the restart reads the 06:00 record at 09:00 and the 12:00 one at its first step:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rglr-001` | RGLR (24 h, restart from 09:00) | 46695027044 | AMD EPYC 7763 | 784034296 B (1 part) | `1055126cbd1b9e32729e1e738f080162b2b8157944e2421dba68ded5461ef3dc` |
+| `mpas842-dbl-rglr-002` | RGLR | 46689388880 | Intel | 784034106 B (1 part) | `c0897f8a1131267aa9c4a96c4f12bce29908786a485d6248cd86e17304e0679a` |
+
+- each run's two trials were identical; rglr-001 = rglr-002 (`refcompare` run 46699968686, 324 files, 33 NetCDF,
+  0 differences).
+- `continuity.txt`: the restart run equals the uninterrupted forecast (0 of 99 history variables at 12:00, 18:00 and
+  24:00; the 24:00 checkpoint's 90 common variables equal the history).
+
 ## SST-update reference
 
 RGSST (ci/rgsst/README.md) runs on x1.10242 with RG's init (case 7) and `config_sst_update`,
