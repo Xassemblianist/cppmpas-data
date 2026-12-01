@@ -255,6 +255,23 @@ which no lbc file exists), so the restart reads the 06:00 record at 09:00 and th
 - `continuity.txt`: the restart run equals the uninterrupted forecast (0 of 99 history variables at 12:00, 18:00 and
   24:00; the 24:00 checkpoint's 90 common variables equal the history).
 
+RGCPL and RGCPLR (ci/rgcpl/README.md) are RGL and RGLR with `config_physics_suite = 'convection_permitting'` and the
+tables phase: the same init and lbc phases (case 9 writes lbc_qv, lbc_qc and lbc_qr whatever the model's suite; the
+model warns about lbc_qi, lbc_qs, lbc_qg, lbc_ni and lbc_nr), RGCPL with steps 0-10 and the 24 h forecast, RGCPLR with
+the forecast and the restart phase from 09:00 as RGLR's:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgcpl-001` | RGCPL (24 h, LBCs every 6 h) | 46726455936 | AMD EPYC 7763 | 893927573 B (1 part) | `58bae9db44a3acc9f908ab14038620c59a222a0bf355b4bcf1f2a45e9a790341` |
+| `mpas842-dbl-rgcpl-002` | RGCPL | 46725776465 | Intel Xeon 6975P-C | 893927715 B (1 part) | `970a70d8edbd0e81412d041a9ecf2a3e9205ea9c4bef397a75322a2689a147aa` |
+| `mpas842-dbl-rgcplr-001` | RGCPLR (24 h, restart from 09:00) | 46725787244 | AMD EPYC 7763 | 1046320283 B (1 part) | `d6df6dbc6017578eaedbf1648624b2df2bca6a5337fef27c8862307abe58d496` |
+| `mpas842-dbl-rgcplr-002` | RGCPLR | 46726738545 | Intel Xeon 6975P-C | 1046320285 B (1 part) | `664d6fc90fcdc4105940f8e1197ce4e82dd3e67e255206100b9ae297021bbc18` |
+
+- each run's two trials were identical; rgcpl-001 = rgcpl-002 (`refcompare` run 46733223484, 337 files, 33 NetCDF,
+  0 differences); rgcplr-001 = rgcplr-002 (`refcompare` run 46733233762, 339 files, 33 NetCDF, 0 differences).
+- `continuity.txt` (RGCPLR): the restart run equals the uninterrupted forecast (0 of 101 history variables at 12:00,
+  18:00 and 24:00; the 24:00 checkpoint's 92 common variables equal the history).
+
 ## SST-update reference
 
 RGSST (ci/rgsst/README.md) runs on x1.10242 with RG's init (case 7) and `config_sst_update`,
