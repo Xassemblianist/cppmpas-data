@@ -78,6 +78,9 @@ CASES = {
     # 6 h (LBC_CASES); the forecast runs MPAS's generated default namelist and streams with config_apply_lbcs = true and
     # the lbc_in stream reading the lbc phase's files.
     "RGL": (7, "rgl_static.tar.gz", "rgl.static.nc"),
+    # RGLR: RGL's package with the restart every 9 h (ci/rglr/README.md), no steps phase, and a restart phase from the
+    # 09:00 checkpoint, between the 06:00 and 12:00 boundary records, to 24:00 (RESTART_CASES).
+    "RGLR": (7, "rgl_static.tar.gz", "rgl.static.nc"),
     # RGSST: the periodic SST and sea-ice update, the diurnal SST cycle and the deep-soil temperature update
     # (config_sst_update, config_sstdiurn_update, config_deepsoiltemp_update = true) on RG's mesh x1.10242, with MPAS's
     # generated default namelist and streams (RGDEF's) for a 48 h forecast (ci/rgsst/README.md). A fifth phase, sfc,
@@ -126,7 +129,7 @@ CASES = {
     "RGCPOFF": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
 }
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
-            "RGDEF", "RGDT", "RGL", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
+            "RGDEF", "RGDT", "RGL", "RGLR", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
             "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGRE", "RGCPRE",
             "RGCPSST", "RGCPOV", "RGCPOFF")
 CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPSST", "RGCPOV", "RGCPOFF")
@@ -148,6 +151,7 @@ LONG_CASES = {
     "RGDEF": (86400, 6 * 3600),
     "RGDT": (6 * 3600, 6 * 3600),
     "RGL": (86400, 6 * 3600),
+    "RGLR": (86400, 6 * 3600),
     "RGSST": (2 * 86400, 6 * 3600),
     "RGOV": (86400, 6 * 3600),
     "RGOFF": (86400, 6 * 3600),
@@ -166,11 +170,11 @@ LONG_CASES = {
 # Cases whose forecast runs the package's streams.atmosphere unchanged (the generated defaults): no stream interval
 # is set, and the restart is the package's own (RGDEF: output_interval 1_00:00:00, written at the end of the 24 h;
 # RGSST: at 24:00 and at the end of its 48 h).
-DEFAULT_STREAM_CASES = ("RGDEF", "RGL", "RGSST", "RGOV", "RGOFF", "RGKF", "RGNMP", "RGCFT", "RGSFC", "RGTDK",
+DEFAULT_STREAM_CASES = ("RGDEF", "RGL", "RGLR", "RGSST", "RGOV", "RGOFF", "RGKF", "RGNMP", "RGCFT", "RGSFC", "RGTDK",
                         "RGTHA", "RGRE", "RGCPSST", "RGCPOV", "RGCPOFF")
 # Long cases on the 163842-cell meshes run no 10-step bisection phase (their short case has it), so that the two
 # trials' forecasts fit in one runner job.
-NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR")
+NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR", "RGLR")
 # Restart cases: (restart run seconds, output interval seconds of its history and diagnostics streams, seconds of its
 # checkpoint after the restart, or None for one step after the midpoint). The restart phase starts at the forecast's
 # checkpoint. MPAS anchors every output alarm and the physics alarms at the clock's
@@ -191,6 +195,13 @@ NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR")
 # and diagnostics every 3 h and the checkpoint at the end. RGOV's alarms of 20 min (SW radiation), 30 min (convection)
 # and 1 h (LW radiation) keep their phase at 12:00; its 50-min bucket alarm does not (43200 s is not a multiple of
 # 3000 s), so its restart run need not continue the forecast bit for bit (continuity.txt records it).
+# RGLR restarts RGL's forecast from its 09:00 checkpoint (the package's restart every 9 h) and runs to 24:00 with
+# history and diagnostics every 3 h and the checkpoint at the end. The lbc_in stream's input alarm and file names are
+# anchored at the stream's reference time (mpas_stream_manager.F:6254-6280 stream_mgr_add_alarm_c and
+# mpas_adjust_alarm_to_reference_time; mpas_build_stream_filename :4136-4199), by default the clock's start, the
+# restart time: lbc.2026-10-12_09.00.00.nc does not exist, and mpas_atm_update_bdy_tend's first read at 09:00 would
+# fail (mpas_atm_boundaries.F:144-151). So the restart phase sets the lbc_in stream's reference_time to the forecast's
+# start (LBC_REFERENCE_TIME): the first read is the 06:00 file, then the 12:00 one, every 6 h after it.
 RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "RGCPR": (42600, 3 * 3600, 42600),
                  "RGSST": (86400, 3 * 3600, 86400),
                  "RGOV": (43200, 3 * 3600, 43200), "RGOFF": (43200, 3 * 3600, 43200),
@@ -198,6 +209,7 @@ RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "
                  "RGCFT": (43200, 3 * 3600, 43200), "RGSFC": (43200, 3 * 3600, 43200),
                  "RGTDK": (43200, 3 * 3600, 43200), "RGTHA": (43200, 3 * 3600, 43200),
                  "RGRE": (43200, 3 * 3600, 43200),
+                 "RGLR": (54000, 3 * 3600, 54000),
                  "RGCPSST": (86400, 3 * 3600, 86400),
                  "RGCPOV": (43200, 3 * 3600, 43200), "RGCPOFF": (43200, 3 * 3600, 43200)}
 RESTART_PHASE = "restart"
@@ -215,7 +227,7 @@ RG_PACKAGES.update({case: ("rgvr", "x4.163842.graph.info") for case in ("RGVR", 
 RG_PACKAGES.update({case: ("rg120", "x1.40962.graph.info") for case in ("RG120", "RG120L", "RGCP120")})
 RG_PACKAGES.update({case: ("rgv48", "x5.30210.graph.info") for case in ("RGV48", "RGV48L")})
 RG_PACKAGES.update({"RGDEF": ("rgdef", "x1.40962.graph.info"), "RGDT": ("rgdt", "x1.40962.graph.info")})
-RG_PACKAGES.update({"RGL": ("rgl", "rgl.graph.info")})
+RG_PACKAGES.update({"RGL": ("rgl", "rgl.graph.info"), "RGLR": ("rglr", "rgl.graph.info")})
 RG_PACKAGES.update({"RGSST": ("rgsst", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGOV": ("rgov", "x1.10242.graph.info"), "RGOFF": ("rgoff", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGKF": ("rgkf", "x1.10242.graph.info")})
@@ -234,6 +246,9 @@ LBC_CASES = {"RGL": (21600, (("rg-gfs-20261012T00.wps", "FILE:2026-10-12_00"),
                              ("rg-gfs-20261012T12.wps", "FILE:2026-10-12_12"),
                              ("rg-gfs-20261012T18.wps", "FILE:2026-10-12_18"),
                              ("rg-gfs-20261013T00.wps", "FILE:2026-10-13_00")))}
+LBC_CASES["RGLR"] = LBC_CASES["RGL"]  # RGL's first guess and lbc phase
+# Limited-area restart cases whose restart phase anchors the lbc_in stream at the forecast's start (RESTART_CASES).
+LBC_REFERENCE_TIME = ("RGLR",)
 LBC_PHASE = "lbc"
 LBC_SUFFIX = ".lbc"  # namelist.init_atmosphere.lbc and streams.init_atmosphere.lbc
 # SST-update cases: the surface files of the sfc phase, as (release-safe name in `inputs`, the name init_atmosphere
@@ -610,6 +625,8 @@ def prepare(case, downloads, build, trial):
                 stream(root, "output").set("output_interval", duration(history_seconds))
         elif phase == RESTART_PHASE:
             restart.set("output_interval", duration(restart_run["restart_seconds"]))
+            if case in LBC_REFERENCE_TIME:
+                stream(root, "lbc_in").set("reference_time", nml_value(atm_text, "config_start_time"))
             for name in ("output", "diagnostics"):
                 stream(root, name).set("output_interval", duration(restart_run["output_interval_seconds"]))
         else:
