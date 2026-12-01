@@ -549,3 +549,21 @@ RGSND (ci/rgsnd/README.md) runs RG24's package (x1.10242, mesoscale_reference, 2
 
 - Each run's two trials were identical (20 NetCDF files and the text files, the sounding files included).
 - rgsnd-001 = rgsnd-002 (`refcompare` run 46752027596): 589 files, 20 NetCDF, 0 differences.
+
+## Incremental analysis update reference (config_IAU_option = 'on')
+
+RGIAU (ci/rgiau/README.md) runs RG's package (x1.10242, mesoscale_reference) with `config_IAU_option = 'on'` and the
+default 6 h window. An iau phase runs init_atmosphere on the 06 UTC GFS file of RGL's inputs; the increment file
+`iau/x1.10242.AmB.2026-10-12_00.00.00.nc` is 0.25 times the difference of the two initial states. Steps 0-10, a 12 h
+forecast (history and diagnostics every 3 h, the restart every 3:10) and the restart phase from the 03:10
+checkpoint (inside the window) to 12:00. Same build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgiau-001` | RGIAU (12 h, IAU on, restart from 03:10) | 46761062711 | AMD (AuthenticAMD) | 2917129704 B (2 parts) | `b1c82cadeb7db907cc9df97b0fd5f86f8a7544370a6c6ec03f3a563a4b6373bc` |
+| `mpas842-dbl-rgiau-002` | RGIAU | 46761070009 | Intel (GenuineIntel) | 2917129789 B (2 parts) | `62fa11513cc207815edde19b56e0a265c1e9176fd349b1ca1498f7561bb3b2d7` |
+
+- Each run's two trials were identical (33 NetCDF files, the iau phase's init and increment file included).
+- rgiau-001 = rgiau-002 (`refcompare` run 46768934301): 344 files, 33 NetCDF, 0 differences.
+- `continuity.txt`: the restart run's 12:00 checkpoint differs from the forecast's 12:00 history in 38 of 90 common
+  variables: MPAS's step counter starts again at 1 in the restart run, which adds the increments for another 6 h.
