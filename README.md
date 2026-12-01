@@ -567,3 +567,22 @@ checkpoint (inside the window) to 12:00. Same build asset:
 - rgiau-001 = rgiau-002 (`refcompare` run 46768934301): 344 files, 33 NetCDF, 0 differences.
 - `continuity.txt`: the restart run's 12:00 checkpoint differs from the forecast's 12:00 history in 38 of 90 common
   variables: MPAS's step counter starts again at 1 in the restart run, which adds the increments for another 6 h.
+
+## Ocean mixed layer reference (config_oml1d = true)
+
+RGOML (ci/rgoml/README.md) is RG24 with `config_oml1d = true` (MPAS's 1-d ocean mixed layer; `config_oml_hml0`,
+`config_oml_gamma` and `config_oml_relaxation_time` at their Registry defaults): the init, steps 0-10, the 24 h
+forecast, then `restart/` from its 12:10 checkpoint to 24:00 with history and diagnostics at 15:10, 18:10 and 21:10 and
+the checkpoint at 24:00, as RGR24 is to RG24. Same build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgoml-001` | RGOML (24 h, restart from 12:10) | 46758506016 | AMD EPYC 9V74 | 2748605963 B (2 parts) | `25d36f801dce7abebc68e139c3673b8efcd9ed1bc82decc855bedd33b5058a68` |
+| `mpas842-dbl-rgoml-002` | RGOML | 46758981085 | Intel (GenuineIntel) | 2748606159 B (2 parts) | `0830370fa70f85e3b2b98d639829feba3ba3f4c2ddafa0c8e2d4e5ae8fdc11fb` |
+
+- Each run's two trials were identical.
+- rgoml-001 = rgoml-002 (`refcompare` run 46771375565): 346 files, 39 NetCDF, 0 differences.
+- The mixed layer is active: in the 12:10 checkpoint `h_oml` spans 30-76.6 m on the water cells and `sst` equals
+  `t_oml` there.
+- `continuity.txt`: the 24:00 checkpoint and the forecast's 24:00 history differ in 39 of 90 common variables, as
+  RGR24's 12:10 restart does (MPAS restarts its physics alarms at the checkpoint).
