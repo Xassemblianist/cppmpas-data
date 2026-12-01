@@ -144,6 +144,11 @@ CASES = {
     # forecast's restart_timestamp file (config_start_time = 'file') from 2024-02-29_06:10:00 into March 1
     # (CLOCK_CASES, RESTART_CASES). No steps phase.
     "RGLY": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    # RGSND: MPAS's soundings (mpas_soundings.F) on RG24's package (RG's mesh, init and namelists, the 24 h forecast
+    # with history every 3 h and one restart one step after 12 h), with config_sounding_interval = '01:00:00' and the
+    # stations of ci/rgsnd/sounding_locations.txt in the forecast's run directory (SOUNDING_CASES, ci/rgsnd/README.md).
+    # No steps phase (RG24 has it).
+    "RGSND": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
 }
 # Multi-rank cases: (the one-rank case whose package, init and run directories they reproduce, the number of MPI ranks
 # of its atmosphere_model runs). Only the steps and forecast phases run on that many ranks; the init (init_atmosphere)
@@ -157,7 +162,7 @@ CASES.update({case: CASES[base] for case, (base, _) in PARALLEL_CASES.items()})
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
             "RGDEF", "RGDT", "RGL", "RGLR", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
             "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGRE", "RGCPRE", "RGCPRRE",
-            "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY")
+            "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY", "RGSND")
 CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPRRE", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL",
             "RGCPLR")
 # Cases whose microphysics is Thompson's and so run the tables phase: the convection_permitting cases and RGTHA
@@ -193,6 +198,7 @@ LONG_CASES = {
     "RGRE": (86400, 6 * 3600),
     "RGCPRE": (86400, 3 * 3600),
     "RGLY": (86400, 3 * 3600),
+    "RGSND": (86400, 3 * 3600),
     "RGCPRRE": (86400, 3 * 3600),
     "RGCPSST": (2 * 86400, 6 * 3600),
     "RGCPOV": (86400, 6 * 3600),
@@ -205,7 +211,8 @@ DEFAULT_STREAM_CASES = ("RGDEF", "RGL", "RGLR", "RGSST", "RGOV", "RGOFF", "RGKF"
                         "RGTHA", "RGRE", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR")
 # Long cases on the 163842-cell meshes run no 10-step bisection phase (their short case has it), so that the two
 # trials' forecasts fit in one runner job.
-NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR", "RGCPRRE", "RGLR", "RGCPLR", "RGLY")
+NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR", "RGCPRRE", "RGLR", "RGCPLR", "RGLY",
+                  "RGSND")
 # Restart cases: (restart run seconds, output interval seconds of its history and diagnostics streams, seconds of its
 # checkpoint after the restart, or None for one step after the midpoint). The restart phase starts at the forecast's
 # checkpoint. MPAS anchors every output alarm and the physics alarms at the clock's
@@ -261,7 +268,8 @@ SWAP_GIB = {case: 40 for case in ("RG60", "RG60L", "RGVR", "RGVRL")}
 # 14195472 KiB resident (run 46076927558) on a 16 GB runner, so RGV48 gets swap too.
 SWAP_GIB.update({case: 16 for case in ("RGV48", "RGV48L")})
 # Each real-data case's ci/ package directory and the graph file kept from its mesh archive.
-RG_PACKAGES = {case: ("rg", "x1.10242.graph.info") for case in ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR")}
+RG_PACKAGES = {case: ("rg", "x1.10242.graph.info") for case in ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR",
+                                                                 "RGSND")}
 RG_PACKAGES.update({case: ("rg60", "x1.163842.graph.info") for case in ("RG60", "RG60L")})
 RG_PACKAGES.update({case: ("rgvr", "x4.163842.graph.info") for case in ("RGVR", "RGVRL")})
 RG_PACKAGES.update({case: ("rg120", "x1.40962.graph.info") for case in ("RG120", "RG120L", "RGCP120")})
@@ -337,6 +345,14 @@ RG_MET_NAMES["RGLY"] = "FILE:2024-02-28_18"
 # before_phase), and both config_run_duration and the consistent config_stop_time (the clock takes the duration and
 # compares the two, :341-350).
 CLOCK_CASES = ("RGLY",)
+# Sounding cases: (config_sounding_interval, the station names of ci/<case>/sounding_locations.txt in file order).
+# soundings_setup reads sounding_locations.txt from the run directory (mpas_soundings.F:120-205); the file is copied
+# into each model run's directory (not linked: the release keeps it with the outputs). soundings_compute writes one
+# file per station each time its alarm rings, from the start (:253-325), named
+# trim(name)//'.'//YYYYMMDDhhmm//'.snd' (:275).
+SOUNDING_CASES = {"RGSND": ("'01:00:00'", ("BOULDER", "EDGE", "VERTEX", "NPOLE", "SPOLE", "NEW YORK", "SYDNEY",
+                                           "ANCHORAGE_", "RIO", "LONDON", "EQUATOR"))}
+SOUNDING_LOCATIONS = "sounding_locations.txt"
 
 
 def met_name(case):
@@ -478,6 +494,10 @@ def stage_rg(case, downloads, package):
     for item in sorted((CI_DIR / directory).iterdir()):
         if item.name.startswith(PACKAGE_PREFIXES):
             shutil.copyfile(item, package / item.name)
+    if case in SOUNDING_CASES:
+        shutil.copyfile(CI_DIR / case.lower() / SOUNDING_LOCATIONS, package / SOUNDING_LOCATIONS)
+        path = package / "namelist.atmosphere"
+        path.write_text(set_nml(path.read_text(), "config_sounding_interval", SOUNDING_CASES[case][0]))
     if case in CP_CASES:
         path = package / "namelist.atmosphere"
         text = path.read_text()
@@ -662,6 +682,12 @@ def prepare_one(case, downloads, build, trial):
         "restart_template": restart_template, "restart_seconds": restart_seconds,
         "restart_timestamp_file": timestamp_file,
     }
+    if case in SOUNDING_CASES:
+        every = interval(nml_value((package / "namelist.atmosphere").read_text(), "config_sounding_interval"))
+        if every <= 0 or every % dt:
+            raise ValueError(f"{case} sounding interval {every} s is not a multiple of {dt} s")
+        plan["soundings"] = {"interval_seconds": every, "stations": list(SOUNDING_CASES[case][1]),
+                             "locations": SOUNDING_LOCATIONS}
     if case in THOMPSON_CASES:
         plan.update(phases=list(CP_PHASES), thompson_tables=list(THOMPSON_TABLES))
         (trial / "tables").mkdir()
@@ -722,6 +748,8 @@ def prepare_one(case, downloads, build, trial):
         for name in plan.get("thompson_tables", []):
             # build_tables writes them in this trial's tables/ before the model runs.
             (run / name).symlink_to(Path("..") / "tables" / name)
+        if case in SOUNDING_CASES:
+            shutil.copyfile(package / SOUNDING_LOCATIONS, run / SOUNDING_LOCATIONS)
         for item in sorted(package.iterdir()):
             if item.name.endswith(".TBL") or item.name.startswith("stream_list.atmosphere."):
                 (run / item.name).unlink(missing_ok=True)
@@ -1044,6 +1072,26 @@ def validate(trial):
                          f"{marker!r}")
     if has_steps and files_at(trial / "steps", plan["restart_template"]):
         raise ValueError("The short run wrote a restart file")
+
+    soundings = plan.get("soundings")
+    if soundings:
+        # soundings_compute wrote one file per station at the start and every interval after it, to the end; the
+        # forecast read the stations from its own copy of the locations file
+        if (forecast / soundings["locations"]).is_symlink() or not (forecast / soundings["locations"]).is_file():
+            raise ValueError(f"forecast/{soundings['locations']} is not a copied file")
+        first = datetime.strptime(start_stamps[0], "%Y-%m-%d_%H:%M:%S")  # a real-data time: no year shift
+        expected = sorted(f"{name}.{(first + timedelta(seconds=s)):%Y%m%d%H%M}.snd"
+                          for s in range(0, plan["forecast_seconds"] + 1, soundings["interval_seconds"])
+                          for name in soundings["stations"])
+        found = sorted(path.name for path in forecast.glob("*.snd"))
+        if found != expected:
+            raise ValueError(f"forecast/ holds {len(found)} sounding files, expected {len(expected)}: "
+                             f"{sorted(set(found) ^ set(expected))[:8]}")
+        for name in found:
+            if not (forecast / name).read_text().startswith("  SNPARM = PRES;HGHT;TMPC;DWPC;DRCT;SPED;\n"):
+                raise ValueError(f"forecast/{name} is not a sounding")
+    elif any(path.name.endswith(".snd") for phase in plan_phases(plan) for path in (trial / phase).iterdir()):
+        raise ValueError("A case without soundings wrote a .snd file")
 
     clock = plan.get("clock")
     if clock:
