@@ -24,3 +24,12 @@ Then:
 4. `forecast`: 24 h, history and diagnostics every 3 h, one restart at 12:10 (LONG_CASES).
 
 No restart phase.
+
+## RGCPRRE: the restart of RGCPRE
+
+RGCPRRE is to RGCPRE what RGCPR is to RGCP24 (`ci/rgcp/README.md`): this package (`config_microp_re = true`) with
+the tables phase, the init and the 24 h forecast (the same namelists and streams, so the same 12:10 checkpoint), then
+a restart phase (`config_do_restart = true`, `config_microp_re = true`) from `restart.2026-10-12_12.10.00.nc` to
+24:00 (71 steps), with history and diagnostics every 3 h after the restart (15:10, 18:10, 21:10) and its checkpoint
+at 24:00 (`ci/cases.py` `RESTART_CASES`). It has no steps phase. Both model runs read the trial's Thompson tables.
+`continuity.txt` compares the 24:00 checkpoint with the forecast's 24:00 history in the variables both hold.

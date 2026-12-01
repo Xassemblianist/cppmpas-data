@@ -120,6 +120,10 @@ CASES = {
     # RGCPRE: RGCP24 (RG's package with CP_NAMELIST, the tables phase, steps 0-10 and the 24 h forecast) with
     # config_microp_re = true in its package (ci/rgcpre/README.md: Thompson's effective radii in RRTMG).
     "RGCPRE": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    # RGCPRRE: RGCPRE's package (config_microp_re = true with CP_NAMELIST) as RGCPR runs RGCP24's: the tables phase,
+    # the init and the 24 h forecast, then the restart phase from its 12:10 checkpoint to 24:00 (RESTART_CASES), with
+    # config_microp_re = true in both model runs (ci/rgcpre/README.md). No steps phase (RGCPRE has it).
+    "RGCPRRE": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
     # RGCPSST, RGCPOV and RGCPOFF: RGSST, RGOV and RGOFF with config_physics_suite = 'convection_permitting' (CP_NAMELIST)
     # and the tables phase; RGCPOFF leaves out config_ysu_pblmix, which only YSU reads (mpas_atmphys_driver_pbl.F:
     # 382-393), so it switches off the convection, the GWDO and the cloud fraction and the two albedo options
@@ -130,9 +134,9 @@ CASES = {
 }
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
             "RGDEF", "RGDT", "RGL", "RGLR", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
-            "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGRE", "RGCPRE",
+            "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGRE", "RGCPRE", "RGCPRRE",
             "RGCPSST", "RGCPOV", "RGCPOFF")
-CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPSST", "RGCPOV", "RGCPOFF")
+CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPRRE", "RGCPSST", "RGCPOV", "RGCPOFF")
 # Cases whose microphysics is Thompson's and so run the tables phase: the convection_permitting cases and RGTHA
 # (mesoscale_reference with config_microp_scheme = 'mp_thompson_aerosols').
 THOMPSON_CASES = CP_CASES + ("RGTHA",)
@@ -163,6 +167,7 @@ LONG_CASES = {
     "RGTHA": (86400, 6 * 3600),
     "RGRE": (86400, 6 * 3600),
     "RGCPRE": (86400, 3 * 3600),
+    "RGCPRRE": (86400, 3 * 3600),
     "RGCPSST": (2 * 86400, 6 * 3600),
     "RGCPOV": (86400, 6 * 3600),
     "RGCPOFF": (86400, 6 * 3600),
@@ -174,7 +179,7 @@ DEFAULT_STREAM_CASES = ("RGDEF", "RGL", "RGLR", "RGSST", "RGOV", "RGOFF", "RGKF"
                         "RGTHA", "RGRE", "RGCPSST", "RGCPOV", "RGCPOFF")
 # Long cases on the 163842-cell meshes run no 10-step bisection phase (their short case has it), so that the two
 # trials' forecasts fit in one runner job.
-NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR", "RGLR")
+NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR", "RGCPRRE", "RGLR")
 # Restart cases: (restart run seconds, output interval seconds of its history and diagnostics streams, seconds of its
 # checkpoint after the restart, or None for one step after the midpoint). The restart phase starts at the forecast's
 # checkpoint. MPAS anchors every output alarm and the physics alarms at the clock's
@@ -186,7 +191,8 @@ NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR", "RGLR")
 # both divides the run and ends at 24:00). Its history and diagnostics write every 3 h after the restart (15:10, 18:10,
 # 21:10), none a time of the forecast's history, and its checkpoint is written at the end, 24:00, so the final state
 # is in the reference; continuity.txt compares that checkpoint with the forecast's 24:00 history.
-# RGCPR restarts RGCP24's forecast at 12:10 and runs to 24:00 exactly as RGR24 does RG24's.
+# RGCPR restarts RGCP24's forecast at 12:10 and runs to 24:00 exactly as RGR24 does RG24's; RGCPRRE does the same
+# with RGCPRE's forecast.
 # RGSST restarts from its first checkpoint, 24:00 (the generated daily restart), and runs to 48:00 with history and
 # diagnostics every 3 h after it (27:00 ... 48:00; the forecast's history at 30:00, 36:00, 42:00 and 48:00 is compared
 # in continuity.txt) and its checkpoint at the end. On the restart MPAS anchors the 'surface' stream's input alarm and
@@ -203,6 +209,7 @@ NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR", "RGLR")
 # fail (mpas_atm_boundaries.F:144-151). So the restart phase sets the lbc_in stream's reference_time to the forecast's
 # start (LBC_REFERENCE_TIME): the first read is the 06:00 file, then the 12:00 one, every 6 h after it.
 RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "RGCPR": (42600, 3 * 3600, 42600),
+                 "RGCPRRE": (42600, 3 * 3600, 42600),
                  "RGSST": (86400, 3 * 3600, 86400),
                  "RGOV": (43200, 3 * 3600, 43200), "RGOFF": (43200, 3 * 3600, 43200),
                  "RGKF": (43200, 3 * 3600, 43200), "RGNMP": (43200, 3 * 3600, 43200),
@@ -235,7 +242,8 @@ RG_PACKAGES.update({"RGNMP": ("rgnmp", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGCFT": ("rgcft", "x1.10242.graph.info"), "RGSFC": ("rgsfc", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGTDK": ("rgtdk", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGTHA": ("rgtha", "x1.10242.graph.info")})
-RG_PACKAGES.update({"RGRE": ("rgre", "x1.10242.graph.info"), "RGCPRE": ("rgcpre", "x1.10242.graph.info")})
+RG_PACKAGES.update({"RGRE": ("rgre", "x1.10242.graph.info"), "RGCPRE": ("rgcpre", "x1.10242.graph.info"),
+                    "RGCPRRE": ("rgcpre", "x1.10242.graph.info")})
 RG_PACKAGES.update({case: (case.lower(), "x1.10242.graph.info") for case in ("RGCPSST", "RGCPOV", "RGCPOFF")})
 # Limited-area cases: the first-guess files of the lbc phase, as (release-safe name in `inputs`, the name
 # init_atmosphere case 9 reads: config_met_prefix and the time), every config_fg_interval seconds from the start time
