@@ -452,6 +452,20 @@ with the same one option (Thompson's radii); it has no restart phase. Same build
 - RGRE's `continuity.txt`: the restart run equals the uninterrupted forecast (0 of 99 history variables at 24:00; the
   24:00 checkpoint's common variables equal the history).
 
+RGCPRRE (ci/rgcpre/README.md) is RGCPRE's restart, as RGCPR is RGCP24's: RGCPRE's tables, init and 24 h forecast, then
+`restart/` from the 12:10 checkpoint to 24:00 with `config_microp_re = true`, history and diagnostics at 15:10, 18:10
+and 21:10 and the checkpoint at 24:00. Same build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgcprre-001` | RGCPRRE | 46693922210 | AMD (AuthenticAMD) | 2352692123 B (2 parts) | `fd9d7aea3d83bff0667d91e51278902f5cbe3d764ddb0dad931a700362bc1de9` |
+| `mpas842-dbl-rgcprre-002` | RGCPRRE | 46694505479 | Intel (GenuineIntel) | 2352692195 B (2 parts) | `d9a3ef174d6e2be859f390021f25e990cfecd2a2514470a07258e54a070226a9` |
+
+- Each run's two trials were identical.
+- rgcprre-001 = rgcprre-002 (`refcompare` run 46710393449): 320 files, 27 NetCDF, 0 differences.
+- `continuity.txt`: as in RGCPR, the 24:00 checkpoint and the forecast's 24:00 history differ in 40 of the 92
+  variables both hold.
+
 ## The override sets with convection_permitting
 
 RGCPSST, RGCPOV and RGCPOFF (ci/rgcpsst/README.md, ci/rgcpov/README.md, ci/rgcpoff/README.md) are RGSST, RGOV and
