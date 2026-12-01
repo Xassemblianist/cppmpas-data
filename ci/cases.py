@@ -912,7 +912,7 @@ def validate(trial):
             if missing:
                 raise ValueError(f"{LBC_PHASE}/{path.name} lacks {missing}")
         for phase in plan_phases(plan):
-            if phase in INIT_CORE_PHASES:
+            if phase in INIT_CORE_PHASES + ("tables",):  # build_tables reads no lbc file (RGCPL, RGCPLR)
                 continue
             for name in lbc["files"]:
                 if (trial / phase / name).resolve() != (trial / LBC_PHASE / name).resolve():
