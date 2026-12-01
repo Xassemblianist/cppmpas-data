@@ -159,6 +159,12 @@ CASES = {
     # the 24 h forecast with history every 3 h), with its steps phase, the restart written at 12:00 and 24:00
     # (FORECAST_RESTART_SECONDS) and the restart phase from the 12:00 checkpoint to 24:00.
     "RGCAM": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    # RGIAU: MPAS's incremental analysis update (config_IAU_option = 'on', IAU_CASES; ci/rgiau/README.md) on RG's package
+    # (RG's mesh, init and namelists) with the default 6 h window: a fifth phase, iau, runs init_atmosphere on the GFS
+    # analysis of 06 UTC, and the increment file is a fixed fraction of the difference of the two initial states
+    # (make_increments). Steps 0-10, a 12 h forecast with history every 3 h and the restart every 3:10 (the first one
+    # inside the window, FORECAST_RESTART_SECONDS), and the restart phase from the 03:10 checkpoint to 12:00.
+    "RGIAU": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
 }
 # Multi-rank cases: (the one-rank case whose package, init and run directories they reproduce, the number of MPI ranks
 # of its atmosphere_model runs). Only the steps and forecast phases run on that many ranks; the init (init_atmosphere)
@@ -172,7 +178,8 @@ CASES.update({case: CASES[base] for case, (base, _) in PARALLEL_CASES.items()})
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
             "RGDEF", "RGDT", "RGL", "RGLR", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
             "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGRE", "RGCPRE", "RGCPRRE",
-            "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY", "RGSND", "RGOML", "RGCAM")
+            "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY", "RGSND", "RGOML", "RGCAM",
+            "RGIAU")
 CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPRRE", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL",
             "RGCPLR")
 # Cases whose microphysics is Thompson's and so run the tables phase: the convection_permitting cases and RGTHA
@@ -211,6 +218,7 @@ LONG_CASES = {
     "RGSND": (86400, 3 * 3600),
     "RGOML": (86400, 3 * 3600),
     "RGCAM": (86400, 3 * 3600),
+    "RGIAU": (43200, 3 * 3600),
     "RGCPRRE": (86400, 3 * 3600),
     "RGCPSST": (2 * 86400, 6 * 3600),
     "RGCPOV": (86400, 6 * 3600),
@@ -271,7 +279,8 @@ RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "
                  "RGCPSST": (86400, 3 * 3600, 86400),
                  "RGCPOV": (43200, 3 * 3600, 43200), "RGCPOFF": (43200, 3 * 3600, 43200),
                  "RGLY": (75600, 3 * 3600, 42600),
-                 "RGCAM": (43200, 3 * 3600, 43200)}
+                 "RGCAM": (43200, 3 * 3600, 43200),
+                 "RGIAU": (31800, 3 * 3600, 31800)}
 RESTART_PHASE = "restart"
 # One-rank atmosphere_model on a 163842-cell mesh needs more than a standard runner's 16 GB of memory (rg60-001
 # attempt, run 46066643405: killed at 15.25 GB resident, before the first step), so ci/host.sh adds a swap file of this
@@ -282,7 +291,7 @@ SWAP_GIB = {case: 40 for case in ("RG60", "RG60L", "RGVR", "RGVRL")}
 SWAP_GIB.update({case: 16 for case in ("RGV48", "RGV48L")})
 # Each real-data case's ci/ package directory and the graph file kept from its mesh archive.
 RG_PACKAGES = {case: ("rg", "x1.10242.graph.info") for case in ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR",
-                                                                 "RGSND", "RGOML", "RGCAM")}
+                                                                 "RGSND", "RGOML", "RGCAM", "RGIAU")}
 RG_PACKAGES.update({case: ("rg60", "x1.163842.graph.info") for case in ("RG60", "RG60L")})
 RG_PACKAGES.update({case: ("rgvr", "x4.163842.graph.info") for case in ("RGVR", "RGVRL")})
 RG_PACKAGES.update({case: ("rg120", "x1.40962.graph.info") for case in ("RG120", "RG120L", "RGCP120")})
@@ -383,6 +392,25 @@ CAM_CASES = {"RGCAM": (("config_radt_lw_scheme", "'cam_lw'"), ("config_radt_sw_s
 # the start, radiation every 30 min), so its restart phase recomputes the CAM absorptivities at 12:00, as the forecast
 # does.
 FORECAST_RESTART_SECONDS = {"RGCAM": 43200}
+# IAU cases (incremental analysis update, mpas_atm_iau.F): config_IAU_option = 'on' with the Registry default window
+# config_IAU_window_length_s = 21600 (6 h, 36 steps of 600 s). The 'iau' input stream (packages="iau", input_interval
+# "initial_only", filename_interval "none") is read in atm_core_init, after the initial state, with whence NEAREST
+# (mpas_atm_core.F:222-233): its file name is the template expanded at the clock's current time, the start time
+# (mpas_stream_manager.F:3688-3695), and on a restart the restart time, where its one-time alarm (the clock's start)
+# rings again. Its fields are the increments u_amb, rho_amb, theta_amb and qv_amb ... qg_amb (Registry.xml:3972-4009,
+# var_struct tend_iau) and xtime. The increments: the iau phase runs init_atmosphere case 7 with RG's namelist at
+# the time of `analysis` (its first-guess file, from RGL's 6-hourly GFS files), and make_increments writes
+# `scale` times the difference of that initial state and the trial's own init (later minus earlier) as one record at
+# the start time. Every model run links the file under the name it reads (the restart run under the restart time).
+# RGIAU's forecast writes its restart every 3:10 (03:10, 06:20, 09:30): the restart phase starts at 03:10, inside
+# the window, where MPAS's step counter starts again at 1 (mpas_atm_core.F:753), so it applies the increments for
+# another 36 steps (03:10-09:10).
+IAU_CASES = {"RGIAU": {"analysis": ("rg-gfs-20261012T06.wps", "FILE:2026-10-12_06"), "scale": 0.25}}
+FORECAST_RESTART_SECONDS["RGIAU"] = 11400
+IAU_PHASE = "iau"
+IAU_FIELDS = (("u_amb", "u", "nEdges"), ("rho_amb", "rho", "nCells"), ("theta_amb", "theta", "nCells"),
+              ("qv_amb", "qv", "nCells"), ("qc_amb", "qc", "nCells"), ("qr_amb", "qr", "nCells"),
+              ("qi_amb", "qi", "nCells"), ("qs_amb", "qs", "nCells"), ("qg_amb", "qg", "nCells"))
 
 
 def met_name(case):
@@ -419,7 +447,7 @@ INITDUMP_FIELDS = (
 PHASES = ("init", "steps", "forecast")
 CP_PHASES = ("tables",) + PHASES
 STATIC_PHASES = ("static",) + PHASES
-INIT_CORE_PHASES = ("static", "init", "lbc", "sfc")  # run by init_atmosphere_model
+INIT_CORE_PHASES = ("static", "init", "lbc", "sfc", "iau")  # run by init_atmosphere_model
 
 
 def plan_phases(plan):
@@ -521,6 +549,9 @@ def stage_rg(case, downloads, package):
     for release_name, name in LBC_CASES.get(case, (0, ()))[1] + SFC_CASES.get(case, (0, ()))[1]:
         if name != met_name(case):
             shutil.copyfile(downloads / release_name, package / flat_name(name))
+    if case in IAU_CASES:
+        release_name, name = IAU_CASES[case]["analysis"]
+        shutil.copyfile(downloads / release_name, package / flat_name(name))
     for item in sorted((CI_DIR / directory).iterdir()):
         if item.name.startswith(PACKAGE_PREFIXES):
             shutil.copyfile(item, package / item.name)
@@ -531,6 +562,9 @@ def stage_rg(case, downloads, package):
     if case in OML_CASES:
         path = package / "namelist.atmosphere"
         path.write_text(add_nml(path.read_text(), "config_physics_suite", "config_oml1d", "true"))
+    if case in IAU_CASES:
+        path = package / "namelist.atmosphere"
+        path.write_text(set_nml(path.read_text(), "config_IAU_option", "'on'"))
     if case in CAM_CASES:
         path = package / "namelist.atmosphere"
         text = path.read_text()
@@ -762,6 +796,9 @@ def prepare_one(case, downloads, build, trial):
     if case in SFC_CASES:
         plan.update(phases=["init", SFC_PHASE] + [p for p in plan_phases(plan) if p != "init"],
                     sfc=stage_sfc(case, trial, package, atm_text, package_streams, forecast_seconds))
+    if case in IAU_CASES:
+        plan.update(phases=["init", IAU_PHASE] + [p for p in plan_phases(plan) if p != "init"],
+                    iau=stage_iau(case, trial, package, init_input, init_file, atm_text, package_streams))
     if case in NO_STEPS_CASES:
         plan.update(phases=[phase for phase in plan_phases(plan) if phase != "steps"])
         for key in ("bisection_steps", "bisection_template", "bisection_fields", "initdump_template",
@@ -786,6 +823,11 @@ def prepare_one(case, downloads, build, trial):
         if plan.get("sfc"):
             # the 'surface' stream reads the sfc phase's file (filename_interval none: one file)
             (run / plan["sfc"]["file"]).symlink_to(Path("..") / SFC_PHASE / plan["sfc"]["file"])
+        if plan.get("iau"):
+            # the 'iau' stream reads the file named after the run's start time (IAU_CASES); make_increments writes it
+            # in iau/ before the first model run
+            name = plan["iau"]["restart_name" if phase == RESTART_PHASE else "name"]
+            (run / name).symlink_to(Path("..") / IAU_PHASE / plan["iau"]["file"])
         for table in sorted((build / "tables").iterdir()):
             (run / table.name).symlink_to(table.resolve())
         for name in plan.get("thompson_tables", []):
@@ -930,12 +972,88 @@ def stage_sfc(case, trial, package, atm_text, package_streams, forecast_seconds)
             "first_guess": [name for _, name in sfcs]}
 
 
+def stage_iau(case, trial, package, init_input, init_file, atm_text, package_streams):
+    """The iau phase of an IAU case: init_atmosphere case 7 with the package's namelist at the analysis time of
+    IAU_CASES (its first-guess file), writing the same init file name in iau/. Checks that the model runs read the
+    'iau' stream with IAU on, and returns the plan entry: the increment file (in iau/, named after the start time) and
+    the names the model runs read it under."""
+    spec = IAU_CASES[case]
+    release_name, analysis = spec["analysis"]
+    run = trial / IAU_PHASE
+    run.mkdir()
+    (run / init_input).symlink_to(Path("..") / "package" / init_input)
+    (run / flat_name(analysis)).symlink_to(Path("..") / "package" / analysis)
+    text = (package / "namelist.init_atmosphere").read_text()
+    moment = datetime.strptime(analysis.split(":", 1)[1], "%Y-%m-%d_%H")
+    if nml_value(text, "config_met_prefix") != analysis.split(":", 1)[0]:
+        raise ValueError(f"{case} init namelist does not read {analysis}")
+    for key in ("config_start_time", "config_stop_time"):
+        text = set_nml(text, key, f"'{stamp_of(moment)}'")
+    (run / "namelist.init_atmosphere").write_text(text)
+    shutil.copyfile(package / "streams.init_atmosphere", run / "streams.init_atmosphere")
+    iau = stream(package_streams, "iau")
+    if (nml_value(atm_text, "config_IAU_option") != "on" or iau.get("packages") != "iau"
+            or iau.get("input_interval") != "initial_only" or iau.get("filename_interval") != "none"
+            or float(nml_value(atm_text, "config_IAU_window_length_s").lower().replace("d", "e")) != 21600.0):
+        raise ValueError(f"{case} forecast does not read the 'iau' stream with config_IAU_option = 'on' and the 6 h window")
+    template = iau.get("filename_template")
+    start = datetime.strptime(nml_value(atm_text, "config_start_time"), "%Y-%m-%d_%H:%M:%S")
+    entry = {"analysis": analysis, "first_guess": [analysis], "analysis_seconds": int((moment - start).total_seconds()),
+             "scale": spec["scale"], "template": template, "file": expand(template, start),
+             "name": expand(template, start), "fields": [f for f, _, _ in IAU_FIELDS]}
+    if case in RESTART_CASES:
+        entry["restart_name"] = expand(template, start + timedelta(seconds=FORECAST_RESTART_SECONDS[case]))
+    return entry
+
+
+def make_increments(trial):
+    """The increment file of an IAU case (IAU_CASES), from the trial's init and the iau phase's initial state at the
+    analysis time: for each field of IAU_FIELDS, scale * (later - earlier) in double precision (a field that is not in
+    both files is zero), one record with the init's xtime, written as CDF-5 like MPAS's own files, so that SMIOL /
+    PnetCDF reads it. parent_id names both initial files, then the init's own parent_id, as an MPAS output would."""
+    import netCDF4 as nc
+    import numpy as np
+
+    plan = json.loads((trial / "plan.json").read_text())
+    iau = plan["iau"]
+    earlier, later = trial / "init" / plan["init_file"], trial / IAU_PHASE / plan["init_file"]
+    out = trial / IAU_PHASE / iau["file"]
+    with nc.Dataset(earlier) as a, nc.Dataset(later) as b, nc.Dataset(out, "w", format="NETCDF3_64BIT_DATA") as o:
+        for data in (a, b):
+            data.set_auto_maskandscale(False)
+            data.set_auto_chartostring(False)
+        o.set_fill_off()
+        for dim in ("nCells", "nEdges", "nVertLevels", "StrLen"):
+            if len(a.dimensions[dim]) != len(b.dimensions[dim]):
+                raise ValueError(f"{IAU_PHASE}/{plan['init_file']} has another {dim}")
+        o.setncattr("parent_id", "\n".join([a.getncattr("file_id"), b.getncattr("file_id"), a.getncattr("parent_id")]))
+        o.createDimension("Time", None)
+        for dim in ("nCells", "nEdges", "nVertLevels", "StrLen"):
+            o.createDimension(dim, len(a.dimensions[dim]))
+        xtime = o.createVariable("xtime", "S1", ("Time", "StrLen"))
+        xtime[0] = a.variables["xtime"][0]
+        scale = np.float64(iau["scale"])
+        for name, source, element in IAU_FIELDS:
+            variable = o.createVariable(name, "f8", ("Time", element, "nVertLevels"))
+            if source in a.variables and source in b.variables:
+                x, y = (np.asarray(d.variables[source][0], dtype=np.float64) for d in (a, b))
+                if x.shape != (len(a.dimensions[element]), len(a.dimensions["nVertLevels"])) or x.shape != y.shape:
+                    raise ValueError(f"{source} has the shape {x.shape} / {y.shape}")
+                variable[0] = (y - x) * scale
+            else:
+                variable[0] = np.zeros((len(a.dimensions[element]), len(a.dimensions["nVertLevels"])))
+
+
 def before_phase(trial, phase):
-    """Staging that needs an earlier phase's output, done just before `phase` runs: the restart phase of a clock case
+    """Staging that needs an earlier phase's output, done just before `phase` runs: an IAU case's increment file
+    (make_increments) before the run after the iau phase; the restart phase of a clock case
     reads its start time from restart_timestamp in its run directory (config_start_time = 'file',
     mpas_atm_core.F:329-334), a copy of the one the forecast wrote last (:893-902). A copy, not a link: the restart
     run's own checkpoint replaces the file (status='replace')."""
     plan = json.loads((trial / "plan.json").read_text())
+    phases = plan_phases(plan)
+    if plan.get("iau") and IAU_PHASE in phases and phases.index(phase) == phases.index(IAU_PHASE) + 1:
+        make_increments(trial)  # after the iau phase's init, before the first model run
     if phase == RESTART_PHASE and plan["case"] in CLOCK_CASES:
         name = plan["restart_timestamp_file"]
         shutil.copyfile(trial / "forecast" / name, trial / RESTART_PHASE / name)
@@ -1072,6 +1190,30 @@ def validate(trial):
             if phase not in INIT_CORE_PHASES + ("tables",) \
                     and (trial / phase / sfc["file"]).resolve() != path.resolve():
                 raise ValueError(f"{phase}/{sfc['file']} does not read {SFC_PHASE}/{sfc['file']}")
+
+    iau = plan.get("iau")
+    if iau:
+        # init_atmosphere wrote the initial state at the analysis time in iau/, make_increments the increment file (one
+        # record at the start, every field of IAU_FIELDS in double precision), and every model run reads that file
+        written = sorted(p.name for p in (trial / IAU_PHASE).glob("*.nc") if p.is_file() and not p.is_symlink())
+        if written != sorted([plan["init_file"], iau["file"]]):
+            raise ValueError(f"{IAU_PHASE}/ wrote {written}, expected {plan['init_file']} and {iau['file']}")
+        if offsets([trial / IAU_PHASE / plan["init_file"]], start) != [timedelta(seconds=iau["analysis_seconds"])]:
+            raise ValueError(f"{IAU_PHASE}/{plan['init_file']} is not valid at {iau['analysis']}")
+        path = trial / IAU_PHASE / iau["file"]
+        if offsets([path], start) != [timedelta(0)]:
+            raise ValueError(f"{IAU_PHASE}/{iau['file']} does not hold one record at the start")
+        with nc.Dataset(path) as data:
+            if data.data_model != "NETCDF3_64BIT_DATA" or [f for f in iau["fields"] if f not in data.variables]:
+                raise ValueError(f"{IAU_PHASE}/{iau['file']} is not CDF-5 with the fields {iau['fields']}")
+            if not any(data.variables[f][...].any() for f in iau["fields"]):
+                raise ValueError(f"{IAU_PHASE}/{iau['file']} holds only zero increments")
+        for phase in plan_phases(plan):
+            if phase in INIT_CORE_PHASES + ("tables",):
+                continue
+            name = iau["restart_name" if phase == RESTART_PHASE else "name"]
+            if (trial / phase / name).resolve() != path.resolve():
+                raise ValueError(f"{phase}/{name} does not read {IAU_PHASE}/{iau['file']}")
 
     if plan.get("mpi_ranks", 1) > 1:
         # the model runs read the package's partition (the init stays on one rank)

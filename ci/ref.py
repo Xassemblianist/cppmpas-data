@@ -155,9 +155,10 @@ def stage_trial(trial, target):
     (target / "package").mkdir()
     plan = json.loads((trial / "plan.json").read_text())
     # the limited-area cases' first-guess files (4 GB) are inputs of the `inputs` release, whose SHA-256 the receipt
-    # lists (lbc_first_guess_sha256), and so are the SST-update cases' surface files (sfc_first_guess_sha256); the
-    # package holds the rest
-    skip = {plan["mesh"], *plan.get("lbc", {}).get("first_guess", []), *plan.get("sfc", {}).get("first_guess", [])}
+    # lists (lbc_first_guess_sha256), and so are the SST-update cases' surface files (sfc_first_guess_sha256) and the
+    # IAU cases' second analysis (iau_first_guess_sha256); the package holds the rest
+    skip = {plan["mesh"], *plan.get("lbc", {}).get("first_guess", []), *plan.get("sfc", {}).get("first_guess", []),
+            *plan.get("iau", {}).get("first_guess", [])}
     for path in sorted(package.iterdir()):
         if path.name not in skip:
             shutil.copyfile(path, target / "package" / path.name)
@@ -293,6 +294,9 @@ def main():
         if case in cases.SFC_CASES:
             receipt["cases"][case]["sfc_first_guess_sha256"] = {
                 release_name: sha256(downloads / release_name) for release_name, _ in cases.SFC_CASES[case][1]}
+        if case in cases.IAU_CASES:
+            release_name = cases.IAU_CASES[case]["analysis"][0]
+            receipt["cases"][case]["iau_first_guess_sha256"] = {release_name: sha256(downloads / release_name)}
         if plan.get("geog_datasets"):
             receipt["cases"][case]["geog_sha256"] = {
                 f"{name}.tar.bz2": sha256(downloads / f"{name}.tar.bz2") for name in plan["geog_datasets"]}
