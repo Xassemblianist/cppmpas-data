@@ -492,6 +492,25 @@ and 21:10 and the checkpoint at 24:00. Same build asset:
 - `continuity.txt`: as in RGCPR, the 24:00 checkpoint and the forecast's 24:00 history differ in 40 of the 92
   variables both hold.
 
+## Clock reference (leap year, config_stop_time, config_start_time = 'file')
+
+RGLY (ci/rgly/README.md) runs RG's package (x1.10242, mesoscale_reference) from 2024-02-28_18:00:00 on RG's analysis
+staged as `FILE:2024-02-28_18`: a 24 h forecast that ends by `config_stop_time` (`config_run_duration = 'none'`)
+across February 29, with history and diagnostics every 3 h and the restart at 06:10 on February 29, then a restart
+run whose start time is read from the forecast's `restart_timestamp` (`config_start_time = 'file'`) with
+`config_run_duration = '0_21:00:00'` and the matching `config_stop_time`, to 2024-03-01_03:10 (history and diagnostics
+every 3 h, the checkpoint at 18:00). No steps phase. Same build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgly-001` | RGLY (24 h to the stop time, restart from 'file' 06:10 to March 1 03:10) | 46720753543 | AMD EPYC 9V74 | 2415170743 B (2 parts) | `5c2b09561965e1aacdc89e0fa796568f6e407e8d9bf2eda925404afdc9281be3` |
+| `mpas842-dbl-rgly-002` | RGLY | 46720759586 | Intel Xeon 6975P-C | 2415170633 B (2 parts) | `dc93125484a50d1bdbd623fa8ccd6baf621c65cdbb8335fd55f87133b7752dd7` |
+
+- Each run's two trials were identical.
+- rgly-001 = rgly-002 (`refcompare` run 46735165011): 333 files, 35 NetCDF, 0 differences.
+- RGLY's `continuity.txt`: the restart run's 18:00 checkpoint differs from the forecast's 18:00 history in 39 of 90
+  common variables (MPAS behaviour: the restart's alarms start again at 06:10).
+
 ## The override sets with convection_permitting
 
 RGCPSST, RGCPOV and RGCPOFF (ci/rgcpsst/README.md, ci/rgcpov/README.md, ci/rgcpoff/README.md) are RGSST, RGOV and
