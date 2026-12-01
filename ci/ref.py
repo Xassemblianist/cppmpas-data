@@ -246,6 +246,7 @@ def main():
                         trial_path / phase, build / "bin" / "build_tables")
                     continue
                 core = "init_atmosphere" if phase in cases.INIT_CORE_PHASES else "atmosphere"
+                cases.before_phase(trial_path, phase)
                 print(f"{case}/{trial}/{phase} on one MPI rank", flush=True)
                 timings[trial][phase], peaks[trial][phase] = launch(
                     trial_path / phase, build / "bin" / f"{core}_model")

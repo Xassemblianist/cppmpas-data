@@ -138,11 +138,17 @@ CASES = {
     "RGCPSST": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
     "RGCPOV": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
     "RGCPOFF": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    # RGLY: MPAS's clock in a leap year (ci/rgly/README.md): RG's package and mesh started at 2024-02-28_18:00:00 from
+    # RG's analysis staged under that time (as RGDT's), a 24 h forecast that ends by config_stop_time
+    # (config_run_duration = 'none') across February 29, then a restart phase whose start time is read from the
+    # forecast's restart_timestamp file (config_start_time = 'file') from 2024-02-29_06:10:00 into March 1
+    # (CLOCK_CASES, RESTART_CASES). No steps phase.
+    "RGLY": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
 }
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
             "RGDEF", "RGDT", "RGL", "RGLR", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
             "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGRE", "RGCPRE", "RGCPRRE",
-            "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR")
+            "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY")
 CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPRRE", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL",
             "RGCPLR")
 # Cases whose microphysics is Thompson's and so run the tables phase: the convection_permitting cases and RGTHA
@@ -177,6 +183,7 @@ LONG_CASES = {
     "RGTHA": (86400, 6 * 3600),
     "RGRE": (86400, 6 * 3600),
     "RGCPRE": (86400, 3 * 3600),
+    "RGLY": (86400, 3 * 3600),
     "RGCPRRE": (86400, 3 * 3600),
     "RGCPSST": (2 * 86400, 6 * 3600),
     "RGCPOV": (86400, 6 * 3600),
@@ -189,7 +196,7 @@ DEFAULT_STREAM_CASES = ("RGDEF", "RGL", "RGLR", "RGSST", "RGOV", "RGOFF", "RGKF"
                         "RGTHA", "RGRE", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR")
 # Long cases on the 163842-cell meshes run no 10-step bisection phase (their short case has it), so that the two
 # trials' forecasts fit in one runner job.
-NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR", "RGCPRRE", "RGLR", "RGCPLR")
+NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR", "RGCPRRE", "RGLR", "RGCPLR", "RGLY")
 # Restart cases: (restart run seconds, output interval seconds of its history and diagnostics streams, seconds of its
 # checkpoint after the restart, or None for one step after the midpoint). The restart phase starts at the forecast's
 # checkpoint. MPAS anchors every output alarm and the physics alarms at the clock's
@@ -219,6 +226,11 @@ NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR", "RGCPRRE"
 # fail (mpas_atm_boundaries.F:144-151). So the restart phase sets the lbc_in stream's reference_time to the forecast's
 # start (LBC_REFERENCE_TIME): the first read is the 06:00 file, then the 12:00 one, every 6 h after it.
 # RGCPLR restarts RGCPL's forecast exactly as RGLR does RGL's.
+# RGLY restarts its forecast from the 06:10 checkpoint (one step after the midpoint of 2024-02-28_18:00 to
+# 2024-02-29_18:00) and runs 21 h to 2024-03-01_03:10 (126 steps) with history and diagnostics every 3 h after it
+# (09:10 ... 03:10, the last one on March 1) and one checkpoint at 2024-02-29_18:00, a time of the forecast's history,
+# which continuity.txt compares; the run goes on past it, as a checkpoint at the end could not be (no 3 h history time
+# of the forecast lies in March).
 RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "RGCPR": (42600, 3 * 3600, 42600),
                  "RGCPRRE": (42600, 3 * 3600, 42600),
                  "RGSST": (86400, 3 * 3600, 86400),
@@ -229,7 +241,8 @@ RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "
                  "RGRE": (43200, 3 * 3600, 43200),
                  "RGLR": (54000, 3 * 3600, 54000), "RGCPLR": (54000, 3 * 3600, 54000),
                  "RGCPSST": (86400, 3 * 3600, 86400),
-                 "RGCPOV": (43200, 3 * 3600, 43200), "RGCPOFF": (43200, 3 * 3600, 43200)}
+                 "RGCPOV": (43200, 3 * 3600, 43200), "RGCPOFF": (43200, 3 * 3600, 43200),
+                 "RGLY": (75600, 3 * 3600, 42600)}
 RESTART_PHASE = "restart"
 # One-rank atmosphere_model on a 163842-cell mesh needs more than a standard runner's 16 GB of memory (rg60-001
 # attempt, run 46066643405: killed at 15.25 GB resident, before the first step), so ci/host.sh adds a swap file of this
@@ -256,7 +269,7 @@ RG_PACKAGES.update({"RGTDK": ("rgtdk", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGTHA": ("rgtha", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGRE": ("rgre", "x1.10242.graph.info"), "RGCPRE": ("rgcpre", "x1.10242.graph.info"),
                     "RGCPRRE": ("rgcpre", "x1.10242.graph.info")})
-RG_PACKAGES.update({case: (case.lower(), "x1.10242.graph.info") for case in ("RGCPSST", "RGCPOV", "RGCPOFF")})
+RG_PACKAGES.update({case: (case.lower(), "x1.10242.graph.info") for case in ("RGCPSST", "RGCPOV", "RGCPOFF", "RGLY")})
 # Limited-area cases: the first-guess files of the lbc phase, as (release-safe name in `inputs`, the name
 # init_atmosphere case 9 reads: config_met_prefix and the time), every config_fg_interval seconds from the start time
 # to config_stop_time of namelist.init_atmosphere.lbc. The 00 UTC file is RG's analysis (RG_MET); the others are the
@@ -305,6 +318,16 @@ RG_MET = ("rg-gfs-20261012T00.wps", "FILE:2026-10-12_00")
 # RG120's fields valid at 09 UTC: a configuration test of the start time (solar geometry, julian day, alarms), not a
 # meteorological analysis.
 RG_MET_NAMES = {"RGDT": "FILE:2026-10-12_09"}
+# RGLY starts at 2024-02-28_18:00:00: its init reads RG's analysis staged as FILE:2024-02-28_18, the same configuration
+# test as RGDT's, in a leap year (ci/rgly/README.md).
+RG_MET_NAMES["RGLY"] = "FILE:2024-02-28_18"
+# Cases that run MPAS's clock options other than a start time and a duration (mpas_atm_core.F:298-363
+# atm_simulation_clock_init): the forecast sets config_run_duration = 'none' and config_stop_time to its end, so the
+# clock is created with the stop time; the restart phase sets config_start_time = 'file', so the start time is read
+# from the run directory's restart_timestamp file (a copy of the forecast's, made just before the phase runs:
+# before_phase), and both config_run_duration and the consistent config_stop_time (the clock takes the duration and
+# compares the two, :341-350).
+CLOCK_CASES = ("RGLY",)
 
 
 def met_name(case):
@@ -391,6 +414,17 @@ def set_nml(text, key, value):
         raise ValueError(f"Missing {key}")
     old = match[2].rstrip()
     return text[:match.start(2)] + value + text[match.start(2) + len(old):]
+
+
+def add_nml(text, after, key, value):
+    """A new line 'key = value' after the line that sets `after`, with its indentation."""
+    if assignment(text, key):
+        raise ValueError(f"{key} is already set")
+    match = assignment(text, after)
+    if not match:
+        raise ValueError(f"Missing {after}")
+    end = text.index("\n", match.end()) + 1
+    return text[:end] + f"{match[1].split(after)[0]}{key} = {value}\n" + text[end:]
 
 
 def flat_name(path):
@@ -634,6 +668,15 @@ def prepare(case, downloads, build, trial):
         if phase == RESTART_PHASE:
             text = set_nml(text, "config_do_restart", "true")
             text = set_nml(text, "config_start_time", f"'{restart_run['start_time']}'")
+        if case in CLOCK_CASES and phase in ("forecast", RESTART_PHASE):
+            begin = restart_run["start_time"] if phase == RESTART_PHASE else nml_value(atm_text, "config_start_time")
+            stop = datetime.strptime(begin, "%Y-%m-%d_%H:%M:%S") + timedelta(seconds=seconds)
+            text = add_nml(text, "config_run_duration", "config_stop_time", f"'{stamp_of(stop)}'")
+            if phase == "forecast":
+                text = set_nml(text, "config_run_duration", "'none'")
+            else:
+                text = set_nml(text, "config_start_time", "'file'")
+            plan.setdefault("clock", {})[phase] = {"start_time": begin, "stop_time": stamp_of(stop)}
         (run / "namelist.atmosphere").write_text(text)
 
         tree = ET.parse(package / "streams.atmosphere",
@@ -752,6 +795,17 @@ def stage_sfc(case, trial, package, atm_text, package_streams, forecast_seconds)
         raise ValueError(f"{case} forecast does not read the sfc phase's surface file")
     return {"file": template, "interval_seconds": every, "records": len(times), "static_file": static,
             "first_guess": [name for _, name in sfcs]}
+
+
+def before_phase(trial, phase):
+    """Staging that needs an earlier phase's output, done just before `phase` runs: the restart phase of a clock case
+    reads its start time from restart_timestamp in its run directory (config_start_time = 'file',
+    mpas_atm_core.F:329-334), a copy of the one the forecast wrote last (:893-902). A copy, not a link: the restart
+    run's own checkpoint replaces the file (status='replace')."""
+    plan = json.loads((trial / "plan.json").read_text())
+    if phase == RESTART_PHASE and plan["case"] in CLOCK_CASES:
+        name = plan["restart_timestamp_file"]
+        shutil.copyfile(trial / "forecast" / name, trial / RESTART_PHASE / name)
 
 
 def stamp_of(moment):
@@ -921,6 +975,19 @@ def validate(trial):
                          f"{marker!r}")
     if has_steps and files_at(trial / "steps", plan["restart_template"]):
         raise ValueError("The short run wrote a restart file")
+
+    clock = plan.get("clock")
+    if clock:
+        # the forecast ended by config_stop_time, and the restart run took its start time from restart_timestamp
+        for phase, run_duration, start_time in (("forecast", "none", None), (RESTART_PHASE, None, "file")):
+            text = (trial / phase / "namelist.atmosphere").read_text()
+            if (nml_value(text, "config_stop_time") != clock[phase]["stop_time"]
+                    or (run_duration and nml_value(text, "config_run_duration") != run_duration)
+                    or (start_time and nml_value(text, "config_start_time") != start_time)):
+                raise ValueError(f"{phase}/namelist.atmosphere does not set the clock as planned")
+        if (time_value(clock[RESTART_PHASE]["start_time"]) - start
+                != timedelta(seconds=plan["restart_run"]["start_seconds"])):
+            raise ValueError("The restart phase does not start at the forecast's last checkpoint")
 
     restart_run = plan.get("restart_run")
     restart_chain = None
