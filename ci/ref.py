@@ -268,8 +268,9 @@ def main():
             cases.validate(trial_path)
 
         compare_trials(replicas / "A", replicas / "B", case_path / "determinism.txt", phases)
-        if case in cases.RESTART_CASES:
-            # MPAS's restarted run against its own uninterrupted forecast, recorded (cases.continuity)
+        if cases.PARALLEL_CASES.get(case, (case, 1))[0] in cases.RESTART_CASES:
+            # MPAS's restarted run against its own uninterrupted forecast, recorded (cases.continuity; a multi-rank
+            # case's restart phase is its one-rank case's)
             lines = cases.continuity(replicas / "A")
             (case_path / "continuity.txt").write_text("\n".join(lines) + "\n")
             print(*[line for line in lines if not line.startswith("DIFF ")], sep="\n", flush=True)

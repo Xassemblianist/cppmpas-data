@@ -167,13 +167,14 @@ CASES = {
     "RGIAU": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
 }
 # Multi-rank cases: (the one-rank case whose package, init and run directories they reproduce, the number of MPI ranks
-# of its atmosphere_model runs). Only the steps and forecast phases run on that many ranks; the init (init_atmosphere)
+# of its atmosphere_model runs). Only the model phases (steps, forecast, restart) run on that many ranks; the init (init_atmosphere)
 # stays on one rank, so its file is the one-rank case's, and every difference to the one-rank reference comes from the
 # model runs. MPAS reads the partition config_block_decomp_file_prefix + N (mpas_block_decomp.F:107-250; the package
 # namelists name it): for MW, JW and SC NCAR's own file from the case archive (graph.info.part.N); x1.10242_static.tar.gz
 # has none, so RG's is made in prepare by rg_partition. The package keeps it, the run directories link it.
 PARALLEL_CASES = {"MWP2": ("MW", 2), "MWP4": ("MW", 4), "JWP2": ("JW", 2), "JWP4": ("JW", 4),
-                  "SCP2": ("SC", 2), "SCP4": ("SC", 4), "RGP4": ("RG", 4)}
+                  "SCP2": ("SC", 2), "SCP4": ("SC", 4), "RGP2": ("RG", 2), "RGP4": ("RG", 4),
+                  "RGR24P2": ("RGR24", 2), "RGR24P4": ("RGR24", 4)}
 CASES.update({case: CASES[base] for case, (base, _) in PARALLEL_CASES.items()})
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
             "RGDEF", "RGDT", "RGL", "RGLR", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
@@ -648,7 +649,7 @@ def prepare(case, downloads, build, trial):
     blocks = [int(line) for line in (package / partition).read_text().split()]
     if sorted(set(blocks)) != list(range(ranks)):
         raise ValueError(f"{partition} does not use exactly the blocks 0..{ranks - 1}")
-    for phase in ("steps", "forecast"):
+    for phase in ("steps", "forecast", RESTART_PHASE):
         if phase in plan_phases(plan):
             (trial / phase / partition).symlink_to(Path("..") / "package" / partition)
     plan.update(case=case, base_case=base, mpi_ranks=ranks, partition_file=partition,
@@ -1217,7 +1218,7 @@ def validate(trial):
 
     if plan.get("mpi_ranks", 1) > 1:
         # the model runs read the package's partition (the init stays on one rank)
-        for phase in ("steps", "forecast"):
+        for phase in ("steps", "forecast", RESTART_PHASE):
             if phase in plan_phases(plan) and (trial / phase / plan["partition_file"]).resolve() != (
                     trial / "package" / plan["partition_file"]).resolve():
                 raise ValueError(f"{phase}/ does not read package/{plan['partition_file']}")
