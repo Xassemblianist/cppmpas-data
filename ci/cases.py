@@ -154,6 +154,11 @@ CASES = {
     # its steps phase, then the restart phase from that 12:10 checkpoint to 24:00, as RGR24 is to RG24, so the mixed
     # layer's state (t_oml, h_oml, hu_oml, hv_oml and the initial fields) goes through the restart file.
     "RGOML": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    # RGCAM: the CAM longwave and shortwave radiation (config_radt_lw_scheme = 'cam_lw', config_radt_sw_scheme =
+    # 'cam_sw', CAM_CASES; ci/rgcam/README.md) on RG24's package (RG's mesh, init and namelists, radiation every 30 min,
+    # the 24 h forecast with history every 3 h), with its steps phase, the restart written at 12:00 and 24:00
+    # (FORECAST_RESTART_SECONDS) and the restart phase from the 12:00 checkpoint to 24:00.
+    "RGCAM": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
 }
 # Multi-rank cases: (the one-rank case whose package, init and run directories they reproduce, the number of MPI ranks
 # of its atmosphere_model runs). Only the steps and forecast phases run on that many ranks; the init (init_atmosphere)
@@ -167,7 +172,7 @@ CASES.update({case: CASES[base] for case, (base, _) in PARALLEL_CASES.items()})
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
             "RGDEF", "RGDT", "RGL", "RGLR", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
             "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGRE", "RGCPRE", "RGCPRRE",
-            "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY", "RGSND", "RGOML")
+            "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY", "RGSND", "RGOML", "RGCAM")
 CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPRRE", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL",
             "RGCPLR")
 # Cases whose microphysics is Thompson's and so run the tables phase: the convection_permitting cases and RGTHA
@@ -205,6 +210,7 @@ LONG_CASES = {
     "RGLY": (86400, 3 * 3600),
     "RGSND": (86400, 3 * 3600),
     "RGOML": (86400, 3 * 3600),
+    "RGCAM": (86400, 3 * 3600),
     "RGCPRRE": (86400, 3 * 3600),
     "RGCPSST": (2 * 86400, 6 * 3600),
     "RGCPOV": (86400, 6 * 3600),
@@ -264,7 +270,8 @@ RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "
                  "RGLR": (54000, 3 * 3600, 54000), "RGCPLR": (54000, 3 * 3600, 54000),
                  "RGCPSST": (86400, 3 * 3600, 86400),
                  "RGCPOV": (43200, 3 * 3600, 43200), "RGCPOFF": (43200, 3 * 3600, 43200),
-                 "RGLY": (75600, 3 * 3600, 42600)}
+                 "RGLY": (75600, 3 * 3600, 42600),
+                 "RGCAM": (43200, 3 * 3600, 43200)}
 RESTART_PHASE = "restart"
 # One-rank atmosphere_model on a 163842-cell mesh needs more than a standard runner's 16 GB of memory (rg60-001
 # attempt, run 46066643405: killed at 15.25 GB resident, before the first step), so ci/host.sh adds a swap file of this
@@ -275,7 +282,7 @@ SWAP_GIB = {case: 40 for case in ("RG60", "RG60L", "RGVR", "RGVRL")}
 SWAP_GIB.update({case: 16 for case in ("RGV48", "RGV48L")})
 # Each real-data case's ci/ package directory and the graph file kept from its mesh archive.
 RG_PACKAGES = {case: ("rg", "x1.10242.graph.info") for case in ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR",
-                                                                 "RGSND", "RGOML")}
+                                                                 "RGSND", "RGOML", "RGCAM")}
 RG_PACKAGES.update({case: ("rg60", "x1.163842.graph.info") for case in ("RG60", "RG60L")})
 RG_PACKAGES.update({case: ("rgvr", "x4.163842.graph.info") for case in ("RGVR", "RGVRL")})
 RG_PACKAGES.update({case: ("rg120", "x1.40962.graph.info") for case in ("RG120", "RG120L", "RGCP120")})
@@ -365,6 +372,17 @@ SOUNDING_LOCATIONS = "sounding_locations.txt"
 # config_oml_hml0 > 0 the init sets the mixed-layer depth to it and reads no h_oml_initial
 # (mpas_atmphys_init.F:347-361).
 OML_CASES = ("RGOML",)
+# CAM radiation cases: the options added to &physics after config_physics_suite (the generated namelist leaves the
+# radiation schemes out: the suite selects them, mpas_atmphys_control.F:127-151, and an option set in the namelist
+# overrides the suite's choice). With both CAM schemes physics_init calls camradinit, which reads CAM_ABS_DATA.DBL
+# and CAM_AEROPT_DATA.DBL from the run directory (mpas_atmphys_camrad_init.F:346, 614): the build's tables, linked
+# into every run directory as the other tables. config_camrad_abs_update keeps its Registry default ('06:00:00').
+CAM_CASES = {"RGCAM": (("config_radt_lw_scheme", "'cam_lw'"), ("config_radt_sw_scheme", "'cam_sw'"))}
+# Cases whose forecast writes the restart every this many seconds instead of one checkpoint one step after the
+# midpoint: RGCAM's restart at 12:00 (and 24:00) keeps the phase of the CAM alarms (absorptivity update every 6 h from
+# the start, radiation every 30 min), so its restart phase recomputes the CAM absorptivities at 12:00, as the forecast
+# does.
+FORECAST_RESTART_SECONDS = {"RGCAM": 43200}
 
 
 def met_name(case):
@@ -513,6 +531,12 @@ def stage_rg(case, downloads, package):
     if case in OML_CASES:
         path = package / "namelist.atmosphere"
         path.write_text(add_nml(path.read_text(), "config_physics_suite", "config_oml1d", "true"))
+    if case in CAM_CASES:
+        path = package / "namelist.atmosphere"
+        text = path.read_text()
+        for key, value in reversed(CAM_CASES[case]):
+            text = add_nml(text, "config_physics_suite", key, value)
+        path.write_text(text)
     if case in CP_CASES:
         path = package / "namelist.atmosphere"
         text = path.read_text()
@@ -680,6 +704,10 @@ def prepare_one(case, downloads, build, trial):
         if forecast_seconds % history_seconds or history_seconds % dt:
             raise ValueError(f"{case} forecast {forecast_seconds} s, history {history_seconds} s, dt {dt} s disagree")
     restart_seconds = (forecast_seconds // (2 * dt) + 1) * dt
+    if case in FORECAST_RESTART_SECONDS:
+        restart_seconds = FORECAST_RESTART_SECONDS[case]
+        if restart_seconds % dt or not 0 < restart_seconds <= forecast_seconds:
+            raise ValueError(f"{case} restart {restart_seconds} s does not fit the {forecast_seconds} s forecast")
     if case in DEFAULT_STREAM_CASES:
         restart_seconds = interval(stream(package_streams, "restart").get("output_interval"))
         if restart_seconds % dt or not 0 < restart_seconds <= forecast_seconds \
