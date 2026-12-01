@@ -248,7 +248,7 @@ which no lbc file exists), so the restart reads the 06:00 record at 09:00 and th
 | Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
 | --- | --- | --- | --- | --- | --- |
 | `mpas842-dbl-rglr-001` | RGLR (24 h, restart from 09:00) | 46695027044 | AMD EPYC 7763 | 784034296 B (1 part) | `1055126cbd1b9e32729e1e738f080162b2b8157944e2421dba68ded5461ef3dc` |
-| `mpas842-dbl-rglr-002` | RGLR | 46689388880 | Intel | 784034106 B (1 part) | `c0897f8a1131267aa9c4a96c4f12bce29908786a485d6248cd86e17304e0679a` |
+| `mpas842-dbl-rglr-002` | RGLR | 46689388880 | Intel Xeon 6975P-C | 784034106 B (1 part) | `c0897f8a1131267aa9c4a96c4f12bce29908786a485d6248cd86e17304e0679a` |
 
 - each run's two trials were identical; rglr-001 = rglr-002 (`refcompare` run 46699968686, 324 files, 33 NetCDF,
   0 differences).
