@@ -149,6 +149,11 @@ CASES = {
     # stations of ci/rgsnd/sounding_locations.txt in the forecast's run directory (SOUNDING_CASES, ci/rgsnd/README.md).
     # No steps phase (RG24 has it).
     "RGSND": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    # RGOML: MPAS's 1-d ocean mixed layer (config_oml1d = true, OML_CASES; ci/rgoml/README.md) on RG24's package (RG's
+    # mesh, init and namelists, the 24 h forecast with history every 3 h and one restart one step after 12 h), with
+    # its steps phase, then the restart phase from that 12:10 checkpoint to 24:00, as RGR24 is to RG24, so the mixed
+    # layer's state (t_oml, h_oml, hu_oml, hv_oml and the initial fields) goes through the restart file.
+    "RGOML": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
 }
 # Multi-rank cases: (the one-rank case whose package, init and run directories they reproduce, the number of MPI ranks
 # of its atmosphere_model runs). Only the steps and forecast phases run on that many ranks; the init (init_atmosphere)
@@ -162,7 +167,7 @@ CASES.update({case: CASES[base] for case, (base, _) in PARALLEL_CASES.items()})
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
             "RGDEF", "RGDT", "RGL", "RGLR", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
             "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGRE", "RGCPRE", "RGCPRRE",
-            "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY", "RGSND")
+            "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY", "RGSND", "RGOML")
 CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPRRE", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL",
             "RGCPLR")
 # Cases whose microphysics is Thompson's and so run the tables phase: the convection_permitting cases and RGTHA
@@ -199,6 +204,7 @@ LONG_CASES = {
     "RGCPRE": (86400, 3 * 3600),
     "RGLY": (86400, 3 * 3600),
     "RGSND": (86400, 3 * 3600),
+    "RGOML": (86400, 3 * 3600),
     "RGCPRRE": (86400, 3 * 3600),
     "RGCPSST": (2 * 86400, 6 * 3600),
     "RGCPOV": (86400, 6 * 3600),
@@ -248,7 +254,7 @@ NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR", "RGCPRRE"
 # which continuity.txt compares; the run goes on past it, as a checkpoint at the end could not be (no 3 h history time
 # of the forecast lies in March).
 RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "RGCPR": (42600, 3 * 3600, 42600),
-                 "RGCPRRE": (42600, 3 * 3600, 42600),
+                 "RGCPRRE": (42600, 3 * 3600, 42600), "RGOML": (42600, 3 * 3600, 42600),
                  "RGSST": (86400, 3 * 3600, 86400),
                  "RGOV": (43200, 3 * 3600, 43200), "RGOFF": (43200, 3 * 3600, 43200),
                  "RGKF": (43200, 3 * 3600, 43200), "RGNMP": (43200, 3 * 3600, 43200),
@@ -269,7 +275,7 @@ SWAP_GIB = {case: 40 for case in ("RG60", "RG60L", "RGVR", "RGVRL")}
 SWAP_GIB.update({case: 16 for case in ("RGV48", "RGV48L")})
 # Each real-data case's ci/ package directory and the graph file kept from its mesh archive.
 RG_PACKAGES = {case: ("rg", "x1.10242.graph.info") for case in ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR",
-                                                                 "RGSND")}
+                                                                 "RGSND", "RGOML")}
 RG_PACKAGES.update({case: ("rg60", "x1.163842.graph.info") for case in ("RG60", "RG60L")})
 RG_PACKAGES.update({case: ("rgvr", "x4.163842.graph.info") for case in ("RGVR", "RGVRL")})
 RG_PACKAGES.update({case: ("rg120", "x1.40962.graph.info") for case in ("RG120", "RG120L", "RGCP120")})
@@ -353,6 +359,12 @@ CLOCK_CASES = ("RGLY",)
 SOUNDING_CASES = {"RGSND": ("'01:00:00'", ("BOULDER", "EDGE", "VERTEX", "NPOLE", "SPOLE", "NEW YORK", "SYDNEY",
                                            "ANCHORAGE_", "RIO", "LONDON", "EQUATOR"))}
 SOUNDING_LOCATIONS = "sounding_locations.txt"
+# Ocean mixed layer cases: config_oml1d = true added to &physics after config_physics_suite (the generated namelist
+# leaves it out: in_defaults="false", Registry.xml:2533); config_oml_hml0 (30 m), config_oml_gamma (0.14 K/m) and
+# config_oml_relaxation_time (864000 s) keep their Registry defaults (Registry.xml:2538-2551). With
+# config_oml_hml0 > 0 the init sets the mixed-layer depth to it and reads no h_oml_initial
+# (mpas_atmphys_init.F:347-361).
+OML_CASES = ("RGOML",)
 
 
 def met_name(case):
@@ -498,6 +510,9 @@ def stage_rg(case, downloads, package):
         shutil.copyfile(CI_DIR / case.lower() / SOUNDING_LOCATIONS, package / SOUNDING_LOCATIONS)
         path = package / "namelist.atmosphere"
         path.write_text(set_nml(path.read_text(), "config_sounding_interval", SOUNDING_CASES[case][0]))
+    if case in OML_CASES:
+        path = package / "namelist.atmosphere"
+        path.write_text(add_nml(path.read_text(), "config_physics_suite", "config_oml1d", "true"))
     if case in CP_CASES:
         path = package / "namelist.atmosphere"
         text = path.read_text()
