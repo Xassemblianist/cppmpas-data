@@ -145,6 +145,15 @@ CASES = {
     # (CLOCK_CASES, RESTART_CASES). No steps phase.
     "RGLY": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
 }
+# Multi-rank cases: (the one-rank case whose package, init and run directories they reproduce, the number of MPI ranks
+# of its atmosphere_model runs). Only the steps and forecast phases run on that many ranks; the init (init_atmosphere)
+# stays on one rank, so its file is the one-rank case's, and every difference to the one-rank reference comes from the
+# model runs. MPAS reads the partition config_block_decomp_file_prefix + N (mpas_block_decomp.F:107-250; the package
+# namelists name it): for MW, JW and SC NCAR's own file from the case archive (graph.info.part.N); x1.10242_static.tar.gz
+# has none, so RG's is made in prepare by rg_partition. The package keeps it, the run directories link it.
+PARALLEL_CASES = {"MWP2": ("MW", 2), "MWP4": ("MW", 4), "JWP2": ("JW", 2), "JWP4": ("JW", 4),
+                  "SCP2": ("SC", 2), "SCP4": ("SC", 4), "RGP4": ("RG", 4)}
+CASES.update({case: CASES[base] for case, (base, _) in PARALLEL_CASES.items()})
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
             "RGDEF", "RGDT", "RGL", "RGLR", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
             "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGRE", "RGCPRE", "RGCPRRE",
@@ -501,7 +510,60 @@ def stage_package(case, downloads, package):
         raise ValueError(f"{archive} lacks the mesh {mesh}")
 
 
+def rg_partition(mesh_path, ranks):
+    """A partition of RG's mesh into `ranks` blocks for config_block_decomp_file_prefix (one 0-based block ID per cell,
+    in cell order, the graph.info.part.N format mpas_block_decomp.F:107-250 reads): the cells sorted by lonCell (ties
+    by cell ID) and cut into `ranks` runs of nearly equal length (the first nCells % ranks runs one cell longer), i.e.
+    longitude sectors. Any partition is valid input for MPAS; this one is deterministic and needs no METIS."""
+    import netCDF4 as nc
+
+    with nc.Dataset(mesh_path) as data:
+        data.set_auto_maskandscale(False)
+        lon = [float(x) for x in data.variables["lonCell"][:]]
+    order = sorted(range(len(lon)), key=lambda i: (lon[i], i))
+    base, extra = divmod(len(lon), ranks)
+    block = [0] * len(lon)
+    start = 0
+    for rank in range(ranks):
+        length = base + (rank < extra)
+        for i in order[start:start + length]:
+            block[i] = rank
+        start += length
+    return "".join(f"{b}\n" for b in block)
+
+
 def prepare(case, downloads, build, trial):
+    """Stage one trial of `case`; a multi-rank case (PARALLEL_CASES) is its one-rank case's trial plus the partition."""
+    if case not in PARALLEL_CASES:
+        prepare_one(case, downloads, build, trial)
+        return
+    base, ranks = PARALLEL_CASES[case]
+    prepare_one(base, downloads, build, trial)
+    package = trial / "package"
+    plan = json.loads((trial / "plan.json").read_text())
+    prefix = nml_value((package / "namelist.atmosphere").read_text(), "config_block_decomp_file_prefix")
+    partition = flat_name(f"{prefix}{ranks}")
+    if base in RG_CASES:
+        (package / partition).write_text(rg_partition(package / plan["mesh"], ranks))
+    else:
+        with tarfile.open(downloads / CASES[base][1], "r:gz") as source:
+            found = [m for m in source.getmembers() if m.isfile() and Path(m.name).name == partition]
+            if len(found) != 1:
+                raise ValueError(f"{CASES[base][1]} has {len(found)} files {partition}")
+            with source.extractfile(found[0]) as data, (package / partition).open("xb") as out:
+                shutil.copyfileobj(data, out)
+    blocks = [int(line) for line in (package / partition).read_text().split()]
+    if sorted(set(blocks)) != list(range(ranks)):
+        raise ValueError(f"{partition} does not use exactly the blocks 0..{ranks - 1}")
+    for phase in ("steps", "forecast"):
+        if phase in plan_phases(plan):
+            (trial / phase / partition).symlink_to(Path("..") / "package" / partition)
+    plan.update(case=case, base_case=base, mpi_ranks=ranks, partition_file=partition,
+                partition_cells=len(blocks))
+    (trial / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+
+
+def prepare_one(case, downloads, build, trial):
     init_case, _, mesh = CASES[case]
     package = trial / "package"
     package.mkdir(parents=True)
@@ -939,6 +1001,13 @@ def validate(trial):
             if phase not in INIT_CORE_PHASES + ("tables",) \
                     and (trial / phase / sfc["file"]).resolve() != path.resolve():
                 raise ValueError(f"{phase}/{sfc['file']} does not read {SFC_PHASE}/{sfc['file']}")
+
+    if plan.get("mpi_ranks", 1) > 1:
+        # the model runs read the package's partition (the init stays on one rank)
+        for phase in ("steps", "forecast"):
+            if phase in plan_phases(plan) and (trial / phase / plan["partition_file"]).resolve() != (
+                    trial / "package" / plan["partition_file"]).resolve():
+                raise ValueError(f"{phase}/ does not read package/{plan['partition_file']}")
 
     has_steps = "steps" in plan_phases(plan)
     if not has_steps and (trial / "steps").exists():

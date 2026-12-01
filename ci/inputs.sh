@@ -11,7 +11,7 @@ dest=${2:?download directory required}
 shift 2
 case "$mode" in
     build) roles=(build) ;;
-    cases)   # RG24, RGR, RGR24, RGCP, RGCP24, RGCPR, RGOV, RGOFF, RGKF, RGNMP, RGCFT, RGSFC, RGTDK, RGTHA, RGRE, RGCPRE, RGCPRRE, RGCPOV, RGCPOFF and RGLY use RG's inputs; the larger-mesh cases also RG's first-guess file; RGDEF, RGDT and RGCP120 are RG120's; RGL, RGLR, RGCPL and RGCPLR add the regional static archive, the region tool and the 6-hourly first guess; RGSST and RGCPSST add RGSST's 6-hourly surface files
+    cases)   # RG24, RGR, RGR24, RGCP, RGCP24, RGCPR, RGOV, RGOFF, RGKF, RGNMP, RGCFT, RGSFC, RGTDK, RGTHA, RGRE, RGCPRE, RGCPRRE, RGCPOV, RGCPOFF and RGLY use RG's inputs; the larger-mesh cases also RG's first-guess file; RGDEF, RGDT and RGCP120 are RG120's; RGL, RGLR, RGCPL and RGCPLR add the regional static archive, the region tool and the 6-hourly first guess; RGSST and RGCPSST add RGSST's 6-hourly surface files; the multi-rank cases MWP2 ... RGP4 use their one-rank case's
         roles=()
         for id in "$@"; do
             case "$id" in
@@ -22,6 +22,10 @@ case "$mode" in
                 RGV48|RGV48L) ids=(RG RGV48 GEOG) ;;
                 RGL|RGLR|RGCPL|RGCPLR) ids=(RG RGL) ;;
                 RGSST|RGCPSST) ids=(RG RGSST) ;;
+                MWP2|MWP4) ids=(MW) ;;
+                JWP2|JWP4) ids=(JW) ;;
+                SCP2|SCP4) ids=(SC) ;;
+                RGP4) ids=(RG) ;;
                 *) ids=("$id") ;;
             esac
             for id in "${ids[@]}"; do

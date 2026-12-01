@@ -36,6 +36,15 @@ x4.163842, are defined but do not fit in a runner job (ci/rgvr/README.md). Every
 (ci/mvec_intel, see ci/ref.py), because the physics' vectorised logs differ in the last bits between Intel and AMD
 CPUs; with it the references are the same on any runner.
 
+Multi-rank cases (ci/cases.py `PARALLEL_CASES`): MWP2, MWP4, JWP2, JWP4, SCP2, SCP4 and RGP4 are MW, JW, SC and RG
+with their `steps/` and `forecast/` runs on 2 or 4 MPI ranks (`mpiexec --oversubscribe -n N`, Open MPI's `sm`
+transport); the init stays on one rank, so the initial file is the one-rank case's. MPAS reads the partition
+`config_block_decomp_file_prefix` + N that the package namelist names: NCAR's own `graph.info.part.N` from the case
+archive for MW, JW and SC; for RGP4, whose static archive has none, longitude sectors of x1.10242 made by
+`rg_partition` (cells sorted by `lonCell`, cut into 4 runs of 2561, 2561, 2560, 2560). The file is kept in
+`package/` and its SHA-256 in `provenance.json`. `refcompare` with `map` (e.g. `MWP2=MW`) compares such a reference
+with the one-rank one case by case and lists every NetCDF file as VALUES-SAME or VALUES-DIFF (ci/compare.py).
+
 Per case directory:
 
 - `init/`: the initial conditions written by `init_atmosphere_model`, with its namelist, streams and logs.

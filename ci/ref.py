@@ -26,6 +26,13 @@ CORES = ("init_atmosphere", "atmosphere")
 # One rank needs only the self transport; this keeps UCX and the network out of MPI_Init.
 MPI_ENV = {"OMPI_MCA_pml": "ob1", "OMPI_MCA_btl": "self"}
 MPIEXEC = ("mpiexec", "--allow-run-as-root", "-n", "1")
+# More than one rank (ci/cases.py PARALLEL_CASES): the ranks talk through shared memory (Open MPI 5's sm transport)
+# and may share cores (a runner has 4 logical CPUs, which Open MPI may count as 2 cores).
+MPI_ENV_RANKS = {"OMPI_MCA_pml": "ob1", "OMPI_MCA_btl": "self,sm"}
+
+
+def mpiexec(ranks):
+    return MPIEXEC if ranks == 1 else ("mpiexec", "--allow-run-as-root", "--oversubscribe", "-n", str(ranks))
 WORK = Path("/work")
 # glibc libmvec's SSE4 vector log and log10 take an approximate reciprocal (rcpps) whose bits the hardware defines,
 # so physics loops gfortran vectorises give different last bits on Intel and AMD runners (rg-003 Intel vs rg-001/002
@@ -62,12 +69,13 @@ def run_measured(args, **kwargs):
     return process.returncode, usage.ru_maxrss
 
 
-def launch(directory, binary):
+def launch(directory, binary, ranks=1):
     started = time.monotonic()
     with (directory / "mpiexec.log").open("wb") as log:
         returncode, peak_kib = run_measured(
-            [*MPIEXEC, str(binary)], cwd=directory, stdout=log, stderr=subprocess.STDOUT,
-            env={**os.environ, **MPI_ENV, "LD_PRELOAD": str(MVEC_PRELOAD)}, preexec_fn=raise_stack_limit)
+            [*mpiexec(ranks), str(binary)], cwd=directory, stdout=log, stderr=subprocess.STDOUT,
+            env={**os.environ, **(MPI_ENV if ranks == 1 else MPI_ENV_RANKS), "LD_PRELOAD": str(MVEC_PRELOAD)},
+            preexec_fn=raise_stack_limit)
     print(f"{directory.name}: {time.monotonic() - started:.1f} s, peak RSS {peak_kib} KiB", flush=True)
     logs = sorted(directory.glob("log.*.out"))
     errors = sorted(directory.glob("log.*.err"))
@@ -98,6 +106,10 @@ def build_tables(directory, binary):
         print(f"--- {directory / cases.TABLES_LOG}", *text.splitlines()[-80:], sep="\n", file=sys.stderr)
         raise RuntimeError(f"build_tables failed in {directory}: exit code {returncode}, missing {missing}")
     return round(time.monotonic() - started, 3), peak_kib
+
+
+def plan_ranks(trial):
+    return json.loads((trial / "plan.json").read_text()).get("mpi_ranks", 1)
 
 
 def outputs(directory):
@@ -247,9 +259,11 @@ def main():
                     continue
                 core = "init_atmosphere" if phase in cases.INIT_CORE_PHASES else "atmosphere"
                 cases.before_phase(trial_path, phase)
-                print(f"{case}/{trial}/{phase} on one MPI rank", flush=True)
+                # a multi-rank case runs its model phases on plan["mpi_ranks"] ranks, its init on one
+                ranks = 1 if core == "init_atmosphere" else plan_ranks(trial_path)
+                print(f"{case}/{trial}/{phase} on {ranks} MPI rank{'s' if ranks > 1 else ''}", flush=True)
                 timings[trial][phase], peaks[trial][phase] = launch(
-                    trial_path / phase, build / "bin" / f"{core}_model")
+                    trial_path / phase, build / "bin" / f"{core}_model", ranks)
             cases.validate(trial_path)
 
         compare_trials(replicas / "A", replicas / "B", case_path / "determinism.txt", phases)
@@ -264,7 +278,10 @@ def main():
         receipt["cases"][case] = {
             "input_asset": input_asset.name, "input_sha256": sha256(input_asset),
             "mesh": plan["mesh"], "mesh_sha256": sha256(replicas / "A" / "package" / plan["mesh"]),
-            "partition": "none (one rank reads no graph partition file)",
+            "partition": ("none (one rank reads no graph partition file)" if plan.get("mpi_ranks", 1) == 1 else {
+                "file": plan["partition_file"], "sha256": sha256(case_path / "package" / plan["partition_file"]),
+                "mpi_ranks": plan["mpi_ranks"], "launcher": " ".join(mpiexec(plan["mpi_ranks"])),
+                "mpi_environment": MPI_ENV_RANKS, "one_rank_phases": ["init"]}),
             "package_files_sha256": {p.name: sha256(p) for p in sorted((case_path / "package").iterdir())},
             "seconds": timings, "peak_rss_kib": peaks, "plan": plan,
         }

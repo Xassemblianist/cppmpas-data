@@ -102,7 +102,7 @@ if [[ "$mode" == compare ]]; then
     done
     build_image
     docker run --rm --network none --platform linux/amd64 -v "$repo:/repo:ro" -v "$work:/work:ro" \
-        "$IMAGE_ID" python3 /repo/ci/compare.py /work/left /work/right
+        "$IMAGE_ID" python3 /repo/ci/compare.py /work/left /work/right ${CASE_MAP:+--map "$CASE_MAP"}
     exit 0
 fi
 
