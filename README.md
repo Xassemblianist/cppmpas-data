@@ -532,3 +532,18 @@ restart runs; RGCPOFF leaves out `config_ysu_pblmix`, which only YSU reads. Same
 - rgcpoff-001 = rgcpoff-002 (`refcompare` run 46526141088): 326 files, 38 NetCDF, 0 differences.
 - `continuity.txt`: RGCPSST's and RGCPOFF's restart runs equal their uninterrupted forecasts (0 of 101 and 0 of 98
   history variables); RGCPOV's does not, because its 50-min bucket alarm starts again at 12:00, as in RGOV.
+
+## Soundings reference (config_sounding_interval)
+
+RGSND (ci/rgsnd/README.md) runs RG24's package (x1.10242, mesoscale_reference, 24 h, history and diagnostics every
+3 h, restart at 12:10) with `config_sounding_interval = '01:00:00'` and the eleven stations of
+`ci/rgsnd/sounding_locations.txt` copied into the forecast's run directory; the forecast writes 275 `.snd` files
+(each station at 00:00, 01:00, ..., 24:00). No steps phase. Same build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgsnd-001` | RGSND (24 h, soundings every hour) | 46743713644 | AMD (AuthenticAMD) | 1506965052 B (1 part) | `d2076c28920f583e8f79391b1651cbfb811b620393c4ec5312affcfa957b5b0b` |
+| `mpas842-dbl-rgsnd-002` | RGSND | 46736781578 | Intel (GenuineIntel) | 1506965108 B (1 part) | `b2f8b312b2aa444474d46d1d8a092cd6ec7911650c75fb2550f35984fbacadbf` |
+
+- Each run's two trials were identical (20 NetCDF files and the text files, the sounding files included).
+- rgsnd-001 = rgsnd-002 (`refcompare` run 46752027596): 589 files, 20 NetCDF, 0 differences.
