@@ -627,3 +627,42 @@ asset:
 - Each run's two trials were identical.
 - scles-001 = scles-002 (`refcompare` run 46799223786) and sctke-001 = sctke-002 (`refcompare` run 46802294152):
   310 files, 15 NetCDF, 0 differences each.
+
+## MYNN option references (config_mynn_*, convection_permitting)
+
+RGMYL, RGMYP, RGMYM, RGMYB, RGMYC, RGMYD and RGMYT (ci/rgmy/README.md) are RGCP24's package with sets of the MYNN PBL
+options: the tables phase, the init, steps 0-10 and a 6 h forecast (RGMYL: 2 h) whose history also writes the MYNN
+fields of diag_physics and the TKE budget; RGMYT also the restart phase from its 03:10 checkpoint to 06:00. Same
+build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgmyl-001` | RGMYL (closure 3.0; 2 h) | 46813437117 | AMD (AuthenticAMD) | 1930642764 B (1 part) | `2879bd6031c8267b520626bdfa9aec65b27762362d5c82e60b304918d7ee3e5f` |
+| `mpas842-dbl-rgmyl-002` | RGMYL (closure 3.0; 2 h) | 46813440779 | Intel (GenuineIntel) | 1930642859 B (1 part) | `54ab1ba30c94b53849c494d15f5d13e15fd9f469359aeddb37a0ca71011dd575` |
+| `mpas842-dbl-rgmyp-001` | RGMYP (cloudpdf 0, scaleaware 0, dheat_opt 0, mixscalars 0; 6 h) | 46812978486 | AMD (AuthenticAMD) | 1960268103 B (1 part) | `c7cfad99df13fbc5a0016817a25e665ce167fb8671fd123e7ca3abf2de519fe6` |
+| `mpas842-dbl-rgmyp-002` | RGMYP (cloudpdf 0, scaleaware 0, dheat_opt 0, mixscalars 0; 6 h) | 46811792531 | Intel (GenuineIntel) | 1960268191 B (1 part) | `1ffa852a448ae3929e4925b78a244de78ec2deed11fd9dfe54442bc3a2edd45c` |
+| `mpas842-dbl-rgmym-001` | RGMYM (mixlength 0, stfunc 0; 6 h) | 46811796018 | AMD (AuthenticAMD) | 1963714192 B (1 part) | `cfa3d2b03faf48eb75ac2a891ee50e7690b4501832fd081a24c5ef2946fa9859` |
+| `mpas842-dbl-rgmym-002` | RGMYM (mixlength 0, stfunc 0; 6 h) | 46811330388 | Intel (GenuineIntel) | 1963714186 B (1 part) | `f23d041652bd1a75b78f64cb56fcf436b38f8b153e39756ee3815d8bfce78361` |
+| `mpas842-dbl-rgmyb-001` | RGMYB (cloudpdf 1, mixlength 1, topdown, edmf_mom, edmf_tke, edmf_output, mixqt, tkebudget; 6 h) | 46810220806 | AMD (AuthenticAMD) | 2001314688 B (2 parts) | `efefb72e0e22d43ca1e67397ccf315c3b0bc07a102e1f05118d6bd5dd5c3156b` |
+| `mpas842-dbl-rgmyb-002` | RGMYB (cloudpdf 1, mixlength 1, topdown, edmf_mom, edmf_tke, edmf_output, mixqt, tkebudget; 6 h) | 46810754501 | Intel (GenuineIntel) | 2001314727 B (2 parts) | `b043861a158241f968b99764f818789b5cd6669fc5f234cc59dc4b5632c6826d` |
+| `mpas842-dbl-rgmyc-001` | RGMYC (edmf 0, mixclouds 0; 6 h) | 46809316775 | AMD (AuthenticAMD) | 1943558730 B (1 part) | `4e0435a61c3b9307e12ef64521f7c88fd3b207b2fdbec7dfefcc91e66c7c5125` |
+| `mpas842-dbl-rgmyc-002` | RGMYC (edmf 0, mixclouds 0; 6 h) | 46809322986 | Intel (GenuineIntel) | 1943558884 B (1 part) | `7d412903ede21f7415b5346cfebb2435a6af76a03566190032361482dd2c2982` |
+| `mpas842-dbl-rgmyd-001` | RGMYD (edmf_dd; 6 h) | 46810728060 | AMD (AuthenticAMD) | 1959479449 B (1 part) | `26c96c3375bfa32523400f04a255043ce82793ddfaf92b8001dcdeac312b21cf` |
+| `mpas842-dbl-rgmyd-002` | RGMYD (edmf_dd; 6 h) | 46810729117 | Intel (GenuineIntel) | 1959479519 B (1 part) | `382dd4821ed78053d6c3b201655d09e133bbe49bf593c47d88d66297ec155892` |
+| `mpas842-dbl-rgmyt-001` | RGMYT (tkeadvect; 6 h, restart from 03:10) | 46809329147 | AMD (AuthenticAMD) | 2286624855 B (2 parts) | `d2d3dfaf9582c4cbcd61dabdacfa41db59e996b1a283212b9c7db1968672bcb8` |
+| `mpas842-dbl-rgmyt-002` | RGMYT (tkeadvect; 6 h, restart from 03:10) | 46809335412 | Intel (GenuineIntel) | 2286624875 B (2 parts) | `fdbc21b2fbd1524e1f723c36c491188054acfc6dd31366d60e0976441baa5ad8` |
+
+- Each run's two trials were identical.
+- rgmyl-001 = rgmyl-002 (`refcompare` run 46816646937): 329 files, 18 NetCDF, 0 differences.
+- rgmyp-001 = rgmyp-002 (`refcompare` run 46816430654): 331 files, 20 NetCDF, 0 differences.
+- rgmym-001 = rgmym-002 (`refcompare` run 46815504995): 331 files, 20 NetCDF, 0 differences.
+- rgmyb-001 = rgmyb-002 (`refcompare` run 46813796854): 331 files, 20 NetCDF, 0 differences.
+- rgmyc-001 = rgmyc-002 (`refcompare` run 46813151960): 331 files, 20 NetCDF, 0 differences.
+- rgmyd-001 = rgmyd-002 (`refcompare` run 46814581173): 331 files, 20 NetCDF, 0 differences.
+- rgmyt-001 = rgmyt-002 (`refcompare` run 46813442973): 342 files, 23 NetCDF, 0 differences.
+- RGMYA (all of RGMYL's, RGMYP's and RGMYM's options together, run 46809292760) and RGMYL with the TKE budget and a 6 h
+  forecast (run 46811315016) have no release: MPAS's own forecast stopped near 03:00 (pressure(1) < pressure(2) in
+  MPAS_to_phys, then SIGSEGV in sf_mynn).
+- RGMYD: DDMF_JPL's stratocumulus branch runs from the first step (57067 `qstar=` lines in rgmyd-002's forecast
+  output); it starts condensation_edmf from QCn before QCn is set, yet both trials and both vendors agree.
+- RGMYT's `continuity.txt`: the 06:00 checkpoint and the forecast's 06:00 history differ in 48 of 113 common variables.
