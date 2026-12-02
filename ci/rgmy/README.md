@@ -1,4 +1,4 @@
-# RGMYA, RGMYB, RGMYC, RGMYT: the config_mynn_* options of the MYNN PBL scheme
+# RGMYA, RGMYB, RGMYC, RGMYD, RGMYT: the config_mynn_* options of the MYNN PBL scheme
 
 Each case is RGCP24's package (`ci/rgcp/README.md`: RG's mesh, init and namelists with
 `config_physics_suite = 'convection_permitting'`, `CP_NAMELIST`, and the Thompson tables phase) with options of
@@ -27,7 +27,7 @@ into logicals (`== 1`); `physics_mmm/bl_mynn.F90` (BM) and `bl_mynn_subroutines.
 | scaleaware | BM:739-745, 789-794 | 0: psig_bl = psig_shcu = 1 |
 | dheat_opt | BM:972-984 | 0: no dissipative heating |
 | edmf | BM:878-933 | 0: no mass flux (DMP_mf not called) |
-| edmf_dd | BM:919-932, BS:5892-6269 | the downdrafts (DDMF_JPL) |
+| edmf_dd | BM:919-932, BS:5892-6269 | the downdrafts (DDMF_JPL; RGMYD alone, below) |
 | edmf_mom, edmf_tke | BS:5383-5398, 5448-5454, 3088, 2200 | mass-flux transport of momentum and TKE |
 | edmf_output | BM:1187-1212 | the edmf_*, sub_*, det_* fields written (else zero) |
 | mixscalars | BS:5410-5420, 3612-3814; BM:1097-1121 | mixing of the number concentrations |
@@ -41,7 +41,13 @@ code of another (so none masks another): RGMYA's closure (mym_turbulence, mym_pr
 (mym_condensation), mixing length (mym_length), stability functions and TKE budget (bl_mynn_run, the budget arrays
 only), scale awareness (the psig factors), dissipative heating and number-concentration mixing (DMP_mf's scalar
 fluxes, mynn_tendencies' qni) are separate statements; RGMYB's cloud PDF, mixing length, top-down source (a TKE
-production term), downdrafts (their sd_* fluxes), momentum / TKE transport (s_awu, s_awv, s_awqke), EDMF output
+production term), momentum / TKE transport (s_awu, s_awv, s_awqke), EDMF output
 (copies) and total-water mixing likewise, with EDMF on (the default), which all of its EDMF options need. The
 options that would mask others go to their own cases: RGMYC turns EDMF and cloud mixing off (and with them every
 EDMF option and the number-concentration mixing); RGMYT resets the TKE at every call.
+
+RGMYD runs the downdrafts (`config_mynn_edmf_dd = 1`) alone. When DDMF_JPL finds a stratocumulus top
+(`cloudflg`, BS:6037-6042) it calls condensation_edmf with QCn as the inout first guess before QCn is set
+(BS:6181-6202): the reference executable reads a stack slot that DDMF_JPL never writes (0x240(%rsp), whose last
+value comes from the caller's previous calls). That branch prints `qstar=`, `F0=` and `entrainment velocity=`
+(BS:6087-6089) to the model's standard output, so the log shows whether it ran.
