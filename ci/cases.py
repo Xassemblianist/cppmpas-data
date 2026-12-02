@@ -200,7 +200,12 @@ CASES = {
 # has none, so RG's is made in prepare by rg_partition. The package keeps it, the run directories link it.
 PARALLEL_CASES = {"MWP2": ("MW", 2), "MWP4": ("MW", 4), "JWP2": ("JW", 2), "JWP4": ("JW", 4),
                   "SCP2": ("SC", 2), "SCP4": ("SC", 4), "RGP2": ("RG", 2), "RGP4": ("RG", 4),
-                  "RGR24P2": ("RGR24", 2), "RGR24P4": ("RGR24", 4), "RGCPP4": ("RGCP", 4)}
+                  "RGR24P2": ("RGR24", 2), "RGR24P4": ("RGR24", 4), "RGCPP4": ("RGCP", 4),
+                  # RGCPR (RGCP24's 24 h forecast and the convection_permitting restart from its 12:10 checkpoint),
+                  # RGL and RGLR (the limited-area mesh: its partition is rg_partition's sectors of rgl.static.nc's
+                  # cells), and the single changes RGCAM, RGOML, RGIAU and RGSND, each with every model run on 4 ranks
+                  "RGCPRP4": ("RGCPR", 4), "RGLP4": ("RGL", 4), "RGLRP4": ("RGLR", 4), "RGCAMP4": ("RGCAM", 4),
+                  "RGOMLP4": ("RGOML", 4), "RGIAUP4": ("RGIAU", 4), "RGSNDP4": ("RGSND", 4)}
 CASES.update({case: CASES[base] for case, (base, _) in PARALLEL_CASES.items()})
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
             "RGDEF", "RGDT", "RGL", "RGLR", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",

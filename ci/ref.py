@@ -287,16 +287,18 @@ def main():
             "package_files_sha256": {p.name: sha256(p) for p in sorted((case_path / "package").iterdir())},
             "seconds": timings, "peak_rss_kib": peaks, "plan": plan,
         }
-        if case in cases.LBC_CASES:
+        # a multi-rank case's inputs are its one-rank case's
+        base = cases.PARALLEL_CASES.get(case, (case, 1))[0]
+        if base in cases.LBC_CASES:
             receipt["cases"][case]["lbc_first_guess_sha256"] = {
-                release_name: sha256(downloads / release_name) for release_name, _ in cases.LBC_CASES[case][1]}
+                release_name: sha256(downloads / release_name) for release_name, _ in cases.LBC_CASES[base][1]}
             receipt["cases"][case]["region_tool_sha256"] = {
                 name: sha256(downloads / name) for name in ("mpas-limited-area-657d897.tar.gz",)}
-        if case in cases.SFC_CASES:
+        if base in cases.SFC_CASES:
             receipt["cases"][case]["sfc_first_guess_sha256"] = {
-                release_name: sha256(downloads / release_name) for release_name, _ in cases.SFC_CASES[case][1]}
-        if case in cases.IAU_CASES:
-            release_name = cases.IAU_CASES[case]["analysis"][0]
+                release_name: sha256(downloads / release_name) for release_name, _ in cases.SFC_CASES[base][1]}
+        if base in cases.IAU_CASES:
+            release_name = cases.IAU_CASES[base]["analysis"][0]
             receipt["cases"][case]["iau_first_guess_sha256"] = {release_name: sha256(downloads / release_name)}
         if plan.get("geog_datasets"):
             receipt["cases"][case]["geog_sha256"] = {
