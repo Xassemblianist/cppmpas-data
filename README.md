@@ -608,3 +608,22 @@ Same build asset:
   at its first step (its CAM alarm rings at the restart time). `continuity.txt`: the restart run equals the
   uninterrupted forecast (0 of 99 history variables at 15:00, 18:00, 21:00 and 24:00; the 24:00 checkpoint's 90 common
   variables equal the history).
+
+## LES references (config_les_model)
+
+SCLES and SCTKE (ci/scles/README.md) run SC's package (the supercell, Kessler, no physics suite) with
+`config_les_model = '3d_smagorinsky'` (SCLES) and with `'prognostic_1.5_order'`, `config_les_surface = 'specified'`,
+the surface heat and moisture fluxes, the drag coefficient and `config_mix_scalars = true` (SCTKE): SC's init, steps
+0-10 and the 60 min forecast (output at 00:30 and 01:00, checkpoint at 00:30:03), `tke` among the scalars. Same build
+asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-scles-001` | SCLES (60 min) | 46782395882 | AMD (AuthenticAMD) | 534095205 B (1 part) | `e21d86c1f3220f0eba34da1b490d30c15673e5c2a18a4b75c70b58837b3cd537` |
+| `mpas842-dbl-scles-002` | SCLES | 46784003628 | Intel (GenuineIntel) | 534094896 B (1 part) | `5b0a5611ab9363a101e9aebaae2840083ad9fde261919e8e3dbe65d9bba59158` |
+| `mpas842-dbl-sctke-001` | SCTKE (60 min) | 46786514833 | AMD (AuthenticAMD) | 543335305 B (1 part) | `4e8363813b913bad3cd871f338d9bfcfec0db9cccb7ff116bad7318fa0e7efbf` |
+| `mpas842-dbl-sctke-002` | SCTKE | 46782408226 | Intel (GenuineIntel) | 543335393 B (1 part) | `5024676748c635207c5fd8244f347e4d2f0058d978f3399698463c458fabebb5` |
+
+- Each run's two trials were identical.
+- scles-001 = scles-002 (`refcompare` run 46799223786) and sctke-001 = sctke-002 (`refcompare` run 46802294152):
+  310 files, 15 NetCDF, 0 differences each.
