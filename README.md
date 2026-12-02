@@ -690,3 +690,32 @@ forecast and `restart/` from its 15:10 checkpoint to 30:00. Same build asset:
   46816676776: 421 files, 60 NetCDF), rgmpg-001 = rgmpg-002 (run 46816680807: 454 files, 85 NetCDF), 0 differences.
 - RGMPT's log: `physics init: config_microphysics_top and level 15000.0 39` (of 55 levels). RGGRN's logs show the
   greenness update 6 times in the forecast (00:00 ... 25:00) and 3 times in the restart run (15:10, 20:10, 25:10).
+
+## Multi-rank references, phase 3 (4 ranks)
+
+RGCPRP4, RGLP4, RGLRP4, RGCAMP4, RGOMLP4, RGIAUP4 and RGSNDP4 (`PARALLEL_CASES`) are RGCPR, RGL, RGLR, RGCAM, RGOML,
+RGIAU and RGSND with every `atmosphere_model` run on 4 ranks (`rg_partition`'s longitude sectors of the case's mesh,
+for RGL and RGLR of the regional mesh); the init, lbc, iau and tables phases run on one rank. Same build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgcprp4-001` | RGCPRP4 (RGCPR on 4 ranks) | 46806713411 | AMD (AuthenticAMD) | 2349329729 B | `a683474a42b079d48499659e3b79dd6f862c128f159e0502fb7095937982d318` |
+| `mpas842-dbl-rgcprp4-002` | RGCPRP4 | 46813420571 | Intel (GenuineIntel) | 2349332636 B | `ef6e2b1251e68479c810e8879305080359fbe61c158e0f1c32f0b0816851babb` |
+| `mpas842-dbl-rglp4-001` | RGLP4 (RGL on 4 ranks) | 46806722727 | AMD (AuthenticAMD) | 651259818 B | `fc568a84160b20b632ad685621f13bce545832dc008395ad62d3ccb48435e8eb` |
+| `mpas842-dbl-rglp4-002` | RGLP4 | 46808936325 | Intel (GenuineIntel) | 651259785 B | `f2332b08f4af8208d3fbed33a11fd2d5908410a0b6e01df4568e840abdccaddd` |
+| `mpas842-dbl-rglrp4-001` | RGLRP4 (RGLR on 4 ranks) | 46809413508 | AMD (AuthenticAMD) | 784043664 B | `967454d6002c4026995ff8433a7f0443026168d233e8cbd140efc82e336c1ed4` |
+| `mpas842-dbl-rglrp4-002` | RGLRP4 | 46809048201 | Intel (GenuineIntel) | 784041134 B | `92249a912b24424a8dcfbe0d3531af934202b3219010bb74074ed3867e4ac372` |
+| `mpas842-dbl-rgcamp4-001` | RGCAMP4 (RGCAM on 4 ranks) | 46806739345 | AMD (AuthenticAMD) | 3075306967 B | `79edd10fa143eac025f0424b1c46c7f7ed25c72c39b8845b29b1b85e9a47e6be` |
+| `mpas842-dbl-rgcamp4-002` | RGCAMP4 | 46811246867 | Intel (GenuineIntel) | 3075309643 B | `63f87219cdaf6740fe1c97448ad1d75126ab8ec3bb0c155fb1c36863f7fe5988` |
+| `mpas842-dbl-rgomlp4-001` | RGOMLP4 (RGOML on 4 ranks) | 46808988895 | AMD (AuthenticAMD) | 2748584339 B | `6af9272f311a1da1b8dd465df93247d2d3c0bfbec2b797090b1b8c7c098a6d23` |
+| `mpas842-dbl-rgomlp4-002` | RGOMLP4 | 46808202531 | Intel (GenuineIntel) | 2748584430 B | `6e1c49a1e98b71978121c9a681f0e64d38e636ccc6e68e955462f92f3474b6c3` |
+| `mpas842-dbl-rgiaup4-001` | RGIAUP4 (RGIAU on 4 ranks) | 46807619203 | AMD (AuthenticAMD) | 2917215327 B | `20bc1385ab6c4c51af3114f78bcdedfbfa91b44c5b70d2b28795588d16232d44` |
+| `mpas842-dbl-rgiaup4-002` | RGIAUP4 | 46807710751 | Intel (GenuineIntel) | 2917215341 B | `089453892ced2f3581c930c032f3510d2e0f82f0d5a644951fec178f3b7acd36` |
+| `mpas842-dbl-rgsndp4-001` | RGSNDP4 (RGSND on 4 ranks) | 46809382348 | AMD (AuthenticAMD) | 1507003187 B | `dfd089b125b3713cae12f7fe2975e2c657813256edd7e6f6e2ba2c2a1c420fe6` |
+| `mpas842-dbl-rgsndp4-002` | RGSNDP4 | 46807688242 | Intel (GenuineIntel) | 1507001126 B | `3f13e7873d5f7fc215ca2e21170509ca228683f3be84f52d6942f707e4249c19` |
+
+- Each run's two trials were identical.
+- `refcompare` -001 vs -002: rglp4 46810309951 (342 files, 0 differences), rgiaup4 46810957421 (349 files, 0),
+  rgomlp4 46812332099 (353 files, 0); rglrp4 46811839077 (345 files), rgsndp4 46811823133 (598 files), rgcamp4
+  46815329291 (357 files) and rgcprp4 46820128833 (341 files): every output identical, the one difference the recipe
+  snapshot's `ci/rgmy/README.md`, which main gained between the two dispatches.
