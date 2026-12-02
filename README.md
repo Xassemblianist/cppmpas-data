@@ -551,6 +551,22 @@ RGSND (ci/rgsnd/README.md) runs RG24's package (x1.10242, mesoscale_reference, 2
 - Each run's two trials were identical (20 NetCDF files and the text files, the sounding files included).
 - rgsnd-001 = rgsnd-002 (`refcompare` run 46752027596): 589 files, 20 NetCDF, 0 differences.
 
+RGCPSND runs RGCP24's package (`convection_permitting`, the tables phase) and RGKFSND RGKF's package
+(`config_convection_scheme = 'cu_kain_fritsch'`, the generated streams; `ci/rgkfsnd/README.md`), each with RGSND's
+interval and stations; each forecast writes the same 275 `.snd` files. No steps phase. Same build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgcpsnd-001` | RGCPSND (24 h, soundings every hour) | 46826868974 | AMD EPYC 9V45 | 1779204230 B (1 part) | `c92a4250c8d61d46dcae9128bcdec3ec73e633d3c5b432f1e4454a7eacb17bc7` |
+| `mpas842-dbl-rgcpsnd-002` | RGCPSND | 46836245578 | Intel Xeon 6975P-C | 1779204795 B (1 part) | `18e9ec6e8226bd0c04ffec97fa53d71281a29522b58a886bc5f728a074ff2ff0` |
+| `mpas842-dbl-rgkfsnd-001` | RGKFSND (24 h, soundings every hour) | 46827057403 | AMD EPYC 7763 | 1415161706 B (1 part) | `b42097b6e5b43777e7fdafabe2fb50a1b0a597ab46b922f151a2f2e889db0ee6` |
+| `mpas842-dbl-rgkfsnd-002` | RGKFSND | 46827061765 | Intel Xeon 6975P-C | 1415161750 B (1 part) | `046ec80d0c3a8dc5d02357be55ab4db7610878ce2033fa2fec94a1fc71c8efb5` |
+
+- rgcpsnd-001 = rgcpsnd-002 in every output (`refcompare` run 46845665423): 604 files, 20 NetCDF; its one
+  difference is `recipe/ci/rgkfsnd/README.md`, which main gained between the two dispatches (rgcpsnd-002's recipe
+  snapshot has it). (rgcpsnd-002's first dispatch, 46826872911, drew an AMD runner and ran nothing.)
+- rgkfsnd-001 = rgkfsnd-002 (`refcompare` run 46840796699): 596 files, 17 NetCDF, 0 differences.
+
 ## Incremental analysis update reference (config_IAU_option = 'on')
 
 RGIAU (ci/rgiau/README.md) runs RG's package (x1.10242, mesoscale_reference) with `config_IAU_option = 'on'` and the
