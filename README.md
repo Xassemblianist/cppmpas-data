@@ -666,3 +666,27 @@ build asset:
 - RGMYD: DDMF_JPL's stratocumulus branch runs from the first step (57067 `qstar=` lines in rgmyd-002's forecast
   output); it starts condensation_edmf from QCn before QCn is set, yet both trials and both vendors agree.
 - RGMYT's `continuity.txt`: the 06:00 checkpoint and the forecast's 06:00 history differ in 48 of 113 common variables.
+
+## Single physics options on RG24's package (cloud overlap, microphysics top, n_microp, greenness)
+
+The single-option cases (`OPTION_CASES`; ci/rgovl/README.md, ci/rgmpg/README.md) are RG24 with one option of
+`&physics` changed: the RRTMG cloud overlap 'none', 'random', 'maximum', 'exponential_random' (RGOVLN, RGOVLR,
+RGOVLM, RGOVLX) and 'exponential' (RGOVLE), the two exponential overlaps with `config_radt_cld_dcorrlen =
+'latitude_varying'` (RGOVLEL, RGOVLXL), `config_microphysics_top = 15000.0` (RGMPT), `config_n_microp = 3` (RGNMIC):
+the init, steps 0-10 and a 6 h forecast each; `config_greeness_update = '05:00:00'` (RGGRN): steps 0-10, a 30 h
+forecast and `restart/` from its 15:10 checkpoint to 30:00. Same build asset:
+
+| Tag | Cases | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgovl-001` | RGOVLN, RGOVLR, RGOVLM, RGOVLX | 46800943348 | AMD | 6574630295 B (4 parts) | `008a8e71c915040d9b1266f9cdc9213fdd8cdbaf5ee6880d89c3ff9aa26aee5e` |
+| `mpas842-dbl-rgovl-002` | the same | 46799590138 | Intel (GenuineIntel) | 6574630277 B (4 parts) | `95bf62dd7ee49f355fcd0e66d5c5cbd4af775b11817070281e1009c9cb0c9a7c` |
+| `mpas842-dbl-rgove-001` | RGOVLE, RGOVLEL, RGOVLXL | 46799660946 | AMD | 4931892465 B (3 parts) | `fce59049a60be6b29a1c2dc5a2b9df6f8f775e44f7eb4727d993b6deb71659b8` |
+| `mpas842-dbl-rgove-002` | the same | 46800947956 | Intel (GenuineIntel) | 4931892274 B (3 parts) | `58c10a522073e04ea426a75f1433f29cd03b6ef99f748c5633e4eee77017626b` |
+| `mpas842-dbl-rgmpg-001` | RGMPT, RGNMIC, RGGRN | 46799605778 | AMD | 6314205131 B (4 parts) | `05713db609e27529e816262bca8b8174acd265cf1dadb1ff5163ff62e9cc03c4` |
+| `mpas842-dbl-rgmpg-002` | the same | 46805222245 | Intel (GenuineIntel) | 6314205209 B (4 parts) | `0e83a5e53f1c6fbcd58cc9dc690090bed6aaff210555ea4cadd54a264bc39c50` |
+
+- Each run's two trials were identical.
+- `refcompare`: rgovl-001 = rgovl-002 (run 46816672564: 469 files, 80 NetCDF), rgove-001 = rgove-002 (run
+  46816676776: 421 files, 60 NetCDF), rgmpg-001 = rgmpg-002 (run 46816680807: 454 files, 85 NetCDF), 0 differences.
+- RGMPT's log: `physics init: config_microphysics_top and level 15000.0 39` (of 55 levels). RGGRN's logs show the
+  greenness update 6 times in the forecast (00:00 ... 25:00) and 3 times in the restart run (15:10, 20:10, 25:10).
