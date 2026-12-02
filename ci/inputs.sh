@@ -11,11 +11,11 @@ dest=${2:?download directory required}
 shift 2
 case "$mode" in
     build) roles=(build) ;;
-    cases)   # RG24, RGR, RGR24, RGCP, RGCP24, RGCPR, RGOV, RGOFF, RGKF, RGNMP, RGCFT, RGSFC, RGTDK, RGTHA, RGRE, RGCPRE, RGCPRRE, RGCPOV, RGCPOFF, RGLY, RGSND, RGOML and RGCAM use RG's inputs; the larger-mesh cases also RG's first-guess file; RGDEF, RGDT and RGCP120 are RG120's; RGL, RGLR, RGCPL and RGCPLR add the regional static archive, the region tool and the 6-hourly first guess; RGSST and RGCPSST add RGSST's 6-hourly surface files; RGIAU adds RGL's inputs for its 06 UTC analysis; RGUGWP and RGNGW add NCAR's topo_ugwp data set and ugwp_limb_tau.nc; the multi-rank cases MWP2 ... RGR24P4 use their one-rank case's; SCLES and SCTKE use SC's
+    cases)   # RG24, RGR, RGR24, RGCP, RGCP24, RGCPR, RGOV, RGOFF, RGKF, RGNMP, RGCFT, RGSFC, RGTDK, RGTHA, RGRE, RGCPRE, RGCPRRE, RGCPOV, RGCPOFF, RGLY, RGSND, RGOML, RGCAM and the single-option cases RGOVLN ... RGGRN use RG's inputs; the larger-mesh cases also RG's first-guess file; RGDEF, RGDT and RGCP120 are RG120's; RGL, RGLR, RGCPL and RGCPLR add the regional static archive, the region tool and the 6-hourly first guess; RGSST and RGCPSST add RGSST's 6-hourly surface files; RGIAU adds RGL's inputs for its 06 UTC analysis; RGUGWP and RGNGW add NCAR's topo_ugwp data set and ugwp_limb_tau.nc; the multi-rank cases MWP2 ... RGR24P4 use their one-rank case's; SCLES and SCTKE use SC's
         roles=()
         for id in "$@"; do
             case "$id" in
-                RG24|RGR|RGR24|RGCP|RGCP24|RGCPR|RGLY|RGSND|RGOML|RGCAM|RGOV|RGOFF|RGKF|RGNMP|RGCFT|RGSFC|RGTDK|RGTHA|RGRE|RGCPRE|RGCPRRE|RGCPOV|RGCPOFF) ids=(RG) ;;
+                RG24|RGR|RGR24|RGCP|RGCP24|RGCPR|RGLY|RGSND|RGOML|RGCAM|RGOVLN|RGOVLR|RGOVLM|RGOVLE|RGOVLX|RGOVLEL|RGOVLXL|RGMPT|RGNMIC|RGGRN|RGOV|RGOFF|RGKF|RGNMP|RGCFT|RGSFC|RGTDK|RGTHA|RGRE|RGCPRE|RGCPRRE|RGCPOV|RGCPOFF) ids=(RG) ;;
                 RG60|RG60L) ids=(RG RG60) ;;
                 RGVR|RGVRL) ids=(RG RGVR GEOG) ;;
                 RG120|RG120L|RGDEF|RGDT|RGCP120) ids=(RG RG120) ;;

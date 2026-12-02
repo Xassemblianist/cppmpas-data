@@ -179,6 +179,18 @@ CASES = {
     # the diag_ugwp stream (config_ugwp_diags = true).
     "RGUGWP": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
     "RGNGW": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    # Single-option cases (OPTION_CASES; ci/rgovl/README.md, ci/rgmpg/README.md): RG24's package (RG's mesh, init and
+    # namelists, history every 3 h, one restart one step after the midpoint) with one physics option of
+    # namelist.atmosphere changed, each a case of its own because a run takes one value. The cloud overlap of the
+    # RRTMG longwave and shortwave McICA subcolumns: RGOVLN 'none', RGOVLR 'random', RGOVLM 'maximum', RGOVLE
+    # 'exponential', RGOVLX 'exponential_random', and the two exponential overlaps with the latitude-varying
+    # decorrelation length (RGOVLEL, RGOVLXL): steps 0-10 and a 6 h forecast (the overlap has no state). RGMPT:
+    # config_microphysics_top = 15000. and RGNMIC: config_n_microp = 3, steps 0-10 and a 6 h forecast. RGGRN:
+    # config_greeness_update = '05:00:00', a 30 h forecast (the update at 25:00 reads the next day's monthly
+    # interpolation) and the restart phase from its 15:10 checkpoint to 30:00 (the alarm anchored at the restart time).
+    **{case: (7, "x1.10242_static.tar.gz", "x1.10242.static.nc")
+       for case in ("RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX", "RGOVLEL", "RGOVLXL", "RGMPT", "RGNMIC",
+                    "RGGRN")},
 }
 # Multi-rank cases: (the one-rank case whose package, init and run directories they reproduce, the number of MPI ranks
 # of its atmosphere_model runs). Only the model phases (steps, forecast, restart) run on that many ranks; the init (init_atmosphere)
@@ -194,7 +206,8 @@ RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG
             "RGDEF", "RGDT", "RGL", "RGLR", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
             "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGRE", "RGCPRE", "RGCPRRE",
             "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY", "RGSND", "RGOML", "RGCAM",
-            "RGIAU", "RGUGWP", "RGNGW")
+            "RGIAU", "RGUGWP", "RGNGW", "RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX", "RGOVLEL", "RGOVLXL",
+            "RGMPT", "RGNMIC", "RGGRN")
 CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPRRE", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL",
             "RGCPLR")
 # Cases whose microphysics is Thompson's and so run the tables phase: the convection_permitting cases and RGTHA
@@ -237,6 +250,9 @@ LONG_CASES = {
     "RGCPRRE": (86400, 3 * 3600),
     "RGUGWP": (86400, 3 * 3600),
     "RGNGW": (86400, 3 * 3600),
+    **{case: (6 * 3600, 3 * 3600) for case in ("RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX", "RGOVLEL", "RGOVLXL",
+                                                "RGMPT", "RGNMIC")},
+    "RGGRN": (30 * 3600, 3 * 3600),
     "RGCPSST": (2 * 86400, 6 * 3600),
     "RGCPOV": (86400, 6 * 3600),
     "RGCPOFF": (86400, 6 * 3600),
@@ -298,7 +314,8 @@ RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "
                  "RGLY": (75600, 3 * 3600, 42600),
                  "RGCAM": (43200, 3 * 3600, 43200),
                  "RGIAU": (31800, 3 * 3600, 31800),
-                 "RGUGWP": (42600, 3 * 3600, 42600), "RGNGW": (42600, 3 * 3600, 42600)}
+                 "RGUGWP": (42600, 3 * 3600, 42600), "RGNGW": (42600, 3 * 3600, 42600),
+                 "RGGRN": (53400, 3 * 3600, 53400)}
 RESTART_PHASE = "restart"
 # One-rank atmosphere_model on a 163842-cell mesh needs more than a standard runner's 16 GB of memory (rg60-001
 # attempt, run 46066643405: killed at 15.25 GB resident, before the first step), so ci/host.sh adds a swap file of this
@@ -310,7 +327,9 @@ SWAP_GIB.update({case: 16 for case in ("RGV48", "RGV48L")})
 # Each real-data case's ci/ package directory and the graph file kept from its mesh archive.
 RG_PACKAGES = {case: ("rg", "x1.10242.graph.info") for case in ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR",
                                                                  "RGSND", "RGOML", "RGCAM", "RGIAU",
-                                                                 "RGUGWP", "RGNGW")}
+                                                                 "RGUGWP", "RGNGW",
+                                                                 "RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX",
+                                                                 "RGOVLEL", "RGOVLXL", "RGMPT", "RGNMIC", "RGGRN")}
 RG_PACKAGES.update({case: ("rg60", "x1.163842.graph.info") for case in ("RG60", "RG60L")})
 RG_PACKAGES.update({case: ("rgvr", "x4.163842.graph.info") for case in ("RGVR", "RGVRL")})
 RG_PACKAGES.update({case: ("rg120", "x1.40962.graph.info") for case in ("RG120", "RG120L", "RGCP120")})
@@ -457,6 +476,27 @@ UGWP_TOPO = ("topo_ugwp.tar.gz", ("topo_ugwp_2.5m", "topo_ugwp_30s"))
 UGWP_NGW_FILE = "ugwp_limb_tau.nc"
 UGWP_ORO_FIELDS = tuple(f"{name}{scale}" for scale in ("ls", "ss")
                         for name in ("var2d", "con", "oa1", "oa2", "oa3", "oa4", "ol1", "ol2", "ol3", "ol4"))
+
+# Single-option cases: the options added to &physics after config_physics_suite (the generated namelist leaves them
+# out: in_defaults="false", Registry.xml:2306-2314, 2341-2344, 2416-2423), each case one value (CASES above).
+# config_radt_cld_overlap and config_radt_cld_dcorrlen are read by the RRTMG drivers on every call
+# (mpas_atmphys_driver_radiation_lw.F:850-861, mpas_atmphys_driver_radiation_sw.F:904-915); config_microphysics_top
+# sets mp_top_level in physics_init (mpas_atmphys_init.F:275-284); config_n_microp is read nowhere in MPAS 8.4.2
+# (n_microp is set from the scheme, mpas_atmphys_manager.F:686-694); config_greeness_update is the interval of the
+# alarm that interpolates the monthly greenness fraction and background albedo to the current day
+# (mpas_atmphys_manager.F:231-236, 549-555), anchored at the clock's start.
+OPTION_CASES = {
+    "RGOVLN": (("config_radt_cld_overlap", "'none'"),),
+    "RGOVLR": (("config_radt_cld_overlap", "'random'"),),
+    "RGOVLM": (("config_radt_cld_overlap", "'maximum'"),),
+    "RGOVLE": (("config_radt_cld_overlap", "'exponential'"),),
+    "RGOVLX": (("config_radt_cld_overlap", "'exponential_random'"),),
+    "RGOVLEL": (("config_radt_cld_overlap", "'exponential'"), ("config_radt_cld_dcorrlen", "'latitude_varying'")),
+    "RGOVLXL": (("config_radt_cld_overlap", "'exponential_random'"), ("config_radt_cld_dcorrlen", "'latitude_varying'")),
+    "RGMPT": (("config_microphysics_top", "15000.0"),),
+    "RGNMIC": (("config_n_microp", "3"),),
+    "RGGRN": (("config_greeness_update", "'05:00:00'"),),
+}
 
 
 LES_CASES = {
@@ -641,6 +681,12 @@ def stage_rg(case, downloads, package):
         path = package / "namelist.atmosphere"
         text = path.read_text()
         for key, value in reversed(CAM_CASES[case]):
+            text = add_nml(text, "config_physics_suite", key, value)
+        path.write_text(text)
+    if case in OPTION_CASES:
+        path = package / "namelist.atmosphere"
+        text = path.read_text()
+        for key, value in reversed(OPTION_CASES[case]):
             text = add_nml(text, "config_physics_suite", key, value)
         path.write_text(text)
     if case in UGWP_CASES:
