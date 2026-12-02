@@ -154,6 +154,10 @@ CASES = {
     # stations of ci/rgsnd/sounding_locations.txt in the forecast's run directory (SOUNDING_CASES, ci/rgsnd/README.md).
     # No steps phase (RG24 has it).
     "RGSND": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    # RGCPSND: RGSND with config_physics_suite = 'convection_permitting' (CP_NAMELIST), as RGCP24 is to RG24: the
+    # tables phase, the init and the 24 h forecast with RGSND's interval and stations (ci/rgsnd/sounding_locations.txt).
+    # No steps phase (RGCP24 has it).
+    "RGCPSND": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
     # RGOML: MPAS's 1-d ocean mixed layer (config_oml1d = true, OML_CASES; ci/rgoml/README.md) on RG24's package (RG's
     # mesh, init and namelists, the 24 h forecast with history every 3 h and one restart one step after 12 h), with
     # its steps phase, then the restart phase from that 12:10 checkpoint to 24:00, as RGR24 is to RG24, so the mixed
@@ -210,15 +214,22 @@ PARALLEL_CASES = {"MWP2": ("MW", 2), "MWP4": ("MW", 4), "JWP2": ("JW", 2), "JWP4
                   # RGL and RGLR (the limited-area mesh: its partition is rg_partition's sectors of rgl.static.nc's
                   # cells), and the single changes RGCAM, RGOML, RGIAU and RGSND, each with every model run on 4 ranks
                   "RGCPRP4": ("RGCPR", 4), "RGLP4": ("RGL", 4), "RGLRP4": ("RGLR", 4), "RGCAMP4": ("RGCAM", 4),
-                  "RGOMLP4": ("RGOML", 4), "RGIAUP4": ("RGIAU", 4), "RGSNDP4": ("RGSND", 4)}
+                  "RGOMLP4": ("RGOML", 4), "RGIAUP4": ("RGIAU", 4), "RGSNDP4": ("RGSND", 4),
+                  # the single scheme changes of mesoscale_reference (RGKF, RGNMP, RGCFT, RGSFC, RGTDK, RGTHA),
+                  # config_microp_re (RGRE, RGCPRE and its restart RGCPRRE), the override sets (RGSST with its sfc phase
+                  # on one rank, RGOV, RGOFF and their convection_permitting variants) and the soundings with
+                  # convection_permitting (RGCPSND), each with every model run on 4 ranks
+                  **{f"{base}P4": (base, 4) for base in ("RGKF", "RGNMP", "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGRE",
+                                                          "RGCPRE", "RGCPRRE", "RGSST", "RGOV", "RGOFF", "RGCPSST",
+                                                          "RGCPOV", "RGCPOFF", "RGCPSND")}}
 CASES.update({case: CASES[base] for case, (base, _) in PARALLEL_CASES.items()})
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
             "RGDEF", "RGDT", "RGL", "RGLR", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
             "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGRE", "RGCPRE", "RGCPRRE",
-            "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY", "RGSND", "RGOML", "RGCAM",
+            "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY", "RGSND", "RGCPSND", "RGOML", "RGCAM",
             "RGIAU", "RGUGWP", "RGNGW", "RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX", "RGOVLEL", "RGOVLXL",
             "RGMPT", "RGNMIC", "RGGRN", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT")
-CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPRRE", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL",
+CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPRRE", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPSND", "RGCPL",
             "RGCPLR", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT")
 # Cases whose microphysics is Thompson's and so run the tables phase: the convection_permitting cases and RGTHA
 # (mesoscale_reference with config_microp_scheme = 'mp_thompson_aerosols').
@@ -254,6 +265,7 @@ LONG_CASES = {
     "RGCPRE": (86400, 3 * 3600),
     "RGLY": (86400, 3 * 3600),
     "RGSND": (86400, 3 * 3600),
+    "RGCPSND": (86400, 3 * 3600),
     "RGOML": (86400, 3 * 3600),
     "RGCAM": (86400, 3 * 3600),
     "RGIAU": (43200, 3 * 3600),
@@ -278,7 +290,7 @@ DEFAULT_STREAM_CASES = ("RGDEF", "RGL", "RGLR", "RGSST", "RGOV", "RGOFF", "RGKF"
 # Long cases on the 163842-cell meshes run no 10-step bisection phase (their short case has it), so that the two
 # trials' forecasts fit in one runner job.
 NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR", "RGCPRRE", "RGLR", "RGCPLR", "RGLY",
-                  "RGSND")
+                  "RGSND", "RGCPSND")
 # Restart cases: (restart run seconds, output interval seconds of its history and diagnostics streams, seconds of its
 # checkpoint after the restart, or None for one step after the midpoint). The restart phase starts at the forecast's
 # checkpoint. MPAS anchors every output alarm and the physics alarms at the clock's
@@ -342,7 +354,7 @@ SWAP_GIB = {case: 40 for case in ("RG60", "RG60L", "RGVR", "RGVRL")}
 SWAP_GIB.update({case: 16 for case in ("RGV48", "RGV48L")})
 # Each real-data case's ci/ package directory and the graph file kept from its mesh archive.
 RG_PACKAGES = {case: ("rg", "x1.10242.graph.info") for case in ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR",
-                                                                 "RGSND", "RGOML", "RGCAM", "RGIAU",
+                                                                 "RGSND", "RGCPSND", "RGOML", "RGCAM", "RGIAU",
                                                                  "RGUGWP", "RGNGW",
                                                                  "RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX",
                                                                  "RGOVLEL", "RGOVLXL", "RGMPT", "RGNMIC", "RGGRN",
@@ -429,6 +441,9 @@ CLOCK_CASES = ("RGLY",)
 # trim(name)//'.'//YYYYMMDDhhmm//'.snd' (:275).
 SOUNDING_CASES = {"RGSND": ("'01:00:00'", ("BOULDER", "EDGE", "VERTEX", "NPOLE", "SPOLE", "NEW YORK", "SYDNEY",
                                            "ANCHORAGE_", "RIO", "LONDON", "EQUATOR"))}
+SOUNDING_CASES["RGCPSND"] = SOUNDING_CASES["RGSND"]  # RGSND's interval and stations
+# the ci/ directory of each sounding case's sounding_locations.txt
+SOUNDING_DIRS = {"RGSND": "rgsnd", "RGCPSND": "rgsnd"}
 SOUNDING_LOCATIONS = "sounding_locations.txt"
 # Ocean mixed layer cases: config_oml1d = true added to &physics after config_physics_suite (the generated namelist
 # leaves it out: in_defaults="false", Registry.xml:2533); config_oml_hml0 (30 m), config_oml_gamma (0.14 K/m) and
@@ -716,7 +731,7 @@ def stage_rg(case, downloads, package):
         if item.name.startswith(PACKAGE_PREFIXES):
             shutil.copyfile(item, package / item.name)
     if case in SOUNDING_CASES:
-        shutil.copyfile(CI_DIR / case.lower() / SOUNDING_LOCATIONS, package / SOUNDING_LOCATIONS)
+        shutil.copyfile(CI_DIR / SOUNDING_DIRS[case] / SOUNDING_LOCATIONS, package / SOUNDING_LOCATIONS)
         path = package / "namelist.atmosphere"
         path.write_text(set_nml(path.read_text(), "config_sounding_interval", SOUNDING_CASES[case][0]))
     if case in OML_CASES:

@@ -11,11 +11,11 @@ dest=${2:?download directory required}
 shift 2
 case "$mode" in
     build) roles=(build) ;;
-    cases)   # RG24, RGR, RGR24, RGCP, RGCP24, RGCPR, RGOV, RGOFF, RGKF, RGNMP, RGCFT, RGSFC, RGTDK, RGTHA, RGRE, RGCPRE, RGCPRRE, RGCPOV, RGCPOFF, RGLY, RGSND, RGOML, RGCAM and the single-option cases RGOVLN ... RGGRN use RG's inputs; the larger-mesh cases also RG's first-guess file; RGDEF, RGDT and RGCP120 are RG120's; RGL, RGLR, RGCPL and RGCPLR add the regional static archive, the region tool and the 6-hourly first guess; RGSST and RGCPSST add RGSST's 6-hourly surface files; RGIAU adds RGL's inputs for its 06 UTC analysis; RGUGWP and RGNGW add NCAR's topo_ugwp data set and ugwp_limb_tau.nc; the multi-rank cases MWP2 ... RGSNDP4 use their one-rank case's; SCLES and SCTKE use SC's
+    cases)   # RG24, RGR, RGR24, RGCP, RGCP24, RGCPR, RGOV, RGOFF, RGKF, RGNMP, RGCFT, RGSFC, RGTDK, RGTHA, RGRE, RGCPRE, RGCPRRE, RGCPOV, RGCPOFF, RGLY, RGSND, RGCPSND, RGOML, RGCAM and the single-option cases RGOVLN ... RGGRN use RG's inputs; the larger-mesh cases also RG's first-guess file; RGDEF, RGDT and RGCP120 are RG120's; RGL, RGLR, RGCPL and RGCPLR add the regional static archive, the region tool and the 6-hourly first guess; RGSST and RGCPSST add RGSST's 6-hourly surface files; RGIAU adds RGL's inputs for its 06 UTC analysis; RGUGWP and RGNGW add NCAR's topo_ugwp data set and ugwp_limb_tau.nc; the multi-rank cases MWP2 ... RGCPSNDP4 use their one-rank case's; SCLES and SCTKE use SC's
         roles=()
         for id in "$@"; do
             case "$id" in
-                RG24|RGR|RGR24|RGCP|RGCP24|RGCPR|RGLY|RGSND|RGOML|RGCAM|RGOVLN|RGOVLR|RGOVLM|RGOVLE|RGOVLX|RGOVLEL|RGOVLXL|RGMPT|RGNMIC|RGGRN|RGOV|RGOFF|RGKF|RGNMP|RGCFT|RGSFC|RGTDK|RGTHA|RGRE|RGCPRE|RGCPRRE|RGCPOV|RGCPOFF|RGMYL|RGMYP|RGMYM|RGMYB|RGMYC|RGMYD|RGMYT) ids=(RG) ;;
+                RG24|RGR|RGR24|RGCP|RGCP24|RGCPR|RGLY|RGSND|RGCPSND|RGOML|RGCAM|RGOVLN|RGOVLR|RGOVLM|RGOVLE|RGOVLX|RGOVLEL|RGOVLXL|RGMPT|RGNMIC|RGGRN|RGOV|RGOFF|RGKF|RGNMP|RGCFT|RGSFC|RGTDK|RGTHA|RGRE|RGCPRE|RGCPRRE|RGCPOV|RGCPOFF|RGMYL|RGMYP|RGMYM|RGMYB|RGMYC|RGMYD|RGMYT) ids=(RG) ;;
                 RG60|RG60L) ids=(RG RG60) ;;
                 RGVR|RGVRL) ids=(RG RGVR GEOG) ;;
                 RG120|RG120L|RGDEF|RGDT|RGCP120) ids=(RG RG120) ;;
@@ -28,6 +28,8 @@ case "$mode" in
                 SCP2|SCP4|SCLES|SCTKE) ids=(SC) ;;
                 RGP2|RGP4|RGR24P2|RGR24P4|RGCPP4|RGCPRP4|RGCAMP4|RGOMLP4|RGSNDP4) ids=(RG) ;;
                 RGLP4|RGLRP4|RGIAUP4) ids=(RG RGL) ;;
+                RGKFP4|RGNMPP4|RGCFTP4|RGSFCP4|RGTDKP4|RGTHAP4|RGREP4|RGCPREP4|RGCPRREP4|RGOVP4|RGOFFP4|RGCPOVP4|RGCPOFFP4|RGCPSNDP4) ids=(RG) ;;
+                RGSSTP4|RGCPSSTP4) ids=(RG RGSST) ;;
                 *) ids=("$id") ;;
             esac
             for id in "${ids[@]}"; do
