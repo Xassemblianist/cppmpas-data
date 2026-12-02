@@ -3,7 +3,8 @@
 Each case is RGCP24's package (`ci/rgcp/README.md`: RG's mesh, init and namelists with
 `config_physics_suite = 'convection_permitting'`, `CP_NAMELIST`, and the Thompson tables phase) with options of
 MPAS's MYNN PBL scheme added after `config_physics_suite` (`ci/cases.py` `MYNN_CASES`). Phases: tables, init,
-steps 0-10, a 6 h forecast with history and diagnostics every 3 h and one restart at 03:10; RGMYT also the restart
+steps 0-10, a 6 h forecast with history and diagnostics every 3 h and one restart at 03:10 (RGMYL: a 2 h forecast,
+history every hour, the restart at 01:10); RGMYT also the restart
 phase from `restart.2026-10-12_03.10.00.nc` to 06:00 (17 steps; history, diagnostics and the checkpoint at 06:00).
 
 The history stream of these cases also writes the MYNN fields of `diag_physics` (`MYNN_HISTORY_FIELDS`: qke,
@@ -37,8 +38,7 @@ into logicals (`== 1`); `physics_mmm/bl_mynn.F90` (BM) and `bl_mynn_subroutines.
 ## Why the options of one case can run together
 
 The options of a case each switch code that no other option of the case switches, and none of them turns off the
-code of another (so none masks another): RGMYL's closure (mym_turbulence, mym_predict) and TKE budget (the budget
-arrays only); RGMYP's cloud PDF (mym_condensation), scale awareness (the psig factors), dissipative heating and
+code of another (so none masks another): RGMYL's closure (mym_turbulence, mym_predict) alone; RGMYP's cloud PDF (mym_condensation), scale awareness (the psig factors), dissipative heating and
 number-concentration mixing (DMP_mf's scalar fluxes, mynn_tendencies' qni); RGMYM's mixing length (mym_length) and
 stability functions (bl_mynn_run) are separate statements; RGMYB's cloud PDF, mixing length, top-down source (a TKE
 production term), momentum / TKE transport (s_awu, s_awv, s_awqke), EDMF output
@@ -55,3 +55,6 @@ value comes from the caller's previous calls). That branch prints `qstar=`, `F0=
 RGMYL, RGMYP and RGMYM were first one case (RGMYA); MPAS's own forecast with all of its options did not survive
 (run 46809292760: `MPAS_to_phys` found pressure(1) < pressure(2) near 03:00, then a segmentation fault in
 sf_mynn), so it has no reference.
+
+RGMYL first also had the TKE budget and a 6 h forecast; MPAS's own forecast with closure 3.0 failed in the same way
+near 03:00 (run 46811315016), so RGMYL has the closure alone and a 2 h forecast; the budget is RGMYB's.

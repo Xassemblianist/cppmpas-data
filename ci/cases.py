@@ -263,7 +263,9 @@ LONG_CASES = {
     **{case: (6 * 3600, 3 * 3600) for case in ("RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX", "RGOVLEL", "RGOVLXL",
                                                 "RGMPT", "RGNMIC")},
     "RGGRN": (30 * 3600, 3 * 3600),
-    **{case: (6 * 3600, 3 * 3600) for case in ("RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT")},
+    **{case: (6 * 3600, 3 * 3600) for case in ("RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT")},
+    # RGMYL: a 2 h forecast with hourly history (MPAS's own 6 h forecast with closure 3.0 stops near 03:00)
+    "RGMYL": (2 * 3600, 3600),
     "RGCPSST": (2 * 86400, 6 * 3600),
     "RGCPOV": (86400, 6 * 3600),
     "RGCPOFF": (86400, 6 * 3600),
@@ -515,8 +517,9 @@ OPTION_CASES = {
 
 # MYNN option cases: the config_mynn_* values of MPAS's MYNN PBL scheme (mpas_atmphys_driver_pbl.F:854-871,
 # physics_wrf/module_bl_mynn.F:309-337, physics_mmm/bl_mynn.F90 and bl_mynn_subroutines.F90), several per case where
-# their code is independent (ci/rgmy/README.md). RGMYL: the level-3 closure (prognostic tsq, qsq, cov) with the TKE
-# budget. RGMYP: the original partial-condensation cloud PDF, no scale awareness, no dissipative heating, no mixing
+# their code is independent (ci/rgmy/README.md). RGMYL: the level-3 closure (prognostic tsq, qsq, cov) alone, with a
+# 2 h forecast: MPAS's own 6 h forecast with it (and the TKE budget) stopped near 03:00 (run 46811315016, the same
+# failure as RGMYA's). RGMYP: the original partial-condensation cloud PDF, no scale awareness, no dissipative heating, no mixing
 # of the number concentrations. RGMYM: the original mixing length and the Kansas stability functions (these three
 # were one case, whose forecast MPAS itself did not survive: run 46809292760, SIGSEGV in sf_mynn after
 # MPAS_to_phys found pressure(1) < pressure(2) near 3 h). RGMYB: the Nakanishi-Niino cloud
@@ -526,7 +529,7 @@ OPTION_CASES = {
 # QCn, so whether it runs is recorded by its print lines in the model log). RGMYT: config_mynn_tkeadvect = true (the
 # TKE taken from qke_adv every call), with a restart.
 MYNN_CASES = {
-    "RGMYL": (("config_mynn_closure", "3.0"), ("config_mynn_tkebudget", "1")),
+    "RGMYL": (("config_mynn_closure", "3.0"),),
     "RGMYP": (("config_mynn_cloudpdf", "0"), ("config_mynn_scaleaware", "0"), ("config_mynn_dheat_opt", "0"),
               ("config_mynn_mixscalars", "0")),
     "RGMYM": (("config_mynn_mixlength", "0"), ("config_mynn_stfunc", "0")),
