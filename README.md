@@ -523,6 +523,33 @@ checkpoint to 24:00, history and diagnostics at 15:10, 18:10 and 21:10 and the c
   dispatches (the first AMD dispatch, run 46823726167, got an Intel runner and ran nothing).
 - `continuity.txt`: the 24:00 checkpoint and the forecast's 24:00 history differ in 43 of the 95 variables both hold.
 
+RGCPKF, RGCPTDK, RGCPNTK, RGCPNMP, RGCPCFT and RGCPCAM (ci/rgcpsc/README.md) are RGCP24 with one scheme option each
+(Kain-Fritsch, the original and the New Tiedtke convection, Noah-MP, the Thompson cloud fraction, the CAM radiation):
+the tables phase, steps 0-10, the 24 h forecast (history and diagnostics every 3 h, the restart at 12:10; RGCPCAM at
+12:00 and 24:00), then `restart/` from that checkpoint to 24:00. Same build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgcpcam-001` | RGCPCAM | 46937783246 | AMD EPYC 9V74 | 3420342327 B (2 parts) | `7536089c6717d378c66f83f57b96c05fb36c739884ab0678a2410820fec70172` |
+| `mpas842-dbl-rgcpcam-002` | RGCPCAM | 46935277666 | Intel Xeon 6975P-C | 3420342484 B (2 parts) | `f32c9f7b1679368239bbdaedb9223e01acc39c6c6fca6aabe77f85571ccf27f7` |
+| `mpas842-dbl-rgcpcft-001` | RGCPCFT | 46935336187 | AMD EPYC 7763 | 3054490407 B (2 parts) | `135d7e4662df1dc0deae400a2b27dfc175747d56b9c45fddd4e995ca22c5fdf6` |
+| `mpas842-dbl-rgcpcft-002` | RGCPCFT | 46936407284 | Intel Xeon 6975P-C | 3054490433 B (2 parts) | `96512d8362c3c990f752c1a2913b13458947274c7e56b629434604317a1a0f8b` |
+| `mpas842-dbl-rgcpkf-001` | RGCPKF | 46935294249 | AMD EPYC 7763 | 3049417944 B (2 parts) | `99be0a7c674c7e75db901d6a57a8e95875f410d86409a9fd63922dcc3789f9a1` |
+| `mpas842-dbl-rgcpkf-002` | RGCPKF | 46936387070 | Intel Xeon Platinum 8573C | 3049418056 B (2 parts) | `48568d7f2ecae8e561a352d893549011b093f426441c249db63ac929849be5dc` |
+| `mpas842-dbl-rgcpnmp-001` | RGCPNMP | 46935318920 | AMD EPYC 9V74 | 3052451622 B (2 parts) | `2ea207a3014fdc7b008f438da3fabaa8db3df59682d659747396544934a32469` |
+| `mpas842-dbl-rgcpnmp-002` | RGCPNMP | 46935620909 | Intel Xeon Platinum 8573C | 3052451536 B (2 parts) | `730b58682600a83f121c4a59f53976abea9ec1ae8ffef96cdb864616d0b484bc` |
+| `mpas842-dbl-rgcpntk-001` | RGCPNTK | 46935614365 | AMD EPYC 9V45 | 3055839722 B (2 parts) | `b26186f5605da2bbb4c011d1417c15104fc814ede60e1db53198437ffd28218e` |
+| `mpas842-dbl-rgcpntk-002` | RGCPNTK | 46939025366 | Intel Xeon Platinum 8573C | 3055839449 B (2 parts) | `fec1fb8dce5294eb4a857cf7607612fd063895111c20d316ad14c0dcd5130bd8` |
+| `mpas842-dbl-rgcptdk-001` | RGCPTDK | 46935260733 | AMD EPYC 9V74 | 3050614859 B (2 parts) | `a735af19a1f0364fe4a1c510da60d6664e39a8a700cbd431621b62b696398e1f` |
+| `mpas842-dbl-rgcptdk-002` | RGCPTDK | 46935607281 | Intel Xeon Platinum 8573C | 3050615165 B (2 parts) | `51ab61f011b1e46d5b77f12f910962f1ad21b871d85f97d466af7022fa014b85` |
+
+- Each run's two trials were identical.
+- -001 = -002 in every output (`refcompare`): RGCPKF 46957512502, RGCPTDK 46957528491, RGCPNTK 46959750198, RGCPNMP 46957544560, RGCPCFT 46957558456:
+  370 files (39 NetCDF) each; RGCPCAM 46957576401: 373 files (42 NetCDF); 0 differences in each.
+- `continuity.txt`: the 24:00 checkpoint and the forecast's 24:00 history differ in 40 of the 92 variables both hold
+  (as RGCPR) in the five cases restarted at 12:10; RGCPCAM's restart run from 12:00 continues its forecast bit for bit
+  (every history and the checkpoint the same).
+
 ## Clock reference (leap year, config_stop_time, config_start_time = 'file')
 
 RGLY (ci/rgly/README.md) runs RG's package (x1.10242, mesoscale_reference) from 2024-02-28_18:00:00 on RG's analysis
