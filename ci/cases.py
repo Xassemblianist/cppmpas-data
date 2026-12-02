@@ -191,6 +191,10 @@ CASES = {
     **{case: (7, "x1.10242_static.tar.gz", "x1.10242.static.nc")
        for case in ("RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX", "RGOVLEL", "RGOVLXL", "RGMPT", "RGNMIC",
                     "RGGRN")},
+    # MYNN option cases (MYNN_CASES; ci/rgmy/README.md): RGCP24's package (RG's mesh, init and namelists with
+    # CP_NAMELIST, the tables phase) with config_mynn_* options of the MYNN PBL scheme changed, steps 0-10 and a 6 h
+    # forecast; RGMYT also with the restart phase from its 03:10 checkpoint to 06:00.
+    **{case: (7, "x1.10242_static.tar.gz", "x1.10242.static.nc") for case in ("RGMYA", "RGMYB", "RGMYC", "RGMYT")},
 }
 # Multi-rank cases: (the one-rank case whose package, init and run directories they reproduce, the number of MPI ranks
 # of its atmosphere_model runs). Only the model phases (steps, forecast, restart) run on that many ranks; the init (init_atmosphere)
@@ -212,9 +216,9 @@ RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG
             "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGRE", "RGCPRE", "RGCPRRE",
             "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY", "RGSND", "RGOML", "RGCAM",
             "RGIAU", "RGUGWP", "RGNGW", "RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX", "RGOVLEL", "RGOVLXL",
-            "RGMPT", "RGNMIC", "RGGRN")
+            "RGMPT", "RGNMIC", "RGGRN", "RGMYA", "RGMYB", "RGMYC", "RGMYT")
 CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPRRE", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL",
-            "RGCPLR")
+            "RGCPLR", "RGMYA", "RGMYB", "RGMYC", "RGMYT")
 # Cases whose microphysics is Thompson's and so run the tables phase: the convection_permitting cases and RGTHA
 # (mesoscale_reference with config_microp_scheme = 'mp_thompson_aerosols').
 THOMPSON_CASES = CP_CASES + ("RGTHA",)
@@ -258,6 +262,7 @@ LONG_CASES = {
     **{case: (6 * 3600, 3 * 3600) for case in ("RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX", "RGOVLEL", "RGOVLXL",
                                                 "RGMPT", "RGNMIC")},
     "RGGRN": (30 * 3600, 3 * 3600),
+    **{case: (6 * 3600, 3 * 3600) for case in ("RGMYA", "RGMYB", "RGMYC", "RGMYT")},
     "RGCPSST": (2 * 86400, 6 * 3600),
     "RGCPOV": (86400, 6 * 3600),
     "RGCPOFF": (86400, 6 * 3600),
@@ -320,7 +325,10 @@ RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "
                  "RGCAM": (43200, 3 * 3600, 43200),
                  "RGIAU": (31800, 3 * 3600, 31800),
                  "RGUGWP": (42600, 3 * 3600, 42600), "RGNGW": (42600, 3 * 3600, 42600),
-                 "RGGRN": (53400, 3 * 3600, 53400)}
+                 "RGGRN": (53400, 3 * 3600, 53400),
+                 # RGMYT restarts from its 03:10 checkpoint and runs to 06:00 (17 steps, a prime number: history,
+                 # diagnostics and the checkpoint at the end, 06:00, a time of the forecast's history)
+                 "RGMYT": (10200, 10200, 10200)}
 RESTART_PHASE = "restart"
 # One-rank atmosphere_model on a 163842-cell mesh needs more than a standard runner's 16 GB of memory (rg60-001
 # attempt, run 46066643405: killed at 15.25 GB resident, before the first step), so ci/host.sh adds a swap file of this
@@ -334,7 +342,8 @@ RG_PACKAGES = {case: ("rg", "x1.10242.graph.info") for case in ("RG", "RG24", "R
                                                                  "RGSND", "RGOML", "RGCAM", "RGIAU",
                                                                  "RGUGWP", "RGNGW",
                                                                  "RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX",
-                                                                 "RGOVLEL", "RGOVLXL", "RGMPT", "RGNMIC", "RGGRN")}
+                                                                 "RGOVLEL", "RGOVLXL", "RGMPT", "RGNMIC", "RGGRN",
+                                                                 "RGMYA", "RGMYB", "RGMYC", "RGMYT")}
 RG_PACKAGES.update({case: ("rg60", "x1.163842.graph.info") for case in ("RG60", "RG60L")})
 RG_PACKAGES.update({case: ("rgvr", "x4.163842.graph.info") for case in ("RGVR", "RGVRL")})
 RG_PACKAGES.update({case: ("rg120", "x1.40962.graph.info") for case in ("RG120", "RG120L", "RGCP120")})
@@ -502,6 +511,30 @@ OPTION_CASES = {
     "RGNMIC": (("config_n_microp", "3"),),
     "RGGRN": (("config_greeness_update", "'05:00:00'"),),
 }
+
+# MYNN option cases: the config_mynn_* values of MPAS's MYNN PBL scheme (mpas_atmphys_driver_pbl.F:854-871,
+# physics_wrf/module_bl_mynn.F:309-337, physics_mmm/bl_mynn.F90 and bl_mynn_subroutines.F90), several per case where
+# their code is independent (ci/rgmy/README.md). RGMYA: the level-3 closure (prognostic tsq, qsq, cov), the original
+# partial-condensation cloud PDF, the original mixing length, the Kansas stability functions, the TKE budget, no
+# scale awareness, no dissipative heating, no mixing of the number concentrations. RGMYB: the Nakanishi-Niino cloud
+# PDF, the BouLac mixing length, the top-down cloud-radiation TKE source, the EDMF downdrafts and the mass-flux
+# transport of momentum and TKE, the EDMF output, total-water mixing, the TKE budget. RGMYC: no EDMF, no mixing of
+# the cloud species. RGMYT: config_mynn_tkeadvect = true (the TKE taken from qke_adv every call), with a restart.
+MYNN_CASES = {
+    "RGMYA": (("config_mynn_closure", "3.0"), ("config_mynn_cloudpdf", "0"), ("config_mynn_mixlength", "0"),
+              ("config_mynn_stfunc", "0"), ("config_mynn_tkebudget", "1"), ("config_mynn_scaleaware", "0"),
+              ("config_mynn_dheat_opt", "0"), ("config_mynn_mixscalars", "0")),
+    "RGMYB": (("config_mynn_cloudpdf", "1"), ("config_mynn_mixlength", "1"), ("config_mynn_topdown", "1"),
+              ("config_mynn_edmf_dd", "1"), ("config_mynn_edmf_mom", "1"), ("config_mynn_edmf_tke", "1"),
+              ("config_mynn_edmf_output", "1"), ("config_mynn_mixqt", "1"), ("config_mynn_tkebudget", "1")),
+    "RGMYC": (("config_mynn_edmf", "0"), ("config_mynn_mixclouds", "0")),
+    "RGMYT": (("config_mynn_tkeadvect", "true"),),
+}
+# The MYNN fields of diag_physics (Registry.xml:2785-2884) the MYNN cases add to the history stream: the restart
+# fields and the TKE budget (dqke, qwt, qshear, qbuoy, qdiss), which no default stream writes.
+MYNN_HISTORY_FIELDS = ("qke", "qke_adv", "tsq", "qsq", "cov", "el_pbl", "sh3d", "sm3d", "cldfrac_bl", "qc_bl",
+                       "qi_bl", "edmf_a", "edmf_w", "edmf_qt", "edmf_qc", "edmf_thl", "edmf_ent", "sub_thl", "sub_qv",
+                       "det_thl", "det_qv", "dqke", "qwt", "qshear", "qbuoy", "qdiss")
 
 
 LES_CASES = {
@@ -694,6 +727,17 @@ def stage_rg(case, downloads, package):
         for key, value in reversed(OPTION_CASES[case]):
             text = add_nml(text, "config_physics_suite", key, value)
         path.write_text(text)
+    if case in MYNN_CASES:
+        path = package / "namelist.atmosphere"
+        text = path.read_text()
+        for key, value in reversed(MYNN_CASES[case]):
+            text = add_nml(text, "config_physics_suite", key, value)
+        path.write_text(text)
+        path = package / "stream_list.atmosphere.output"
+        names = path.read_text().split()
+        if set(names) & set(MYNN_HISTORY_FIELDS):
+            raise ValueError(f"{case}: the history stream list already has MYNN fields")
+        path.write_text("".join(f"{name}\n" for name in names + list(MYNN_HISTORY_FIELDS)))
     if case in UGWP_CASES:
         path = package / "namelist.atmosphere"
         text = path.read_text()
