@@ -586,3 +586,24 @@ the checkpoint at 24:00, as RGR24 is to RG24. Same build asset:
   `t_oml` there.
 - `continuity.txt`: the 24:00 checkpoint and the forecast's 24:00 history differ in 39 of 90 common variables, as
   RGR24's 12:10 restart does (MPAS restarts its physics alarms at the checkpoint).
+
+## CAM radiation reference (config_radt_lw_scheme = 'cam_lw', config_radt_sw_scheme = 'cam_sw')
+
+RGCAM (ci/rgcam/README.md) is RG24 with MPAS's CAM longwave and shortwave radiation (`config_radt_lw_scheme =
+'cam_lw'`, `config_radt_sw_scheme = 'cam_sw'`; `CAM_ABS_DATA.DBL` and `CAM_AEROPT_DATA.DBL` from the build's tables):
+the init, steps 0-10, the 24 h forecast with history and diagnostics every 3 h and the restart at 12:00 and 24:00, then
+`restart/` from the 12:00 checkpoint to 24:00 with history and diagnostics every 3 h and the checkpoint at 24:00.
+Same build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgcam-001` | RGCAM (24 h, restart from 12:00) | 46765613578 | AMD EPYC 7763 | 3075219936 B (2 parts) | `1f9b491a68712880526a4f26a95ce11a7d0c396d05c01e1e008cb5a1bbb075ca` |
+| `mpas842-dbl-rgcam-002` | RGCAM | 46759119175 | Intel Xeon 6975P-C | 3075216579 B (2 parts) | `9df10dd9865fa3a6a84373c32494e2bea5b02a6c5aa8cadf8d4d76257c4142e0` |
+
+- Each run's two trials were identical.
+- rgcam-001 = rgcam-002 in every output (`refcompare` run 46777103159): 351 files, 42 NetCDF; its one difference is
+  `recipe/ci/rgiau/README.md`, which main gained between the two dispatches (rgcam-001's recipe snapshot has it).
+- The CAM absorptivities `abstot`, `absnxt`, `emstot` are not in the restart stream: the restart run recomputes them
+  at its first step (its CAM alarm rings at the restart time). `continuity.txt`: the restart run equals the
+  uninterrupted forecast (0 of 99 history variables at 15:00, 18:00, 21:00 and 24:00; the 24:00 checkpoint's 90 common
+  variables equal the history).
