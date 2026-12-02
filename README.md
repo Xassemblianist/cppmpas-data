@@ -22,7 +22,8 @@ and SSE4.1 and records the CPU. Each case runs as two independent trials (initia
 run), and the reference is published only when the two trials match.
 
 Cases: JW (Jablonowski-Williamson baroclinic wave), SC (supercell, Kessler), MW (mountain wave) from NCAR's
-idealized test-case packages, and RG: a real-data forecast on the 240-km x1.10242 mesh with the mesoscale_reference
+idealized test-case packages, SCLES and SCTKE: SC with the LES models '3d_smagorinsky' and 'prognostic_1.5_order'
+(the tke scalar, specified surface fluxes, scalar mixing; ci/scles/README.md), and RG: a real-data forecast on the 240-km x1.10242 mesh with the mesoscale_reference
 physics suite from one GFS analysis (inputs and changes in ci/rg/README.md), with RG24 its 24 h forecast, RGR its
 restart run and RGR24 the restart of RG24 (below); and RGCP
 and RGCP24: the same two runs with the convection_permitting suite (Thompson, Grell-Freitas, MYNN), whose Thompson

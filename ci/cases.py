@@ -24,6 +24,11 @@ CASES = {
     "JW": (2, "jw_baroclinic_wave.tar.gz", "x1.40962.grid.nc"),
     "SC": (5, "supercell.tar.gz", "supercell_grid.nc"),
     "MW": (6, "mountain_wave.tar.gz", "mtn_wave_grid.nc"),
+    # SCLES and SCTKE: SC's package with an LES dissipation model of mpas_atm_dissipation_models.F (LES_CASES,
+    # ci/scles/README.md): SCLES '3d_smagorinsky', SCTKE 'prognostic_1.5_order' with the prognostic tke scalar, the
+    # specified surface fluxes and the scalar mixing. The same init, steps and forecast as SC's.
+    "SCLES": (5, "supercell.tar.gz", "supercell_grid.nc"),
+    "SCTKE": (5, "supercell.tar.gz", "supercell_grid.nc"),
     # Real data: NCAR's published 240-km static file (static fields precomputed, so no geographic data set) and one
     # GFS analysis as a WPS intermediate file; the namelists and streams are MPAS v8.4.2's generated defaults with
     # the changes in ci/rg/README.md.
@@ -414,6 +419,22 @@ IAU_FIELDS = (("u_amb", "u", "nEdges"), ("rho_amb", "rho", "nCells"), ("theta_am
               ("qi_amb", "qi", "nCells"), ("qs_amb", "qs", "nCells"), ("qg_amb", "qg", "nCells"))
 
 
+# LES cases: the namelist.atmosphere options added to SC's package, each on a new line after config_horiz_mixing
+# (the package sets none of them; Registry.xml:144-187 and 249-257 of the atmosphere core). config_les_model selects
+# the model (mpas_atm_dissipation_models.F:57-78); the 'les' package (Registry.xml:485-487) adds the tke scalar
+# (array_group turbulence, after the moist group) to the scalars of the model runs. The init file of case 5 already
+# holds tke (core_init_atmosphere/Registry.xml:1174), zero everywhere. SCTKE: config_les_surface = 'specified' takes
+# the heat and moisture fluxes and the drag coefficient below (DM:914-917, 1525-1544), and config_mix_scalars = true
+# mixes every scalar, tke included (DM:1334-1409, 1559-1593).
+LES_CASES = {
+    "SCLES": (("config_les_model", "'3d_smagorinsky'"),),
+    "SCTKE": (("config_les_model", "'prognostic_1.5_order'"), ("config_les_surface", "'specified'"),
+              ("config_surface_heat_flux", "0.1"), ("config_surface_moisture_flux", "0.0001"),
+              ("config_surface_drag_coefficient", "0.0013"), ("config_mix_scalars", "true")),
+}
+SUPERCELL_CASES = ("SC",) + tuple(LES_CASES)
+
+
 def met_name(case):
     return RG_MET_NAMES.get(case, RG_MET[1])
 CI_DIR = Path(__file__).resolve().parent
@@ -602,6 +623,12 @@ def stage_package(case, downloads, package):
                     shutil.copyfileobj(data, out)
     if not (package / mesh).is_file():
         raise ValueError(f"{archive} lacks the mesh {mesh}")
+    if case in LES_CASES:
+        path = package / "namelist.atmosphere"
+        text = path.read_text()
+        for key, value in reversed(LES_CASES[case]):
+            text = add_nml(text, "config_horiz_mixing", key, value)
+        path.write_text(text)
 
 
 def rg_partition(mesh_path, ranks):
@@ -704,8 +731,8 @@ def prepare_one(case, downloads, build, trial):
     init_file = flat_name(stream(init_streams, "output").get("filename_template"))
 
     atm_text = (package / "namelist.atmosphere").read_text()
-    if case == "SC" and nml_value(atm_text, "config_microp_scheme") != "mp_kessler":
-        raise ValueError("SC requires the package's Kessler microphysics")
+    if case in SUPERCELL_CASES and nml_value(atm_text, "config_microp_scheme") != "mp_kessler":
+        raise ValueError(f"{case} requires the package's Kessler microphysics")
     suite = nml_value(atm_text, "config_physics_suite") if case in RG_CASES else None
     if suite is not None and suite != ("convection_permitting" if case in CP_CASES else "mesoscale_reference"):
         raise ValueError(f"{case} namelist selects the physics suite {suite!r}")
