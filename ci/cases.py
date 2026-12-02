@@ -205,6 +205,12 @@ CASES = {
     # forecast; RGMYT also with the restart phase from its 03:10 checkpoint to 06:00.
     **{case: (7, "x1.10242_static.tar.gz", "x1.10242.static.nc")
        for case in ("RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT")},
+    # Noah-MP option cases (NOAHMP_CASES; ci/rgnm/README.md): RGNMP's package (RG's mesh and init, RGSST's generated
+    # namelist and streams with config_lsm_scheme = 'sf_noahmp', 24 h, the restart every 12 h) with config_noahmp_iopt_*
+    # values changed, several options per case where their code is independent, and RGNMP's restart phase from 12:00
+    # to 24:00.
+    **{case: (7, "x1.10242_static.tar.gz", "x1.10242.static.nc")
+       for case in ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH")},
 }
 # Multi-rank cases: (the one-rank case whose package, init and run directories they reproduce, the number of MPI ranks
 # of its atmosphere_model runs). Only the model phases (steps, forecast, restart) run on that many ranks; the init (init_atmosphere)
@@ -233,7 +239,7 @@ RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG
             "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGRE", "RGCPRE", "RGCPRRE", "RGCPTHA",
             "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY", "RGSND", "RGCPSND", "RGOML", "RGCAM",
             "RGIAU", "RGUGWP", "RGNGW", "RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX", "RGOVLEL", "RGOVLXL",
-            "RGMPT", "RGNMIC", "RGGRN", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT")
+            "RGMPT", "RGNMIC", "RGGRN", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT") + ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH")
 CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPRRE", "RGCPTHA", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPSND", "RGCPL",
             "RGCPLR", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT")
 # Cases whose microphysics is Thompson's and so run the tables phase: the convection_permitting cases and RGTHA
@@ -287,12 +293,13 @@ LONG_CASES = {
     "RGCPSST": (2 * 86400, 6 * 3600),
     "RGCPOV": (86400, 6 * 3600),
     "RGCPOFF": (86400, 6 * 3600),
+    **{case: (86400, 6 * 3600) for case in ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH")},
 }
 # Cases whose forecast runs the package's streams.atmosphere unchanged (the generated defaults): no stream interval
 # is set, and the restart is the package's own (RGDEF: output_interval 1_00:00:00, written at the end of the 24 h;
 # RGSST: at 24:00 and at the end of its 48 h).
 DEFAULT_STREAM_CASES = ("RGDEF", "RGL", "RGLR", "RGSST", "RGOV", "RGOFF", "RGKF", "RGNMP", "RGCFT", "RGSFC", "RGTDK",
-                        "RGTHA", "RGRE", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR")
+                        "RGTHA", "RGRE", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR") + ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH")
 # Long cases on the 163842-cell meshes run no 10-step bisection phase (their short case has it), so that the two
 # trials' forecasts fit in one runner job.
 NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR", "RGCPRRE", "RGLR", "RGCPLR", "RGLY",
@@ -350,7 +357,9 @@ RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "
                  "RGGRN": (53400, 3 * 3600, 53400),
                  # RGMYT restarts from its 03:10 checkpoint and runs to 06:00 (17 steps, a prime number: history,
                  # diagnostics and the checkpoint at the end, 06:00, a time of the forecast's history)
-                 "RGMYT": (10200, 10200, 10200)}
+                 "RGMYT": (10200, 10200, 10200),
+                 # the Noah-MP option cases restart as RGNMP does
+                 **{case: (43200, 3 * 3600, 43200) for case in ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH")}}
 RESTART_PHASE = "restart"
 # One-rank atmosphere_model on a 163842-cell mesh needs more than a standard runner's 16 GB of memory (rg60-001
 # attempt, run 46066643405: killed at 15.25 GB resident, before the first step), so ci/host.sh adds a swap file of this
@@ -378,6 +387,7 @@ RG_PACKAGES.update({"RGSST": ("rgsst", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGOV": ("rgov", "x1.10242.graph.info"), "RGOFF": ("rgoff", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGKF": ("rgkf", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGNMP": ("rgnmp", "x1.10242.graph.info")})
+RG_PACKAGES.update({case: ("rgnmp", "x1.10242.graph.info") for case in ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH")})  # with NOAHMP_CASES
 RG_PACKAGES.update({"RGCFT": ("rgcft", "x1.10242.graph.info"), "RGSFC": ("rgsfc", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGTDK": ("rgtdk", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGTHA": ("rgtha", "x1.10242.graph.info")})
@@ -572,6 +582,30 @@ MYNN_HISTORY_FIELDS = ("qke", "qke_adv", "tsq", "qsq", "cov", "el_pbl", "sh3d", 
                        "det_thl", "det_qv", "dqke", "qwt", "qshear", "qbuoy", "qdiss")
 
 
+# Noah-MP option cases: the config_noahmp_iopt_* values of &physics_lsm_noahmp that MPAS v8.4.2 runs, set in RGNMP's
+# package (whose namelist writes all 23 at their Registry defaults: dveg 4, crs 1, btr 1, runsrf 3, runsub 3, sfc 1,
+# frz 1, inf 1, rad 3, alb 1, snf 1, tksno 1, tbot 2, stc 1, gla 1, rsf 4, soil 1, pedo 1, crop 0, irr 0, irrm 0,
+# infdv 1, tdrn 0). Each case changes many options at once: their code paths are independent (ci/rgnm/README.md), and
+# the eight values of dveg other than 4 need eight runs, which carry every other value. Left at the default:
+# runsrf 8 and infdv (dynamic VIC reads an unset local, RunoffSurfaceDynamicVicMod.F90), runsub 5 (MMF groundwater:
+# NoahmpGroundwaterInitMain is never called in MPAS), soil 4, crop, irr, irrm and tdrn (MPAS stops,
+# mpas_atmphys_lsm_noahmpinit.F:208-212) and pedo (read only with soil 3).
+NOAHMP_KEYS = ("dveg", "crs", "btr", "runsrf", "runsub", "sfc", "frz", "inf", "rad", "alb", "snf", "tksno", "tbot",
+               "stc", "gla", "rsf", "soil")
+NOAHMP_CASES = {case: tuple((f"config_noahmp_iopt_{key}", str(value)) for key, value in zip(NOAHMP_KEYS, values))
+                for case, values in {
+    #         dveg crs btr runsrf runsub sfc frz inf rad alb snf tksno tbot stc gla rsf soil
+    "RGNMA": (1, 2, 2, 1, 1, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 1, 2),
+    "RGNMB": (2, 1, 3, 2, 2, 1, 1, 1, 2, 1, 3, 3, 2, 3, 1, 2, 3),
+    "RGNMC": (3, 2, 1, 4, 4, 2, 2, 1, 3, 2, 4, 4, 1, 1, 2, 3, 1),
+    "RGNMD": (5, 1, 2, 5, 3, 1, 1, 2, 1, 1, 5, 5, 2, 2, 1, 4, 2),
+    "RGNME": (6, 2, 3, 6, 6, 1, 2, 1, 2, 2, 2, 2, 1, 3, 2, 1, 3),
+    "RGNMF": (7, 1, 1, 7, 7, 2, 1, 2, 1, 1, 3, 3, 2, 1, 1, 2, 1),
+    "RGNMG": (8, 2, 2, 3, 8, 1, 2, 2, 2, 2, 4, 4, 1, 2, 2, 3, 2),
+    "RGNMH": (9, 1, 3, 1, 1, 2, 1, 1, 1, 1, 5, 5, 2, 3, 1, 1, 3),
+}.items()}
+
+
 LES_CASES = {
     "SCLES": (("config_les_model", "'3d_smagorinsky'"),),
     "SCTKE": (("config_les_model", "'prognostic_1.5_order'"), ("config_les_surface", "'specified'"),
@@ -761,6 +795,12 @@ def stage_rg(case, downloads, package):
         text = path.read_text()
         for key, value in reversed(OPTION_CASES[case]):
             text = add_nml(text, "config_physics_suite", key, value)
+        path.write_text(text)
+    if case in NOAHMP_CASES:
+        path = package / "namelist.atmosphere"
+        text = path.read_text()
+        for key, value in NOAHMP_CASES[case]:
+            text = set_nml(text, key, value)
         path.write_text(text)
     if case in MYNN_CASES:
         path = package / "namelist.atmosphere"
