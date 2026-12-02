@@ -145,6 +145,14 @@ CASES = {
     # change, ci/rgtha/README.md), then the restart phase from the 12:10 checkpoint to 24:00 (RESTART_CASES), as RGOML.
     # The MYNN PBL mixes the aerosol scalars nc, nifa and nwfa.
     "RGCPTHA": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    # The single scheme changes with convection_permitting (ci/rgcpsc/README.md): RGCP24 (RG's package with
+    # CP_NAMELIST, the tables phase, steps 0-10 and the 24 h forecast with history every 3 h) with one scheme option
+    # added to &physics after config_physics_suite, then the restart phase to 24:00, as RGCPTHA. RGCPKF: Kain-Fritsch,
+    # RGCPTDK: the original Tiedtke, RGCPNTK: the New Tiedtke convection in place of Grell-Freitas (OPTION_CASES);
+    # RGCPNMP: Noah-MP in place of Noah; RGCPCFT: the Thompson cloud fraction in place of cld_fraction; RGCPCAM: the
+    # CAM longwave and shortwave radiation in place of RRTMG (CAM_CASES), with RGCAM's restart at 12:00.
+    **{case: (7, "x1.10242_static.tar.gz", "x1.10242.static.nc")
+       for case in ("RGCPKF", "RGCPTDK", "RGCPNTK", "RGCPNMP", "RGCPCFT", "RGCPCAM")},
     # RGCPSST, RGCPOV and RGCPOFF: RGSST, RGOV and RGOFF with config_physics_suite = 'convection_permitting' (CP_NAMELIST)
     # and the tables phase; RGCPOFF leaves out config_ysu_pblmix, which only YSU reads (mpas_atmphys_driver_pbl.F:
     # 382-393), so it switches off the convection, the GWDO and the cloud fraction and the two albedo options
@@ -251,9 +259,11 @@ RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG
             "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGTHAG", "RGRE", "RGCPRE", "RGCPRRE", "RGCPTHA",
             "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY", "RGSND", "RGCPSND", "RGKFSND", "RGOML", "RGCAM",
             "RGIAU", "RGUGWP", "RGNGW", "RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX", "RGOVLEL", "RGOVLXL",
-            "RGMPT", "RGNMIC", "RGGRN", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT") + ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH") + ("RGURB",)
+            "RGMPT", "RGNMIC", "RGGRN", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT") + ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH") + ("RGURB",) + (
+            "RGCPKF", "RGCPTDK", "RGCPNTK", "RGCPNMP", "RGCPCFT", "RGCPCAM")
 CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPRRE", "RGCPTHA", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPSND", "RGCPL",
-            "RGCPLR", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT")
+            "RGCPLR", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT") + (
+            "RGCPKF", "RGCPTDK", "RGCPNTK", "RGCPNMP", "RGCPCFT", "RGCPCAM")
 # Cases whose microphysics is Thompson's and so run the tables phase: the convection_permitting cases and RGTHA
 # (mesoscale_reference with config_microp_scheme = 'mp_thompson_aerosols').
 THOMPSON_CASES = CP_CASES + ("RGTHA", "RGTHAG")
@@ -296,6 +306,7 @@ LONG_CASES = {
     "RGIAU": (43200, 3 * 3600),
     "RGCPRRE": (86400, 3 * 3600),
     "RGCPTHA": (86400, 3 * 3600),
+    **{case: (86400, 3 * 3600) for case in ("RGCPKF", "RGCPTDK", "RGCPNTK", "RGCPNMP", "RGCPCFT", "RGCPCAM")},
     "RGUGWP": (86400, 3 * 3600),
     "RGNGW": (86400, 3 * 3600),
     **{case: (6 * 3600, 3 * 3600) for case in ("RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX", "RGOVLEL", "RGOVLXL",
@@ -356,6 +367,9 @@ NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR", "RGCPRRE"
 RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "RGCPR": (42600, 3 * 3600, 42600),
                  "RGCPRRE": (42600, 3 * 3600, 42600), "RGOML": (42600, 3 * 3600, 42600),
                  "RGCPTHA": (42600, 3 * 3600, 42600),
+                 # the single scheme changes with convection_permitting restart as RGCPTHA does; RGCPCAM as RGCAM
+                 **{case: (42600, 3 * 3600, 42600) for case in ("RGCPKF", "RGCPTDK", "RGCPNTK", "RGCPNMP", "RGCPCFT")},
+                 "RGCPCAM": (43200, 3 * 3600, 43200),
                  "RGSST": (86400, 3 * 3600, 86400),
                  "RGOV": (43200, 3 * 3600, 43200), "RGOFF": (43200, 3 * 3600, 43200),
                  "RGKF": (43200, 3 * 3600, 43200), "RGNMP": (43200, 3 * 3600, 43200),
@@ -392,7 +406,8 @@ RG_PACKAGES = {case: ("rg", "x1.10242.graph.info") for case in ("RG", "RG24", "R
                                                                  "RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX",
                                                                  "RGOVLEL", "RGOVLXL", "RGMPT", "RGNMIC", "RGGRN",
                                                                  "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT",
-                                                                 "RGCPTHA")}
+                                                                 "RGCPTHA", "RGCPKF", "RGCPTDK", "RGCPNTK",
+                                                                 "RGCPNMP", "RGCPCFT", "RGCPCAM")}
 RG_PACKAGES.update({case: ("rg60", "x1.163842.graph.info") for case in ("RG60", "RG60L")})
 RG_PACKAGES.update({case: ("rgvr", "x4.163842.graph.info") for case in ("RGVR", "RGVRL")})
 RG_PACKAGES.update({case: ("rg120", "x1.40962.graph.info") for case in ("RG120", "RG120L", "RGCP120")})
@@ -494,11 +509,12 @@ OML_CASES = ("RGOML",)
 # and CAM_AEROPT_DATA.DBL from the run directory (mpas_atmphys_camrad_init.F:346, 614): the build's tables, linked
 # into every run directory as the other tables. config_camrad_abs_update keeps its Registry default ('06:00:00').
 CAM_CASES = {"RGCAM": (("config_radt_lw_scheme", "'cam_lw'"), ("config_radt_sw_scheme", "'cam_sw'"))}
+CAM_CASES["RGCPCAM"] = CAM_CASES["RGCAM"]  # with CP_NAMELIST (ci/rgcpsc/README.md)
 # Cases whose forecast writes the restart every this many seconds instead of one checkpoint one step after the
 # midpoint: RGCAM's restart at 12:00 (and 24:00) keeps the phase of the CAM alarms (absorptivity update every 6 h from
 # the start, radiation every 30 min), so its restart phase recomputes the CAM absorptivities at 12:00, as the forecast
 # does.
-FORECAST_RESTART_SECONDS = {"RGCAM": 43200}
+FORECAST_RESTART_SECONDS = {"RGCAM": 43200, "RGCPCAM": 43200}
 # IAU cases (incremental analysis update, mpas_atm_iau.F): config_IAU_option = 'on' with the Registry default window
 # config_IAU_window_length_s = 21600 (6 h, 36 steps of 600 s). The 'iau' input stream (packages="iau", input_interval
 # "initial_only", filename_interval "none") is read in atm_core_init, after the initial state, with whence NEAREST
@@ -567,6 +583,13 @@ OPTION_CASES = {
     "RGGRN": (("config_greeness_update", "'05:00:00'"),),
     # RGCPTHA (RGCP24's package with CP_NAMELIST): RGTHA's microphysics in place of the suite's Thompson scheme
     "RGCPTHA": (("config_microp_scheme", "'mp_thompson_aerosols'"),),
+    # the single scheme changes of mesoscale_reference (RGKF, RGTDK, RGNMP, RGCFT) and the suite's New Tiedtke, each
+    # in place of convection_permitting's own scheme (RGCP24's package with CP_NAMELIST; ci/rgcpsc/README.md)
+    "RGCPKF": (("config_convection_scheme", "'cu_kain_fritsch'"),),
+    "RGCPTDK": (("config_convection_scheme", "'cu_tiedtke'"),),
+    "RGCPNTK": (("config_convection_scheme", "'cu_ntiedtke'"),),
+    "RGCPNMP": (("config_lsm_scheme", "'sf_noahmp'"),),
+    "RGCPCFT": (("config_radt_cld_scheme", "'cld_fraction_thompson'"),),
 }
 
 # MYNN option cases: the config_mynn_* values of MPAS's MYNN PBL scheme (mpas_atmphys_driver_pbl.F:854-871,
