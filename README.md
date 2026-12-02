@@ -495,6 +495,21 @@ and 21:10 and the checkpoint at 24:00. Same build asset:
 - `continuity.txt`: as in RGCPR, the 24:00 checkpoint and the forecast's 24:00 history differ in 40 of the 92
   variables both hold.
 
+RGCPTHA (ci/rgtha/README.md) is RGCP24 with `config_microp_scheme = 'mp_thompson_aerosols'`: the tables phase, steps
+0-10, the 24 h forecast (history and diagnostics every 3 h, the restart at 12:10), then `restart/` from the 12:10
+checkpoint to 24:00, history and diagnostics at 15:10, 18:10 and 21:10 and the checkpoint at 24:00. Same build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgcptha-001` | RGCPTHA | 46836785485 | AMD EPYC 9V74 | 3248099537 B (2 parts) | `3dbc93c1b3a948f5c324d49aa6c999ee4657113314490cbb53bdda57e06c52ed` |
+| `mpas842-dbl-rgcptha-002` | RGCPTHA | 46823729749 | Intel Xeon 6975P-C | 3248096293 B (2 parts) | `2365f38014137e3619dbf76082be336808ece85d34af10fd27b76d64ac56bd42` |
+
+- Each run's two trials were identical.
+- rgcptha-001 = rgcptha-002 in every output (`refcompare` run 46852886795): 360 files, 39 NetCDF; its 2 differences
+  are recipe snapshot files only (`ci/rgkfsnd/README.md`, `ci/rgnm/README.md`), which main gained between the two
+  dispatches (the first AMD dispatch, run 46823726167, got an Intel runner and ran nothing).
+- `continuity.txt`: the 24:00 checkpoint and the forecast's 24:00 history differ in 43 of the 95 variables both hold.
+
 ## Clock reference (leap year, config_stop_time, config_start_time = 'file')
 
 RGLY (ci/rgly/README.md) runs RG's package (x1.10242, mesoscale_reference) from 2024-02-28_18:00:00 on RG's analysis
