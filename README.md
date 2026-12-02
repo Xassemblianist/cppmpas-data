@@ -795,3 +795,22 @@ for RGL and RGLR of the regional mesh); the init, lbc, iau and tables phases run
   46843659315 (355), rgthap4 46841480512 (360), rgcpoffp4 46848744952 (360), rgcprep4 46850448627 (346), rgsstp4
   46847918635 (380) and rgcpsstp4 46851306261 (385): every output identical, the differences only recipe snapshot files
   (`ci/rgkfsnd/README.md`, `ci/rgnm/README.md`) that main gained between the two dispatches.
+
+## Noah-MP option references (config_noahmp_iopt_*, mesoscale_reference)
+
+RGNMA ... RGNMH (ci/rgnm/README.md) are RGNMP's package with the other `config_noahmp_iopt_*` values MPAS v8.4.2
+runs, several per case: the init, steps 0-10, the 24 h forecast and the restart phase from 12:00 to 24:00. Two cases
+per release, same build asset:
+
+| Tag | Cases | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgnmab-001` | RGNMA, RGNMB | 46826187920 | AMD EPYC 7763 | 5506930863 B (3 parts) | `46e3e91c0ff8a35eb55d3c2f50a9168e640e0422624746b003c97c637d3f614b` |
+| `mpas842-dbl-rgnmcd-001` | RGNMC, RGNMD | 46834709556 | AMD EPYC 7763 | 5508006700 B (3 parts) | `43b4341e85fd164a9232102336c794cd2e40caae51346c6671350a03f1656d8d` |
+| `mpas842-dbl-rgnmef-001` | RGNME, RGNMF | 46836118702 | AMD EPYC 9V74 | 5506621764 B (3 parts) | `ab8be91a84928cd0365a5ec1dd10592225dfc19678c33ec99afc8bb257d6ee2e` |
+| `mpas842-dbl-rgnmgh-001` | RGNMG, RGNMH | 46831328933 | AMD EPYC 9V74 | 5505453648 B (3 parts) | `3a80cb1c1225b6949a7767339d092137ee3a69a5a099a4965abc5bc2721754d1` |
+
+- The Intel runs (Xeon 6975P-C): rgnmab-002 46832286708, rgnmcd-002 46826135083, rgnmef-002 46826144405, rgnmgh-002
+  46826153804. Each run's two trials were identical.
+- `refcompare` -001 against -002: rgnmab 46850614905, rgnmcd 46856525385, rgnmef 46858176609, rgnmgh 46855149032:
+  428 files, 76 NetCDF each, every output identical; the one difference is the recipe snapshot file
+  `ci/rgkfsnd/README.md`, which main gained between the two dispatches.
