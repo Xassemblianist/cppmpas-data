@@ -41,7 +41,7 @@ Multi-rank cases (ci/cases.py `PARALLEL_CASES`): MWP2, MWP4, JWP2, JWP4, SCP2, S
 RG with their `steps/` and `forecast/` runs on 2 or 4 MPI ranks (`mpiexec --oversubscribe -n N`, Open MPI's `sm`
 transport); RGR24P2 and RGR24P4 are RGR24 (RG24's 24 h forecast and the restart from its 12:10 checkpoint) with the
 `forecast/` and `restart/` runs on 2 or 4 ranks, the restart run reading the checkpoint the forecast wrote on as many
-ranks; RGCPP4 is RGCP (`convection_permitting`, its tables phase on one rank) with the steps and forecast on 4 ranks; RGCPRP4 is RGCPR (RGCP24's 24 h forecast and the `convection_permitting` restart from its 12:10 checkpoint), RGLP4 and RGLRP4 are the limited-area RGL and RGLR (their lbc phase on one rank; the partition is `rg_partition`'s sectors of the regional mesh), and RGCAMP4, RGOMLP4, RGIAUP4 and RGSNDP4 are the single changes RGCAM, RGOML, RGIAU (its iau phase on one rank) and RGSND, each with every model run on 4 ranks. RGKFP4, RGNMPP4, RGCFTP4, RGSFCP4, RGTDKP4 and RGTHAP4 are the single scheme changes of `mesoscale_reference`; RGREP4, RGCPREP4 and RGCPRREP4 the effective radii in RRTMG (`config_microp_re`, RGCPRRE's restart from 12:10); RGSSTP4 (its sfc phase on one rank), RGOVP4, RGOFFP4, RGCPSSTP4, RGCPOVP4 and RGCPOFFP4 the override sets; RGCPSNDP4 is RGCPSND, RGSND with `convection_permitting` (`CP_NAMELIST`, the tables phase; RGSND's interval and stations), which has no one-rank release of its own. Each runs every model phase on 4 ranks. The init stays on one rank, so the initial file is the one-rank case's. MPAS reads the partition
+ranks; RGCPP4 is RGCP (`convection_permitting`, its tables phase on one rank) with the steps and forecast on 4 ranks; RGCPRP4 is RGCPR (RGCP24's 24 h forecast and the `convection_permitting` restart from its 12:10 checkpoint), RGLP4 and RGLRP4 are the limited-area RGL and RGLR (their lbc phase on one rank; the partition is `rg_partition`'s sectors of the regional mesh), and RGCAMP4, RGOMLP4, RGIAUP4 and RGSNDP4 are the single changes RGCAM, RGOML, RGIAU (its iau phase on one rank) and RGSND, each with every model run on 4 ranks. RGKFP4, RGNMPP4, RGCFTP4, RGSFCP4, RGTDKP4 and RGTHAP4 are the single scheme changes of `mesoscale_reference`; RGREP4, RGCPREP4 and RGCPRREP4 the effective radii in RRTMG (`config_microp_re`, RGCPRRE's restart from 12:10); RGSSTP4 (its sfc phase on one rank), RGOVP4, RGOFFP4, RGCPSSTP4, RGCPOVP4 and RGCPOFFP4 the override sets; RGCPSNDP4 is RGCPSND, RGSND with `convection_permitting` (`CP_NAMELIST`, the tables phase; RGSND's interval and stations). Each runs every model phase on 4 ranks. The init stays on one rank, so the initial file is the one-rank case's. MPAS reads the partition
 `config_block_decomp_file_prefix` + N that the package namelist names: NCAR's own `graph.info.part.N` from the case
 archive for MW, JW and SC; for the RG cases, whose static archive has none, longitude sectors of x1.10242 made by
 `rg_partition` (cells sorted by `lonCell`, cut into 2 runs of 5121 or 4 runs of 2561, 2561, 2560, 2560). The file is kept in
@@ -735,3 +735,48 @@ for RGL and RGLR of the regional mesh); the init, lbc, iau and tables phases run
   rgomlp4 46812332099 (353 files, 0); rglrp4 46811839077 (345 files), rgsndp4 46811823133 (598 files), rgcamp4
   46815329291 (357 files) and rgcprp4 46820128833 (341 files): every output identical, the one difference the recipe
   snapshot's `ci/rgmy/README.md`, which main gained between the two dispatches.
+
+4-rank references of the single scheme changes, `config_microp_re`, the override sets and RGCPSND (every model run on
+4 ranks; the init, sfc and tables phases on one rank):
+
+| Tag | Case | Run | Runner CPU | Archive | SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgkfp4-001` | RGKFP4 (RGKF on 4 ranks) | 46822413382 | AMD (AuthenticAMD) | 2744328173 B | `6f06f5da3389fadc1a5174767694b377b039b8956fddb14b206d7270673f0d50` |
+| `mpas842-dbl-rgkfp4-002` | RGKFP4 | 46832124303 | Intel (GenuineIntel) | 2744332019 B | `184914c790f8dec0b27461b42c3fa238326704b773ca6a9b885e60da540dec5c` |
+| `mpas842-dbl-rgnmpp4-001` | RGNMPP4 (RGNMP on 4 ranks) | 46822384550 | AMD (AuthenticAMD) | 2753329658 B | `30aa882266471ffcd39883f6ecd5334e21ae46e2eb7413ccfbf0b6464d2c3c9a` |
+| `mpas842-dbl-rgnmpp4-002` | RGNMPP4 | 46831500394 | Intel (GenuineIntel) | 2753335741 B | `bb1df449ae2e8a9b6fc3b23f2f4a2ed1a3a1c379d331eef9056a7b06aaea703a` |
+| `mpas842-dbl-rgcftp4-001` | RGCFTP4 (RGCFT on 4 ranks) | 46835610672 | AMD (AuthenticAMD) | 2755887364 B | `748618fcfa81031bb41021fd4302d1e4f6a01ac0478b00304b294d9f391a1b21` |
+| `mpas842-dbl-rgcftp4-002` | RGCFTP4 | 46840682393 | Intel (GenuineIntel) | 2755887391 B | `7b13322b984b341516a2bcb51179c8ecbb853bb3a22ae39cec0ad6d3feaf1a21` |
+| `mpas842-dbl-rgsfcp4-001` | RGSFCP4 (RGSFC on 4 ranks) | 46823090335 | AMD (AuthenticAMD) | 2752134505 B | `bab8b8a42ad74af7d9385cf7612603160492185b6771f5ffee915c686ee8ba93` |
+| `mpas842-dbl-rgsfcp4-002` | RGSFCP4 | 46839077813 | Intel (GenuineIntel) | 2752138545 B | `d390fd5f1dc035cdb7a25fecd27f637e6e3df444f04d96863417cade4bef7887` |
+| `mpas842-dbl-rgtdkp4-001` | RGTDKP4 (RGTDK on 4 ranks) | 46824659957 | AMD (AuthenticAMD) | 2741288434 B | `4c33349ddfeefa18149eaff7acde5b339b831d48069e72f5703dcedbee51424a` |
+| `mpas842-dbl-rgtdkp4-002` | RGTDKP4 | 46832752354 | Intel (GenuineIntel) | 2741291751 B | `e8c92a5977975f3b41d5ee2987e7ee9de75798b7ef8a606c2e7c48406d255b76` |
+| `mpas842-dbl-rgthap4-001` | RGTHAP4 (RGTHA on 4 ranks) | 46826827315 | AMD (AuthenticAMD) | 3170977358 B | `8cb0aaae44e91106a0af3492a75a46134680beea1d7e9c0010318a88c530f682` |
+| `mpas842-dbl-rgthap4-002` | RGTHAP4 | 46834670209 | Intel (GenuineIntel) | 3170977795 B | `9f43307e6462c4410245191d9ecca0c86dd3f61cdd651b4a7cf0bd076fc779c6` |
+| `mpas842-dbl-rgrep4-001` | RGREP4 (RGRE on 4 ranks) | 46828142363 | AMD (AuthenticAMD) | 2754132665 B | `f93b12605642d057f01b5c7b333598330b8a4d52a810a275cb822c0badbef0f0` |
+| `mpas842-dbl-rgrep4-002` | RGREP4 | 46839148491 | Intel (GenuineIntel) | 2754132699 B | `cca9977ac2aae60fc56f9e74b938cece9ca58f79d2704e90e3ec75db5dda866b` |
+| `mpas842-dbl-rgcprep4-001` | RGCPREP4 (RGCPRE on 4 ranks) | 46826877214 | AMD (AuthenticAMD) | 2483751477 B | `148901e8e5745fb1588f1df9fdd3858ad04e13e1eaf9912c710be116d7aad027` |
+| `mpas842-dbl-rgcprep4-002` | RGCPREP4 | 46844044693 | Intel (GenuineIntel) | 2483751777 B | `73b80ba3a31094b8d91c0b10aaf7960bcc73d0b93219bec766133ababf87cce2` |
+| `mpas842-dbl-rgcprrep4-001` | RGCPRREP4 (RGCPRRE on 4 ranks) | 46833993123 | AMD (AuthenticAMD) | 2352482347 B | `6bf45d7479033a5b23fa78d735be47f06787d3e94b4e2efb000c94968b3ecaf2` |
+| `mpas842-dbl-rgcprrep4-002` | RGCPRREP4 | 46841499419 | Intel (GenuineIntel) | 2352482265 B | `e2a0a697bb79069d13bb35279aff598beaff269cdbc12dfcaedcaba06455d2ee` |
+| `mpas842-dbl-rgsstp4-001` | RGSSTP4 (RGSST on 4 ranks) | 46823053701 | AMD (AuthenticAMD) | 3544258465 B | `7ddfd0a831ff61319f91eecc68e7d745b33e4c9fa9882bc8af904df7bb4274f9` |
+| `mpas842-dbl-rgsstp4-002` | RGSSTP4 | 46839494194 | Intel (GenuineIntel) | 3544261899 B | `f07da962d3e8f25a6e287e2299dc21d55230d466ba5814f525bbb682798a0dbc` |
+| `mpas842-dbl-rgovp4-001` | RGOVP4 (RGOV on 4 ranks) | 46822589424 | AMD (AuthenticAMD) | 2761317154 B | `d964f6c40613c428fd83bcdfc00132d33448261783775b1bd7a72efda366a630` |
+| `mpas842-dbl-rgovp4-002` | RGOVP4 | 46838630544 | Intel (GenuineIntel) | 2761320895 B | `89b21f7a55da7a726ca72111798f25ba7d5a40136087c43c5f29603df4182343` |
+| `mpas842-dbl-rgoffp4-001` | RGOFFP4 (RGOFF on 4 ranks) | 46822619604 | AMD (AuthenticAMD) | 2737339010 B | `0f4bd1146e02dcb6a2e5c76d31ea31cf0bfd5d1be9ac7dba116216e304d46a45` |
+| `mpas842-dbl-rgoffp4-002` | RGOFFP4 | 46839114612 | Intel (GenuineIntel) | 2737342699 B | `de68ac875f2fcdabba34c2754b9a899cace7dd53ebb8729f0e7c343144a69daa` |
+| `mpas842-dbl-rgcpsstp4-001` | RGCPSSTP4 (RGCPSST on 4 ranks) | 46822495991 | AMD (AuthenticAMD) | 3893557399 B | `55e8356beb3060068f901cee76d84ade5cf6f0ec35eadbe67b5fa1d0d5abd2e9` |
+| `mpas842-dbl-rgcpsstp4-002` | RGCPSSTP4 | 46840295796 | Intel (GenuineIntel) | 3893561476 B | `d9f19280e3080f2d71f5ccb48e70728d60f700e89f99ab2fbc11b7e676a12a42` |
+| `mpas842-dbl-rgcpovp4-001` | RGCPOVP4 (RGCPOV on 4 ranks) | 46828181508 | AMD (AuthenticAMD) | 3097896746 B | `3ad4c49ff2de524996a5238843a482790ae257d4b5e4ac0615f4b024ec7afe01` |
+| `mpas842-dbl-rgcpovp4-002` | RGCPOVP4 | 46840729909 | Intel (GenuineIntel) | 3097896623 B | `b7bf441d6cd10a82f6bc15016deb98e88ff18b620dbd1eaaf52bfa1b8e3cbd74` |
+| `mpas842-dbl-rgcpoffp4-001` | RGCPOFFP4 (RGCPOFF on 4 ranks) | 46826530408 | AMD (AuthenticAMD) | 3065447580 B | `eb25fb52e067ec0ee2ce3338c73148dd8aad85a4960ff7cb9e494546172c2a5f` |
+| `mpas842-dbl-rgcpoffp4-002` | RGCPOFFP4 | 46840762019 | Intel (GenuineIntel) | 3065413986 B | `c8e3d32f21c451bfefc7ba32558dc21e66fe75e3d0f6129ff082cbfb788692de` |
+| `mpas842-dbl-rgcpsndp4-001` | RGCPSNDP4 (RGCPSND on 4 ranks) | 46827228488 | AMD (AuthenticAMD) | 1779098536 B | `3e6a13452b3c1abe0c63680a6565fe88831ccd3838afbeb6d2c1adb5602bf7d1` |
+| `mpas842-dbl-rgcpsndp4-002` | RGCPSNDP4 | 46842569082 | Intel (GenuineIntel) | 1779098584 B | `b380f622f695d9302611c2089f7a85423cadeb364a2341f11f491f87f875d67f` |
+
+- `refcompare` -001 vs -002: rgrep4 46844427429 (355 files, 0 differences), rgcftp4 46846472054 (355, 0), rgcpovp4
+  46848770113 (360, 0), rgcpsndp4 46847894020 (605, 0), rgcprrep4 46849599294 (343, 0); rgkfp4 46838616549 (355 files),
+  rgnmpp4 46838590934 (355), rgtdkp4 46839490833 (355), rgsfcp4 46844032243 (355), rgovp4 46842931511 (355), rgoffp4
+  46843659315 (355), rgthap4 46841480512 (360), rgcpoffp4 46848744952 (360), rgcprep4 46850448627 (346), rgsstp4
+  46847918635 (380) and rgcpsstp4 46851306261 (385): every output identical, the differences only recipe snapshot files
+  (`ci/rgkfsnd/README.md`, `ci/rgnm/README.md`) that main gained between the two dispatches.
