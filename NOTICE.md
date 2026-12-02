@@ -7,7 +7,7 @@ upstream texts in [CPPMPAS's third-party notices](https://github.com/Xassemblian
 | Material | Source and terms |
 | --- | --- |
 | MPAS-Atmosphere v8.4.2 reference binaries and associated material | LANS/UCAR BSD-style terms below. |
-| MMM-physics and UGWP used in the reference build | NCAR MMM-physics (BSD-3-Clause, below) and NOAA-GSL UGWP. See the upstream materials and the build asset's `licenses/` directory. |
+| MMM-physics and UGWP used in the reference build | NCAR MMM-physics (BSD-3-Clause, below) and NOAA-GSL UGWP (Apache-2.0, below). See the upstream materials and the build asset's `licenses/` directory. |
 | RRTMG and Noah-MP material | Legacy AER RRTMG and UCAR Noah-MP terms below, including their restrictions on sale. |
 | Meshes, static inputs and forcing | NCAR MPAS case packages, WPS geographic inputs and public NOAA GFS analyses. Check the applicable terms for each upstream input. |
 | Vendored glibc math and vector-math headers | GNU C Library 2.41, Debian 13 x86-64. See below. |
@@ -91,6 +91,36 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+### NOAA-GSL UGWP
+
+The reference build compiles [NOAA-GSL/UGWP](https://github.com/NOAA-GSL/UGWP) tag `MPAS_20241223` (`c1c893e`, the
+pin of MPAS v8.4.2's `Externals.cfg`; `ugwp-c1c893e.tar.gz` in [ci/upstream.tsv](ci/upstream.tsv)). That tag predates
+the licence file, which the copyright holders added upstream in
+[4108d49](https://github.com/NOAA-GSL/UGWP/commit/4108d491470c2576a7c1e97cc6a38bf454590193) (2026-11-04, now
+`LICENSE.md`) for the repository: the UGWP code is licensed under the Apache License, Version 2.0. The upstream
+repository has no NOTICE file.
+
+```text
+Copyright 2026, NOAA, UCAR/NCAR CU/CIRES
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+```
+
+The build assets' `licenses/NOTICE.txt` (written by `ci/build.sh`) says that the pinned UGWP tree contains no
+license file. That remains true of the pinned tarball, but the statement is superseded by the upstream licence above:
+the UGWP code in those assets is Apache-2.0. `ci/build.sh` is part of the build asset's recipe hash, so the line is
+left unchanged in the published assets and corrected here.
 
 ### WRF Public Domain Notice as supplied with MPAS v8.4.2
 
