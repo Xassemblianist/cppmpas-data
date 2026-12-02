@@ -174,7 +174,7 @@ CASES = {
 # has none, so RG's is made in prepare by rg_partition. The package keeps it, the run directories link it.
 PARALLEL_CASES = {"MWP2": ("MW", 2), "MWP4": ("MW", 4), "JWP2": ("JW", 2), "JWP4": ("JW", 4),
                   "SCP2": ("SC", 2), "SCP4": ("SC", 4), "RGP2": ("RG", 2), "RGP4": ("RG", 4),
-                  "RGR24P2": ("RGR24", 2), "RGR24P4": ("RGR24", 4)}
+                  "RGR24P2": ("RGR24", 2), "RGR24P4": ("RGR24", 4), "RGCPP4": ("RGCP", 4)}
 CASES.update({case: CASES[base] for case, (base, _) in PARALLEL_CASES.items()})
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
             "RGDEF", "RGDT", "RGL", "RGLR", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",

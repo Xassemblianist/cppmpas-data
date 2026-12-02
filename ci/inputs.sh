@@ -25,7 +25,7 @@ case "$mode" in
                 MWP2|MWP4) ids=(MW) ;;
                 JWP2|JWP4) ids=(JW) ;;
                 SCP2|SCP4) ids=(SC) ;;
-                RGP2|RGP4|RGR24P2|RGR24P4) ids=(RG) ;;
+                RGP2|RGP4|RGR24P2|RGR24P4|RGCPP4) ids=(RG) ;;
                 *) ids=("$id") ;;
             esac
             for id in "${ids[@]}"; do

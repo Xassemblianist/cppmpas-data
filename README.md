@@ -40,7 +40,7 @@ Multi-rank cases (ci/cases.py `PARALLEL_CASES`): MWP2, MWP4, JWP2, JWP4, SCP2, S
 RG with their `steps/` and `forecast/` runs on 2 or 4 MPI ranks (`mpiexec --oversubscribe -n N`, Open MPI's `sm`
 transport); RGR24P2 and RGR24P4 are RGR24 (RG24's 24 h forecast and the restart from its 12:10 checkpoint) with the
 `forecast/` and `restart/` runs on 2 or 4 ranks, the restart run reading the checkpoint the forecast wrote on as many
-ranks. The init stays on one rank, so the initial file is the one-rank case's. MPAS reads the partition
+ranks; RGCPP4 is RGCP (`convection_permitting`, its tables phase on one rank) with the steps and forecast on 4 ranks. The init stays on one rank, so the initial file is the one-rank case's. MPAS reads the partition
 `config_block_decomp_file_prefix` + N that the package namelist names: NCAR's own `graph.info.part.N` from the case
 archive for MW, JW and SC; for the RG cases, whose static archive has none, longitude sectors of x1.10242 made by
 `rg_partition` (cells sorted by `lonCell`, cut into 2 runs of 5121 or 4 runs of 2561, 2561, 2560, 2560). The file is kept in
