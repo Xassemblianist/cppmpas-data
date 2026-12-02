@@ -163,6 +163,10 @@ CASES = {
     # tables phase, the init and the 24 h forecast with RGSND's interval and stations (ci/rgsnd/sounding_locations.txt).
     # No steps phase (RGCP24 has it).
     "RGCPSND": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    # RGKFSND: RGSND's soundings with a single scheme change, RGKF's package (RGSST's generated namelist and streams
+    # with config_convection_scheme = 'cu_kain_fritsch') for its 24 h forecast, with RGSND's interval and stations
+    # (ci/rgsnd/sounding_locations.txt, ci/rgkfsnd/README.md). No steps phase (RGKF has it) and no restart phase.
+    "RGKFSND": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
     # RGOML: MPAS's 1-d ocean mixed layer (config_oml1d = true, OML_CASES; ci/rgoml/README.md) on RG24's package (RG's
     # mesh, init and namelists, the 24 h forecast with history every 3 h and one restart one step after 12 h), with
     # its steps phase, then the restart phase from that 12:10 checkpoint to 24:00, as RGR24 is to RG24, so the mixed
@@ -237,7 +241,7 @@ CASES.update({case: CASES[base] for case, (base, _) in PARALLEL_CASES.items()})
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
             "RGDEF", "RGDT", "RGL", "RGLR", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
             "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGRE", "RGCPRE", "RGCPRRE", "RGCPTHA",
-            "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY", "RGSND", "RGCPSND", "RGOML", "RGCAM",
+            "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY", "RGSND", "RGCPSND", "RGKFSND", "RGOML", "RGCAM",
             "RGIAU", "RGUGWP", "RGNGW", "RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX", "RGOVLEL", "RGOVLXL",
             "RGMPT", "RGNMIC", "RGGRN", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT") + ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH")
 CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPRRE", "RGCPTHA", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPSND", "RGCPL",
@@ -277,6 +281,7 @@ LONG_CASES = {
     "RGLY": (86400, 3 * 3600),
     "RGSND": (86400, 3 * 3600),
     "RGCPSND": (86400, 3 * 3600),
+    "RGKFSND": (86400, 6 * 3600),
     "RGOML": (86400, 3 * 3600),
     "RGCAM": (86400, 3 * 3600),
     "RGIAU": (43200, 3 * 3600),
@@ -299,11 +304,11 @@ LONG_CASES = {
 # is set, and the restart is the package's own (RGDEF: output_interval 1_00:00:00, written at the end of the 24 h;
 # RGSST: at 24:00 and at the end of its 48 h).
 DEFAULT_STREAM_CASES = ("RGDEF", "RGL", "RGLR", "RGSST", "RGOV", "RGOFF", "RGKF", "RGNMP", "RGCFT", "RGSFC", "RGTDK",
-                        "RGTHA", "RGRE", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR") + ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH")
+                        "RGTHA", "RGRE", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGKFSND") + ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH")
 # Long cases on the 163842-cell meshes run no 10-step bisection phase (their short case has it), so that the two
 # trials' forecasts fit in one runner job.
 NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR", "RGCPRRE", "RGLR", "RGCPLR", "RGLY",
-                  "RGSND", "RGCPSND")
+                  "RGSND", "RGCPSND", "RGKFSND")
 # Restart cases: (restart run seconds, output interval seconds of its history and diagnostics streams, seconds of its
 # checkpoint after the restart, or None for one step after the midpoint). The restart phase starts at the forecast's
 # checkpoint. MPAS anchors every output alarm and the physics alarms at the clock's
@@ -385,7 +390,7 @@ RG_PACKAGES.update({"RGL": ("rgl", "rgl.graph.info"), "RGLR": ("rglr", "rgl.grap
 RG_PACKAGES.update({"RGCPL": ("rgl", "rgl.graph.info"), "RGCPLR": ("rglr", "rgl.graph.info")})  # with CP_NAMELIST
 RG_PACKAGES.update({"RGSST": ("rgsst", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGOV": ("rgov", "x1.10242.graph.info"), "RGOFF": ("rgoff", "x1.10242.graph.info")})
-RG_PACKAGES.update({"RGKF": ("rgkf", "x1.10242.graph.info")})
+RG_PACKAGES.update({"RGKF": ("rgkf", "x1.10242.graph.info"), "RGKFSND": ("rgkf", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGNMP": ("rgnmp", "x1.10242.graph.info")})
 RG_PACKAGES.update({case: ("rgnmp", "x1.10242.graph.info") for case in ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH")})  # with NOAHMP_CASES
 RG_PACKAGES.update({"RGCFT": ("rgcft", "x1.10242.graph.info"), "RGSFC": ("rgsfc", "x1.10242.graph.info")})
@@ -460,8 +465,9 @@ CLOCK_CASES = ("RGLY",)
 SOUNDING_CASES = {"RGSND": ("'01:00:00'", ("BOULDER", "EDGE", "VERTEX", "NPOLE", "SPOLE", "NEW YORK", "SYDNEY",
                                            "ANCHORAGE_", "RIO", "LONDON", "EQUATOR"))}
 SOUNDING_CASES["RGCPSND"] = SOUNDING_CASES["RGSND"]  # RGSND's interval and stations
+SOUNDING_CASES["RGKFSND"] = SOUNDING_CASES["RGSND"]
 # the ci/ directory of each sounding case's sounding_locations.txt
-SOUNDING_DIRS = {"RGSND": "rgsnd", "RGCPSND": "rgsnd"}
+SOUNDING_DIRS = {"RGSND": "rgsnd", "RGCPSND": "rgsnd", "RGKFSND": "rgsnd"}
 SOUNDING_LOCATIONS = "sounding_locations.txt"
 # Ocean mixed layer cases: config_oml1d = true added to &physics after config_physics_suite (the generated namelist
 # leaves it out: in_defaults="false", Registry.xml:2533); config_oml_hml0 (30 m), config_oml_gamma (0.14 K/m) and
