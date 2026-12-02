@@ -136,6 +136,11 @@ CASES = {
     # the init and the 24 h forecast, then the restart phase from its 12:10 checkpoint to 24:00 (RESTART_CASES), with
     # config_microp_re = true in both model runs (ci/rgcpre/README.md). No steps phase (RGCPRE has it).
     "RGCPRRE": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    # RGCPTHA: RGCP24 (RG's package with CP_NAMELIST, the tables phase, steps 0-10 and the 24 h forecast with history
+    # every 3 h and one restart at 12:10) with config_microp_scheme = 'mp_thompson_aerosols' (OPTION_CASES; RGTHA's
+    # change, ci/rgtha/README.md), then the restart phase from the 12:10 checkpoint to 24:00 (RESTART_CASES), as RGOML.
+    # The MYNN PBL mixes the aerosol scalars nc, nifa and nwfa.
+    "RGCPTHA": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
     # RGCPSST, RGCPOV and RGCPOFF: RGSST, RGOV and RGOFF with config_physics_suite = 'convection_permitting' (CP_NAMELIST)
     # and the tables phase; RGCPOFF leaves out config_ysu_pblmix, which only YSU reads (mpas_atmphys_driver_pbl.F:
     # 382-393), so it switches off the convection, the GWDO and the cloud fraction and the two albedo options
@@ -225,11 +230,11 @@ PARALLEL_CASES = {"MWP2": ("MW", 2), "MWP4": ("MW", 4), "JWP2": ("JW", 2), "JWP4
 CASES.update({case: CASES[base] for case, (base, _) in PARALLEL_CASES.items()})
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
             "RGDEF", "RGDT", "RGL", "RGLR", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
-            "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGRE", "RGCPRE", "RGCPRRE",
+            "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGRE", "RGCPRE", "RGCPRRE", "RGCPTHA",
             "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY", "RGSND", "RGCPSND", "RGOML", "RGCAM",
             "RGIAU", "RGUGWP", "RGNGW", "RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX", "RGOVLEL", "RGOVLXL",
             "RGMPT", "RGNMIC", "RGGRN", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT")
-CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPRRE", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPSND", "RGCPL",
+CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPRRE", "RGCPTHA", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPSND", "RGCPL",
             "RGCPLR", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT")
 # Cases whose microphysics is Thompson's and so run the tables phase: the convection_permitting cases and RGTHA
 # (mesoscale_reference with config_microp_scheme = 'mp_thompson_aerosols').
@@ -270,6 +275,7 @@ LONG_CASES = {
     "RGCAM": (86400, 3 * 3600),
     "RGIAU": (43200, 3 * 3600),
     "RGCPRRE": (86400, 3 * 3600),
+    "RGCPTHA": (86400, 3 * 3600),
     "RGUGWP": (86400, 3 * 3600),
     "RGNGW": (86400, 3 * 3600),
     **{case: (6 * 3600, 3 * 3600) for case in ("RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX", "RGOVLEL", "RGOVLXL",
@@ -327,6 +333,7 @@ NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR", "RGCPRRE"
 # of the forecast lies in March).
 RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "RGCPR": (42600, 3 * 3600, 42600),
                  "RGCPRRE": (42600, 3 * 3600, 42600), "RGOML": (42600, 3 * 3600, 42600),
+                 "RGCPTHA": (42600, 3 * 3600, 42600),
                  "RGSST": (86400, 3 * 3600, 86400),
                  "RGOV": (43200, 3 * 3600, 43200), "RGOFF": (43200, 3 * 3600, 43200),
                  "RGKF": (43200, 3 * 3600, 43200), "RGNMP": (43200, 3 * 3600, 43200),
@@ -358,7 +365,8 @@ RG_PACKAGES = {case: ("rg", "x1.10242.graph.info") for case in ("RG", "RG24", "R
                                                                  "RGUGWP", "RGNGW",
                                                                  "RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX",
                                                                  "RGOVLEL", "RGOVLXL", "RGMPT", "RGNMIC", "RGGRN",
-                                                                 "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT")}
+                                                                 "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT",
+                                                                 "RGCPTHA")}
 RG_PACKAGES.update({case: ("rg60", "x1.163842.graph.info") for case in ("RG60", "RG60L")})
 RG_PACKAGES.update({case: ("rgvr", "x4.163842.graph.info") for case in ("RGVR", "RGVRL")})
 RG_PACKAGES.update({case: ("rg120", "x1.40962.graph.info") for case in ("RG120", "RG120L", "RGCP120")})
@@ -528,6 +536,8 @@ OPTION_CASES = {
     "RGMPT": (("config_microphysics_top", "15000.0"),),
     "RGNMIC": (("config_n_microp", "3"),),
     "RGGRN": (("config_greeness_update", "'05:00:00'"),),
+    # RGCPTHA (RGCP24's package with CP_NAMELIST): RGTHA's microphysics in place of the suite's Thompson scheme
+    "RGCPTHA": (("config_microp_scheme", "'mp_thompson_aerosols'"),),
 }
 
 # MYNN option cases: the config_mynn_* values of MPAS's MYNN PBL scheme (mpas_atmphys_driver_pbl.F:854-871,

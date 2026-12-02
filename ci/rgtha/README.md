@@ -35,3 +35,19 @@ finds both aerosols zero everywhere and sets MPAS's exponential profiles and `nw
    24:00 (`RESTART_CASES`). The restart reads `nwfa2d`, `nifa2d` and the scalars from the checkpoint
    (`init_thompson_aerosols_forMPAS` returns after the table, `mpas_atmphys_init_microphysics.F:142`).
    `continuity.txt` records the restart run against the forecast.
+
+## RGCPTHA: the aerosol-aware Thompson microphysics with convection_permitting
+
+RGCPTHA is RGCP24 (`ci/rgcp/README.md`: RG's package with `config_physics_suite = 'convection_permitting'`, the
+Thompson tables phase, steps 0-10 and a 24 h forecast with history and diagnostics every 3 h and one restart at
+12:10) with RGTHA's change, `config_microp_scheme = 'mp_thompson_aerosols'`, added to `&physics` after
+`config_physics_suite` (`ci/cases.py` `OPTION_CASES`), and a restart phase from the 12:10 checkpoint to 24:00 (71
+steps; history and diagnostics at 15:10, 18:10, 21:10 and the checkpoint at 24:00, `RESTART_CASES`), as RGOML.
+
+The initial aerosols are RGTHA's: RG's init without `QNWFA_QNIFA_SIGMA_MONTHLY.dat`, so the model sets MPAS's
+exponential profiles. With the suite's MYNN PBL, `MPAS_to_physics` copies `nc`, `nifa` and `nwfa` into the PBL's
+arrays (`mpas_atmphys_interface.F:402-421`), MYNN mixes them (`bl_mynn_mixscalars = 1`, the Registry default;
+MMM-physics `bl_mynn_subroutines.F90` mynn_tendencies, the qnc, qnwfa and qnifa solvers), and `physics_get_tend`
+adds their tendencies (`mpas_atmphys_todynamics.F:414-422`). Grell-Freitas does not read the aerosols (its `ccn`
+is the constant 1500, `module_cu_gf.mpas.F:264`). `continuity.txt` compares the 24:00 checkpoint with the
+forecast's 24:00 history in the variables both hold.
