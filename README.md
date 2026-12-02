@@ -458,6 +458,19 @@ Same build asset:
 
 - Each run's two trials were identical (38 NetCDF files).
 - rgtha-001 = rgtha-002 (`refcompare` run 46414647579): 279 files, 38 NetCDF, 0 differences.
+- RGTHAG (RGTHA with NCAR's GOCART climatology in the init, `ci/rgtha/README.md`; the archive leaves the 225 MB
+  `QNWFA_QNIFA_SIGMA_MONTHLY.dat` out, `provenance.json` records its SHA-256):
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgthag-001` | RGTHAG (24 h, restart from 12:00) | 46910690478 | AMD EPYC 7763 | 3215577067 B (2 parts) | `ea6de3366c77e3992c6177b6f5fef2ceac8f2f5dfea457a4c28301ae6ddccdc0` |
+| `mpas842-dbl-rgthag-002` | RGTHAG | 46909272738 | Intel Xeon 6975P-C | 3215577016 B (2 parts) | `580f4d0310adc79dac86ded1e0543aa7a80ea64156f3bffb76f10bd758c04fb2` |
+
+- Each run's two trials were identical (38 NetCDF files); both logs report the GOCART branch for nwfa and nifa
+  (`validate`).
+- rgthag-001 = rgthag-002 (`refcompare` run 46927412739): 368 files, 38 NetCDF, 0 differences.
+- `continuity.txt`: the restart run equals the uninterrupted forecast (0 of 104 history variables at 18:00 and 24:00;
+  0 of 95 common checkpoint variables).
 - `continuity.txt`: the restart run equals the uninterrupted forecast (0 of 104 history variables at 24:00; the 24:00
   checkpoint's common variables equal the history).
 
