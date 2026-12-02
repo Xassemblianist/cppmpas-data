@@ -215,6 +215,10 @@ CASES = {
     # to 24:00.
     **{case: (7, "x1.10242_static.tar.gz", "x1.10242.static.nc")
        for case in ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH")},
+    # RGURB: Noah-MP with config_urban_physics = true (ci/rgurb/README.md). RGNMP's change on RGDEF's package (MPAS's
+    # generated default namelist and streams on x1.40962, RG120's init), because x1.10242 has no urban cell (MODIS
+    # category 13) and x1.40962 has six; 24 h, the restart every 12 h and a restart phase from 12:00 to 24:00.
+    "RGURB": (7, "x1.40962_static.tar.gz", "x1.40962.static.nc"),
 }
 # Multi-rank cases: (the one-rank case whose package, init and run directories they reproduce, the number of MPI ranks
 # of its atmosphere_model runs). Only the model phases (steps, forecast, restart) run on that many ranks; the init (init_atmosphere)
@@ -243,7 +247,7 @@ RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG
             "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGRE", "RGCPRE", "RGCPRRE", "RGCPTHA",
             "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY", "RGSND", "RGCPSND", "RGKFSND", "RGOML", "RGCAM",
             "RGIAU", "RGUGWP", "RGNGW", "RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX", "RGOVLEL", "RGOVLXL",
-            "RGMPT", "RGNMIC", "RGGRN", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT") + ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH")
+            "RGMPT", "RGNMIC", "RGGRN", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT") + ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH") + ("RGURB",)
 CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPRRE", "RGCPTHA", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPSND", "RGCPL",
             "RGCPLR", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT")
 # Cases whose microphysics is Thompson's and so run the tables phase: the convection_permitting cases and RGTHA
@@ -299,12 +303,13 @@ LONG_CASES = {
     "RGCPOV": (86400, 6 * 3600),
     "RGCPOFF": (86400, 6 * 3600),
     **{case: (86400, 6 * 3600) for case in ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH")},
+    "RGURB": (86400, 6 * 3600),
 }
 # Cases whose forecast runs the package's streams.atmosphere unchanged (the generated defaults): no stream interval
 # is set, and the restart is the package's own (RGDEF: output_interval 1_00:00:00, written at the end of the 24 h;
 # RGSST: at 24:00 and at the end of its 48 h).
 DEFAULT_STREAM_CASES = ("RGDEF", "RGL", "RGLR", "RGSST", "RGOV", "RGOFF", "RGKF", "RGNMP", "RGCFT", "RGSFC", "RGTDK",
-                        "RGTHA", "RGRE", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGKFSND") + ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH")
+                        "RGTHA", "RGRE", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGKFSND") + ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH") + ("RGURB",)
 # Long cases on the 163842-cell meshes run no 10-step bisection phase (their short case has it), so that the two
 # trials' forecasts fit in one runner job.
 NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR", "RGCPRRE", "RGLR", "RGCPLR", "RGLY",
@@ -364,7 +369,8 @@ RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "
                  # diagnostics and the checkpoint at the end, 06:00, a time of the forecast's history)
                  "RGMYT": (10200, 10200, 10200),
                  # the Noah-MP option cases restart as RGNMP does
-                 **{case: (43200, 3 * 3600, 43200) for case in ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH")}}
+                 **{case: (43200, 3 * 3600, 43200) for case in ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH")},
+                 "RGURB": (43200, 3 * 3600, 43200)}
 RESTART_PHASE = "restart"
 # One-rank atmosphere_model on a 163842-cell mesh needs more than a standard runner's 16 GB of memory (rg60-001
 # attempt, run 46066643405: killed at 15.25 GB resident, before the first step), so ci/host.sh adds a swap file of this
@@ -393,6 +399,7 @@ RG_PACKAGES.update({"RGOV": ("rgov", "x1.10242.graph.info"), "RGOFF": ("rgoff", 
 RG_PACKAGES.update({"RGKF": ("rgkf", "x1.10242.graph.info"), "RGKFSND": ("rgkf", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGNMP": ("rgnmp", "x1.10242.graph.info")})
 RG_PACKAGES.update({case: ("rgnmp", "x1.10242.graph.info") for case in ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH")})  # with NOAHMP_CASES
+RG_PACKAGES.update({"RGURB": ("rgurb", "x1.40962.graph.info")})
 RG_PACKAGES.update({"RGCFT": ("rgcft", "x1.10242.graph.info"), "RGSFC": ("rgsfc", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGTDK": ("rgtdk", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGTHA": ("rgtha", "x1.10242.graph.info")})
