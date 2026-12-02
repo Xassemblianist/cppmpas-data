@@ -854,3 +854,16 @@ per release, same build asset:
 - `refcompare` -001 against -002: rgnmab 46850614905, rgnmcd 46856525385, rgnmef 46858176609, rgnmgh 46855149032:
   428 files, 76 NetCDF each, every output identical; the one difference is the recipe snapshot file
   `ci/rgkfsnd/README.md`, which main gained between the two dispatches.
+
+## Urban physics reference (config_urban_physics = true, Noah-MP)
+
+RGURB (ci/rgurb/README.md) is RGDEF's package on x1.40962 (RG120's init; six urban cells, x1.10242 has none) with
+`config_lsm_scheme = 'sf_noahmp'` and `config_urban_physics = true`: the init, steps 0-10, the 24 h forecast and the
+restart phase from 12:00 to 24:00.
+
+| Tag | Cases | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgurb-001` | RGURB | 46916686372 | AMD | 10059923841 B (6 parts) | `c3d0f0f216dcad1b04cdb0e43413a1ac0e457b6866606ec9f54871aff048ad56` |
+
+- The Intel run: rgurb-002 46913317447.
+- `refcompare` -001 against -002 (run 46972628006): 363 files, 38 NetCDF, 0 differences.
