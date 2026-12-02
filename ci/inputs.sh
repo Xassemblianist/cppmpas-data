@@ -11,7 +11,7 @@ dest=${2:?download directory required}
 shift 2
 case "$mode" in
     build) roles=(build) ;;
-    cases)   # RG24, RGR, RGR24, RGCP, RGCP24, RGCPR, RGOV, RGOFF, RGKF, RGNMP, RGCFT, RGSFC, RGTDK, RGTHA, RGRE, RGCPRE, RGCPRRE, RGCPOV, RGCPOFF, RGLY, RGSND, RGOML and RGCAM use RG's inputs; the larger-mesh cases also RG's first-guess file; RGDEF, RGDT and RGCP120 are RG120's; RGL, RGLR, RGCPL and RGCPLR add the regional static archive, the region tool and the 6-hourly first guess; RGSST and RGCPSST add RGSST's 6-hourly surface files; RGIAU adds RGL's inputs for its 06 UTC analysis; the multi-rank cases MWP2 ... RGR24P4 use their one-rank case's; SCLES and SCTKE use SC's
+    cases)   # RG24, RGR, RGR24, RGCP, RGCP24, RGCPR, RGOV, RGOFF, RGKF, RGNMP, RGCFT, RGSFC, RGTDK, RGTHA, RGRE, RGCPRE, RGCPRRE, RGCPOV, RGCPOFF, RGLY, RGSND, RGOML and RGCAM use RG's inputs; the larger-mesh cases also RG's first-guess file; RGDEF, RGDT and RGCP120 are RG120's; RGL, RGLR, RGCPL and RGCPLR add the regional static archive, the region tool and the 6-hourly first guess; RGSST and RGCPSST add RGSST's 6-hourly surface files; RGIAU adds RGL's inputs for its 06 UTC analysis; RGUGWP and RGNGW add NCAR's topo_ugwp data set and ugwp_limb_tau.nc; the multi-rank cases MWP2 ... RGR24P4 use their one-rank case's; SCLES and SCTKE use SC's
         roles=()
         for id in "$@"; do
             case "$id" in
@@ -22,6 +22,7 @@ case "$mode" in
                 RGV48|RGV48L) ids=(RG RGV48 GEOG) ;;
                 RGL|RGLR|RGCPL|RGCPLR|RGIAU) ids=(RG RGL) ;;
                 RGSST|RGCPSST) ids=(RG RGSST) ;;
+                RGUGWP|RGNGW) ids=(RG UGWP) ;;
                 MWP2|MWP4) ids=(MW) ;;
                 JWP2|JWP4) ids=(JW) ;;
                 SCP2|SCP4|SCLES|SCTKE) ids=(SC) ;;
@@ -49,7 +50,8 @@ while IFS=$'\t' read -r -u 3 role file _url; do
     printf '%s  %s\n' "$digest" "$dest/$file" | sha256sum -c -
     fetched+=("$role")
 done 3< "$root/ci/upstream.tsv"
-# one tarball per role, except RG (static archive and first-guess file), GEOG (the nine geographic data sets)
+# one tarball per role, except RG (static archive and first-guess file), GEOG (the nine geographic data sets), UGWP
+# (topo_ugwp.tar.gz and ugwp_limb_tau.nc)
 # and build (four tarballs)
 expected=$(awk -F'\t' -v r=" ${roles[*]} " '$1 !~ /^#/ && $1 != "" && index(r, " " $1 " ") {n++} END {print n + 0}' \
     "$root/ci/upstream.tsv")

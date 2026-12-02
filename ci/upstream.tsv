@@ -36,3 +36,5 @@ RGSST	rgsst-gfs-sfc-20261013T06.wps	WPS 4.6.0 ungrib of NCEP GFS 2026-10-12 00 U
 RGSST	rgsst-gfs-sfc-20261013T12.wps	WPS 4.6.0 ungrib of NCEP GFS 2026-10-12 00 UTC cycle (gfs.0p25 f036), Vtable.GFS reduced to SEAICE, LANDSEA, SKINTEMP; local file SST:2026-10-13_12
 RGSST	rgsst-gfs-sfc-20261013T18.wps	WPS 4.6.0 ungrib of NCEP GFS 2026-10-12 00 UTC cycle (gfs.0p25 f042), Vtable.GFS reduced to SEAICE, LANDSEA, SKINTEMP; local file SST:2026-10-13_18
 RGSST	rgsst-gfs-sfc-20261014T00.wps	WPS 4.6.0 ungrib of NCEP GFS 2026-10-12 00 UTC cycle (gfs.0p25 f048), Vtable.GFS reduced to SEAICE, LANDSEA, SKINTEMP; local file SST:2026-10-14_00
+UGWP	topo_ugwp.tar.gz	https://www2.mmm.ucar.edu/projects/mpas/topo_ugwp.tar.gz
+UGWP	ugwp_limb_tau.nc	https://www2.mmm.ucar.edu/projects/mpas/ugwp_limb_tau.nc

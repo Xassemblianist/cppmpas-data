@@ -301,6 +301,11 @@ def main():
         if plan.get("geog_datasets"):
             receipt["cases"][case]["geog_sha256"] = {
                 f"{name}.tar.bz2": sha256(downloads / f"{name}.tar.bz2") for name in plan["geog_datasets"]}
+        if plan.get("ugwp"):
+            # NCAR's topo_ugwp data set (the init's GSL orography) and, with the non-stationary drag, ugwp_limb_tau.nc
+            receipt["cases"][case]["ugwp_inputs_sha256"] = {
+                name: sha256(downloads / name)
+                for name in [plan["ugwp"]["topo"]] + ([plan["ugwp"]["ngw_file"]] if plan["ugwp"].get("ngw_file") else [])}
         if plan.get("thompson_tables"):
             receipt["cases"][case]["thompson_tables_sha256"] = {
                 name: sha256(case_path / "tables" / name) for name in plan["thompson_tables"]}

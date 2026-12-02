@@ -170,6 +170,15 @@ CASES = {
     # (make_increments). Steps 0-10, a 12 h forecast with history every 3 h and the restart every 3:10 (the first one
     # inside the window, FORECAST_RESTART_SECONDS), and the restart phase from the 03:10 checkpoint to 12:00.
     "RGIAU": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    # RGUGWP and RGNGW: the NOAA-GSL unified gravity wave drag (config_gwdo_scheme = 'bl_ugwp_gwdo', UGWP_CASES;
+    # ci/rgugwp/README.md) on RG24's package (RG's mesh, init and namelists, the 24 h forecast with history every 3 h and
+    # one restart one step after 12 h), with steps 0-10 and the restart phase from the 12:10 checkpoint to 24:00. The
+    # init (init_atmosphere case 7 with config_native_gwd_gsl_static = true) also computes the orographic statistics
+    # from NCAR's topo_ugwp data set and writes x1.10242.ugwp_oro_data.nc, which every model run reads. RGUGWP: the
+    # orographic drag only; RGNGW: with the non-stationary drag (config_ngw_scheme = true, NCAR's ugwp_limb_tau.nc) and
+    # the diag_ugwp stream (config_ugwp_diags = true).
+    "RGUGWP": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    "RGNGW": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
 }
 # Multi-rank cases: (the one-rank case whose package, init and run directories they reproduce, the number of MPI ranks
 # of its atmosphere_model runs). Only the model phases (steps, forecast, restart) run on that many ranks; the init (init_atmosphere)
@@ -185,7 +194,7 @@ RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG
             "RGDEF", "RGDT", "RGL", "RGLR", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
             "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGRE", "RGCPRE", "RGCPRRE",
             "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY", "RGSND", "RGOML", "RGCAM",
-            "RGIAU")
+            "RGIAU", "RGUGWP", "RGNGW")
 CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPRRE", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL",
             "RGCPLR")
 # Cases whose microphysics is Thompson's and so run the tables phase: the convection_permitting cases and RGTHA
@@ -226,6 +235,8 @@ LONG_CASES = {
     "RGCAM": (86400, 3 * 3600),
     "RGIAU": (43200, 3 * 3600),
     "RGCPRRE": (86400, 3 * 3600),
+    "RGUGWP": (86400, 3 * 3600),
+    "RGNGW": (86400, 3 * 3600),
     "RGCPSST": (2 * 86400, 6 * 3600),
     "RGCPOV": (86400, 6 * 3600),
     "RGCPOFF": (86400, 6 * 3600),
@@ -286,7 +297,8 @@ RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "
                  "RGCPOV": (43200, 3 * 3600, 43200), "RGCPOFF": (43200, 3 * 3600, 43200),
                  "RGLY": (75600, 3 * 3600, 42600),
                  "RGCAM": (43200, 3 * 3600, 43200),
-                 "RGIAU": (31800, 3 * 3600, 31800)}
+                 "RGIAU": (31800, 3 * 3600, 31800),
+                 "RGUGWP": (42600, 3 * 3600, 42600), "RGNGW": (42600, 3 * 3600, 42600)}
 RESTART_PHASE = "restart"
 # One-rank atmosphere_model on a 163842-cell mesh needs more than a standard runner's 16 GB of memory (rg60-001
 # attempt, run 46066643405: killed at 15.25 GB resident, before the first step), so ci/host.sh adds a swap file of this
@@ -297,7 +309,8 @@ SWAP_GIB = {case: 40 for case in ("RG60", "RG60L", "RGVR", "RGVRL")}
 SWAP_GIB.update({case: 16 for case in ("RGV48", "RGV48L")})
 # Each real-data case's ci/ package directory and the graph file kept from its mesh archive.
 RG_PACKAGES = {case: ("rg", "x1.10242.graph.info") for case in ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR",
-                                                                 "RGSND", "RGOML", "RGCAM", "RGIAU")}
+                                                                 "RGSND", "RGOML", "RGCAM", "RGIAU",
+                                                                 "RGUGWP", "RGNGW")}
 RG_PACKAGES.update({case: ("rg60", "x1.163842.graph.info") for case in ("RG60", "RG60L")})
 RG_PACKAGES.update({case: ("rgvr", "x4.163842.graph.info") for case in ("RGVR", "RGVRL")})
 RG_PACKAGES.update({case: ("rg120", "x1.40962.graph.info") for case in ("RG120", "RG120L", "RGCP120")})
@@ -426,6 +439,26 @@ IAU_FIELDS = (("u_amb", "u", "nEdges"), ("rho_amb", "rho", "nCells"), ("theta_am
 # holds tke (core_init_atmosphere/Registry.xml:1174), zero everywhere. SCTKE: config_les_surface = 'specified' takes
 # the heat and moisture fluxes and the drag coefficient below (DM:914-917, 1525-1544), and config_mix_scalars = true
 # mixes every scalar, tke included (DM:1334-1409, 1559-1593).
+# UGWP cases: the namelist.atmosphere options added to &physics after config_physics_suite (the generated namelist
+# leaves them out: in_defaults="false", Registry.xml:2376-2394). With 'bl_ugwp_gwdo' the package ugwp_orog_stream reads
+# the stream ugwp_oro_data_in once (mpas_atm_core_interface.F:224-236, mpas_atmphys_init.F:454-457), the file the init's
+# ugwp_oro_data stream writes (both named x1.10242.ugwp_oro_data.nc in RG's streams); with config_ngw_scheme = true the
+# stream ugwp_ngw_in reads ugwp_limb_tau.nc (:458-472), and with config_ugwp_diags = true the diag_ugwp stream writes
+# every 6 h (RG's streams.atmosphere, as generated). config_knob_ugwp_tauamp keeps its default 0.13e-3.
+# The init writes the orographic statistics with config_native_gwd_gsl_static = true (mpas_init_atm_cases.F:234-245,
+# package gwd_gsl_stage_out) from the topo_ugwp_2.5m and topo_ugwp_30s data sets under config_geog_data_path
+# (mpas_gsl_oro_data_lg_scale.F:145, mpas_gsl_oro_data_sm_scale.F:141): NCAR's topo_ugwp.tar.gz, extracted under
+# GEOG_DIR. The other init stages are RG's, so the init file is RG's.
+UGWP_CASES = {
+    "RGUGWP": (("config_gwdo_scheme", "'bl_ugwp_gwdo'"),),
+    "RGNGW": (("config_gwdo_scheme", "'bl_ugwp_gwdo'"), ("config_ngw_scheme", "true"), ("config_ugwp_diags", "true")),
+}
+UGWP_TOPO = ("topo_ugwp.tar.gz", ("topo_ugwp_2.5m", "topo_ugwp_30s"))
+UGWP_NGW_FILE = "ugwp_limb_tau.nc"
+UGWP_ORO_FIELDS = tuple(f"{name}{scale}" for scale in ("ls", "ss")
+                        for name in ("var2d", "con", "oa1", "oa2", "oa3", "oa4", "ol1", "ol2", "ol3", "ol4"))
+
+
 LES_CASES = {
     "SCLES": (("config_les_model", "'3d_smagorinsky'"),),
     "SCTKE": (("config_les_model", "'prognostic_1.5_order'"), ("config_les_surface", "'specified'"),
@@ -554,6 +587,23 @@ def extract_geog(downloads):
     marker.write_text("\n".join(GEOG_DATASETS) + "\n")
 
 
+def extract_ugwp(downloads):
+    """Extract NCAR's topo_ugwp data set once per run under GEOG_DIR (its two directories topo_ugwp_2.5m and
+    topo_ugwp_30s, which the init's GSL orography code reads)."""
+    archive, tops_expected = UGWP_TOPO
+    marker = GEOG_DIR / ".complete-ugwp"
+    if marker.is_file():
+        return
+    GEOG_DIR.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(downloads / archive, "r:gz") as source:
+        members = source.getmembers()
+        tops = {Path(m.name).parts[0] for m in members if Path(m.name).parts}
+        if tops != set(tops_expected):
+            raise ValueError(f"{archive} holds {sorted(tops)}, expected {list(tops_expected)}")
+        source.extractall(GEOG_DIR, members=members, filter="data")
+    marker.write_text("\n".join(tops_expected) + "\n")
+
+
 def stage_rg(case, downloads, package):
     """RG cases: the static (or grid) file and its graph partition file from NCAR's archive, the met file, and the
     case's ci/ package directory."""
@@ -593,6 +643,17 @@ def stage_rg(case, downloads, package):
         for key, value in reversed(CAM_CASES[case]):
             text = add_nml(text, "config_physics_suite", key, value)
         path.write_text(text)
+    if case in UGWP_CASES:
+        path = package / "namelist.atmosphere"
+        text = path.read_text()
+        for key, value in reversed(UGWP_CASES[case]):
+            text = add_nml(text, "config_physics_suite", key, value)
+        path.write_text(text)
+        path = package / "namelist.init_atmosphere"
+        text = set_nml(path.read_text(), "config_native_gwd_gsl_static", "true")
+        path.write_text(set_nml(text, "config_geog_data_path", f"'{GEOG_DIR}/'"))
+        if dict(UGWP_CASES[case]).get("config_ngw_scheme") == "true":
+            shutil.copyfile(downloads / UGWP_NGW_FILE, package / UGWP_NGW_FILE)
     if case in CP_CASES:
         path = package / "namelist.atmosphere"
         text = path.read_text()
@@ -787,6 +848,28 @@ def prepare_one(case, downloads, build, trial):
         "restart_template": restart_template, "restart_seconds": restart_seconds,
         "restart_timestamp_file": timestamp_file,
     }
+    if case in UGWP_CASES:
+        options = dict(UGWP_CASES[case])
+        init_streams_root = ET.parse(init / "streams.init_atmosphere").getroot()
+        oro = flat_name(stream(init_streams_root, "ugwp_oro_data").get("filename_template"))
+        oro_in = stream(package_streams, "ugwp_oro_data_in")
+        if (oro_in.get("filename_template") != oro or oro_in.get("input_interval") != "initial_only"
+                or nml_value(init_text, "config_native_gwd_gsl_static").lower().strip(".") not in {"true", "t"}):
+            raise ValueError(f"{case} model runs do not read the init's {oro}")
+        ugwp = {"oro_file": oro, "oro_fields": list(UGWP_ORO_FIELDS), "topo": UGWP_TOPO[0],
+                "geog_data_path": str(GEOG_DIR) + "/", "ngw": options.get("config_ngw_scheme") == "true",
+                "diags": options.get("config_ugwp_diags") == "true"}
+        if ugwp["ngw"]:
+            ngw_in = stream(package_streams, "ugwp_ngw_in")
+            if ngw_in.get("filename_template") != UGWP_NGW_FILE or ngw_in.get("input_interval") != "initial_only":
+                raise ValueError(f"{case} model runs do not read {UGWP_NGW_FILE}")
+            ugwp["ngw_file"] = UGWP_NGW_FILE
+        if ugwp["diags"]:
+            diag = stream(package_streams, "diag_ugwp")
+            ugwp.update(diag_template=flat_name(diag.get("filename_template")),
+                        diag_interval_seconds=interval(diag.get("output_interval")))
+        plan["ugwp"] = ugwp
+        extract_ugwp(downloads)
     if case in SOUNDING_CASES:
         every = interval(nml_value((package / "namelist.atmosphere").read_text(), "config_sounding_interval"))
         if every <= 0 or every % dt:
@@ -863,6 +946,11 @@ def prepare_one(case, downloads, build, trial):
             (run / name).symlink_to(Path("..") / "tables" / name)
         if case in SOUNDING_CASES:
             shutil.copyfile(package / SOUNDING_LOCATIONS, run / SOUNDING_LOCATIONS)
+        if plan.get("ugwp"):
+            # ugwp_oro_data_in reads the init's file; ugwp_ngw_in the package's copy of NCAR's file
+            (run / plan["ugwp"]["oro_file"]).symlink_to(Path("..") / "init" / plan["ugwp"]["oro_file"])
+            if plan["ugwp"].get("ngw_file"):
+                (run / UGWP_NGW_FILE).symlink_to(Path("..") / "package" / UGWP_NGW_FILE)
         for item in sorted(package.iterdir()):
             if item.name.endswith(".TBL") or item.name.startswith("stream_list.atmosphere."):
                 (run / item.name).unlink(missing_ok=True)
@@ -1285,6 +1373,38 @@ def validate(trial):
                          f"{marker!r}")
     if has_steps and files_at(trial / "steps", plan["restart_template"]):
         raise ValueError("The short run wrote a restart file")
+
+    ugwp = plan.get("ugwp")
+    if ugwp:
+        # the init wrote the orographic statistics (every field of UGWP_ORO_FIELDS, one record, finite, not all
+        # zero); every model run reads that file, and NCAR's ugwp_limb_tau.nc with the non-stationary drag
+        oro = trial / "init" / ugwp["oro_file"]
+        if not oro.is_file() or oro.is_symlink():
+            raise ValueError(f"init/ did not write {ugwp['oro_file']}")
+        with nc.Dataset(oro) as data:
+            data.set_auto_maskandscale(False)
+            missing = [f for f in ugwp["oro_fields"] if f not in data.variables]
+            if missing:
+                raise ValueError(f"init/{ugwp['oro_file']} lacks {missing}")
+            if not data.variables["var2dls"][...].any() or not data.variables["var2dss"][...].any():
+                raise ValueError(f"init/{ugwp['oro_file']} holds a zero standard deviation field")
+        model_phases = [p for p in plan_phases(plan) if p not in INIT_CORE_PHASES + ("tables",)]
+        for phase in model_phases:
+            if (trial / phase / ugwp["oro_file"]).resolve() != oro.resolve():
+                raise ValueError(f"{phase}/{ugwp['oro_file']} does not read init/{ugwp['oro_file']}")
+            if ugwp.get("ngw_file") and (trial / phase / ugwp["ngw_file"]).resolve() != (
+                    trial / "package" / ugwp["ngw_file"]).resolve():
+                raise ValueError(f"{phase}/{ugwp['ngw_file']} does not read package/{ugwp['ngw_file']}")
+        diag_files = files_at(forecast, ugwp["diag_template"]) if ugwp["diags"] else []
+        if ugwp["diags"]:
+            every = ugwp["diag_interval_seconds"]
+            if offsets(diag_files, start) != [timedelta(seconds=s)
+                                              for s in range(0, plan["forecast_seconds"] + 1, every)]:
+                raise ValueError(f"forecast/ {[p.name for p in diag_files]} do not hold every {every} s")
+            if plan.get("restart_run") and not files_at(trial / RESTART_PHASE, ugwp["diag_template"]):
+                raise ValueError(f"{RESTART_PHASE}/ wrote no {ugwp['diag_template']}")
+    elif any(path.name.startswith("diag_ugwp.") for phase in plan_phases(plan) for path in (trial / phase).iterdir()):
+        raise ValueError("A case without the UGWP diagnostics wrote a diag_ugwp file")
 
     soundings = plan.get("soundings")
     if soundings:
