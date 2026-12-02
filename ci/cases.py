@@ -126,6 +126,10 @@ CASES = {
     # (ci/rgtha/README.md); the tables phase (THOMPSON_CASES), the restart every 12 h and a restart phase from 12:00
     # to 24:00 (RESTART_CASES), as RGOV.
     "RGTHA": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    # RGTHAG: RGTHA with NCAR's GOCART aerosol climatology QNWFA_QNIFA_SIGMA_MONTHLY.dat in the init's directory
+    # (GOCART_CASES, ci/rgtha/README.md): init_atmosphere's package mp_thompson_aers_in interpolates it into nwfa and
+    # nifa of the init file, which the model keeps ("climatological GOCART data") instead of its exponential profiles.
+    "RGTHAG": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
     # RGRE: RG's mesh and init with RGSST's package for 24 h and config_microp_re = true (ci/rgre/README.md: WSM6's
     # effective radii in RRTMG); the restart every 12 h and a restart phase from 12:00 to 24:00 (RESTART_CASES), as RGOV.
     "RGRE": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
@@ -244,7 +248,7 @@ PARALLEL_CASES = {"MWP2": ("MW", 2), "MWP4": ("MW", 4), "JWP2": ("JW", 2), "JWP4
 CASES.update({case: CASES[base] for case, (base, _) in PARALLEL_CASES.items()})
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
             "RGDEF", "RGDT", "RGL", "RGLR", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
-            "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGRE", "RGCPRE", "RGCPRRE", "RGCPTHA",
+            "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGTHAG", "RGRE", "RGCPRE", "RGCPRRE", "RGCPTHA",
             "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY", "RGSND", "RGCPSND", "RGKFSND", "RGOML", "RGCAM",
             "RGIAU", "RGUGWP", "RGNGW", "RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX", "RGOVLEL", "RGOVLXL",
             "RGMPT", "RGNMIC", "RGGRN", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT") + ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH") + ("RGURB",)
@@ -252,7 +256,7 @@ CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPRRE", "RGCPTHA"
             "RGCPLR", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT")
 # Cases whose microphysics is Thompson's and so run the tables phase: the convection_permitting cases and RGTHA
 # (mesoscale_reference with config_microp_scheme = 'mp_thompson_aerosols').
-THOMPSON_CASES = CP_CASES + ("RGTHA",)
+THOMPSON_CASES = CP_CASES + ("RGTHA", "RGTHAG")
 STATIC_CASES = ("RGVR", "RGVRL", "RGV48", "RGV48L")
 # Long cases: (forecast seconds, history interval seconds); one restart one step after the midpoint.
 LONG_CASES = {
@@ -280,6 +284,7 @@ LONG_CASES = {
     "RGSFC": (86400, 6 * 3600),
     "RGTDK": (86400, 6 * 3600),
     "RGTHA": (86400, 6 * 3600),
+    "RGTHAG": (86400, 6 * 3600),
     "RGRE": (86400, 6 * 3600),
     "RGCPRE": (86400, 3 * 3600),
     "RGLY": (86400, 3 * 3600),
@@ -309,7 +314,7 @@ LONG_CASES = {
 # is set, and the restart is the package's own (RGDEF: output_interval 1_00:00:00, written at the end of the 24 h;
 # RGSST: at 24:00 and at the end of its 48 h).
 DEFAULT_STREAM_CASES = ("RGDEF", "RGL", "RGLR", "RGSST", "RGOV", "RGOFF", "RGKF", "RGNMP", "RGCFT", "RGSFC", "RGTDK",
-                        "RGTHA", "RGRE", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGKFSND") + ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH") + ("RGURB",)
+                        "RGTHA", "RGTHAG", "RGRE", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGKFSND") + ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH") + ("RGURB",)
 # Long cases on the 163842-cell meshes run no 10-step bisection phase (their short case has it), so that the two
 # trials' forecasts fit in one runner job.
 NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR", "RGCPRRE", "RGLR", "RGCPLR", "RGLY",
@@ -356,6 +361,7 @@ RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "
                  "RGKF": (43200, 3 * 3600, 43200), "RGNMP": (43200, 3 * 3600, 43200),
                  "RGCFT": (43200, 3 * 3600, 43200), "RGSFC": (43200, 3 * 3600, 43200),
                  "RGTDK": (43200, 3 * 3600, 43200), "RGTHA": (43200, 3 * 3600, 43200),
+                 "RGTHAG": (43200, 3 * 3600, 43200),
                  "RGRE": (43200, 3 * 3600, 43200),
                  "RGLR": (54000, 3 * 3600, 54000), "RGCPLR": (54000, 3 * 3600, 54000),
                  "RGCPSST": (86400, 3 * 3600, 86400),
@@ -402,7 +408,7 @@ RG_PACKAGES.update({case: ("rgnmp", "x1.10242.graph.info") for case in ("RGNMA",
 RG_PACKAGES.update({"RGURB": ("rgurb", "x1.40962.graph.info")})
 RG_PACKAGES.update({"RGCFT": ("rgcft", "x1.10242.graph.info"), "RGSFC": ("rgsfc", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGTDK": ("rgtdk", "x1.10242.graph.info")})
-RG_PACKAGES.update({"RGTHA": ("rgtha", "x1.10242.graph.info")})
+RG_PACKAGES.update({"RGTHA": ("rgtha", "x1.10242.graph.info"), "RGTHAG": ("rgtha", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGRE": ("rgre", "x1.10242.graph.info"), "RGCPRE": ("rgcpre", "x1.10242.graph.info"),
                     "RGCPRRE": ("rgcpre", "x1.10242.graph.info")})
 RG_PACKAGES.update({case: (case.lower(), "x1.10242.graph.info") for case in ("RGCPSST", "RGCPOV", "RGCPOFF", "RGLY")})
@@ -628,6 +634,18 @@ LES_CASES = {
 SUPERCELL_CASES = ("SC",) + tuple(LES_CASES)
 
 
+# GOCART cases: NCAR's monthly GOCART aerosol climatology (the MPAS-Atmosphere download page's
+# QNWFA_QNIFA_SIGMA_MONTHLY.dat, a WPS intermediate file) sits in the init's run directory, so init_atmosphere case 7
+# turns on the package mp_thompson_aers_in (mpas_init_atm_core_interface.F:229-231) and init_atm_thompson_aerosols
+# interpolates it to the start date and the MPAS levels (mpas_init_atm_thompson_aerosols.F:34-80): the init file holds
+# nwfa and nifa (Registry.xml:602, 1167-1173). The model runs keep them (init_thompson_aerosols_forMPAS,
+# mpas_atmphys_init_microphysics.F:169-230, "climatological GOCART data"). The model runs do not read the file.
+GOCART_CASES = ("RGTHAG",)
+GOCART_FILE = "QNWFA_QNIFA_SIGMA_MONTHLY.dat"
+GOCART_LOG = ("--- initialize nwfa using the climatological GOCART data.",
+              "--- initialize nifa using the climatological GOCART data.")
+
+
 def met_name(case):
     return RG_MET_NAMES.get(case, RG_MET[1])
 CI_DIR = Path(__file__).resolve().parent
@@ -787,6 +805,8 @@ def stage_rg(case, downloads, package):
     for item in sorted((CI_DIR / directory).iterdir()):
         if item.name.startswith(PACKAGE_PREFIXES):
             shutil.copyfile(item, package / item.name)
+    if case in GOCART_CASES:
+        shutil.copyfile(downloads / GOCART_FILE, package / GOCART_FILE)
     if case in SOUNDING_CASES:
         shutil.copyfile(CI_DIR / SOUNDING_DIRS[case] / SOUNDING_LOCATIONS, package / SOUNDING_LOCATIONS)
         path = package / "namelist.atmosphere"
@@ -969,6 +989,10 @@ def prepare_one(case, downloads, build, trial):
         if nml_value(init_text, "config_met_prefix") + ":" + nml_value(init_text, "config_start_time")[:13] \
                 != met_name(case):
             raise ValueError("RG init namelist does not read " + met_name(case))
+    if case in GOCART_CASES:
+        if not (nml_value(init_text, "config_met_interp").lower().strip(".") in {"true", "t"}):
+            raise ValueError(f"{case} init must interpolate the first guess (mp_thompson_aers_in needs met_stage_out)")
+        (init / GOCART_FILE).symlink_to(Path("..") / "package" / GOCART_FILE)
     init_streams = ET.parse(init / "streams.init_atmosphere").getroot()
     if flat_name(stream(init_streams, "input").get("filename_template")) != init_input:
         raise ValueError(f"{case} init input is not {init_input}")
@@ -1059,6 +1083,8 @@ def prepare_one(case, downloads, build, trial):
             raise ValueError(f"{case} sounding interval {every} s is not a multiple of {dt} s")
         plan["soundings"] = {"interval_seconds": every, "stations": list(SOUNDING_CASES[case][1]),
                              "locations": SOUNDING_LOCATIONS}
+    if case in GOCART_CASES:
+        plan["gocart"] = {"file": GOCART_FILE, "log": list(GOCART_LOG)}
     if case in THOMPSON_CASES:
         plan.update(phases=list(CP_PHASES), thompson_tables=list(THOMPSON_TABLES))
         (trial / "tables").mkdir()
@@ -1588,6 +1614,34 @@ def validate(trial):
                 raise ValueError(f"{RESTART_PHASE}/ wrote no {ugwp['diag_template']}")
     elif any(path.name.startswith("diag_ugwp.") for phase in plan_phases(plan) for path in (trial / phase).iterdir()):
         raise ValueError("A case without the UGWP diagnostics wrote a diag_ugwp file")
+
+    gocart = plan.get("gocart")
+    if gocart:
+        import numpy
+
+        # init_atmosphere read the climatology (the package's copy) and wrote nwfa and nifa, finite and not all zero, so
+        # the cold-start model runs log the GOCART branch of init_thompson_aerosols_forMPAS for both aerosols (the
+        # restart run returns before it, mpas_atmphys_init_microphysics.F:142)
+        if (trial / "init" / gocart["file"]).resolve() != (trial / "package" / gocart["file"]).resolve():
+            raise ValueError(f"init/{gocart['file']} is not the package's copy")
+        init_log = (trial / "init" / "log.init_atmosphere.0000.out").read_text()
+        if "was not found in local directory" in init_log:
+            raise ValueError(f"init_atmosphere did not find {gocart['file']}")
+        with nc.Dataset(init_path) as data:
+            data.set_auto_maskandscale(False)
+            for name in ("nwfa", "nifa"):
+                if name not in data.variables:
+                    raise ValueError(f"{plan['init_file']} lacks {name}")
+                values = data.variables[name][...]
+                if not values.any() or not numpy.isfinite(values).all() or (values < 0).any():
+                    raise ValueError(f"{plan['init_file']} {name} is zero, negative or not finite")
+        for phase in (p for p in plan_phases(plan) if p in ("steps", "forecast")):
+            text = (trial / phase / "log.atmosphere.0000.out").read_text()
+            missing = [line for line in gocart["log"] if line not in text]
+            if missing:
+                raise ValueError(f"{phase}/log.atmosphere.0000.out lacks {missing}")
+    elif (trial / "init" / GOCART_FILE).exists():
+        raise ValueError(f"A case without GOCART_CASES has init/{GOCART_FILE}")
 
     soundings = plan.get("soundings")
     if soundings:

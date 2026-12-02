@@ -156,9 +156,10 @@ def stage_trial(trial, target):
     plan = json.loads((trial / "plan.json").read_text())
     # the limited-area cases' first-guess files (4 GB) are inputs of the `inputs` release, whose SHA-256 the receipt
     # lists (lbc_first_guess_sha256), and so are the SST-update cases' surface files (sfc_first_guess_sha256) and the
-    # IAU cases' second analysis (iau_first_guess_sha256); the package holds the rest
+    # IAU cases' second analysis (iau_first_guess_sha256), the GOCART cases' aerosol climatology (gocart_sha256); the
+    # package holds the rest
     skip = {plan["mesh"], *plan.get("lbc", {}).get("first_guess", []), *plan.get("sfc", {}).get("first_guess", []),
-            *plan.get("iau", {}).get("first_guess", [])}
+            *plan.get("iau", {}).get("first_guess", []), *([plan["gocart"]["file"]] if plan.get("gocart") else [])}
     for path in sorted(package.iterdir()):
         if path.name not in skip:
             shutil.copyfile(path, target / "package" / path.name)
@@ -308,6 +309,9 @@ def main():
             receipt["cases"][case]["ugwp_inputs_sha256"] = {
                 name: sha256(downloads / name)
                 for name in [plan["ugwp"]["topo"]] + ([plan["ugwp"]["ngw_file"]] if plan["ugwp"].get("ngw_file") else [])}
+        if plan.get("gocart"):
+            # NCAR's GOCART aerosol climatology, read by the init (ci/cases.py GOCART_CASES)
+            receipt["cases"][case]["gocart_sha256"] = {plan["gocart"]["file"]: sha256(downloads / plan["gocart"]["file"])}
         if plan.get("thompson_tables"):
             receipt["cases"][case]["thompson_tables_sha256"] = {
                 name: sha256(case_path / "tables" / name) for name in plan["thompson_tables"]}

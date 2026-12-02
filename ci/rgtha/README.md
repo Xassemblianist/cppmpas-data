@@ -51,3 +51,23 @@ MMM-physics `bl_mynn_subroutines.F90` mynn_tendencies, the qnc, qnwfa and qnifa 
 adds their tendencies (`mpas_atmphys_todynamics.F:414-422`). Grell-Freitas does not read the aerosols (its `ccn`
 is the constant 1500, `module_cu_gf.mpas.F:264`). `continuity.txt` compares the 24:00 checkpoint with the
 forecast's 24:00 history in the variables both hold.
+
+## RGTHAG: RGTHA with the GOCART aerosol climatology
+
+RGTHAG is RGTHA (the same package, tables, steps, 24 h forecast and restart phase from 12:00 to 24:00) with NCAR's
+monthly GOCART aerosol climatology `QNWFA_QNIFA_SIGMA_MONTHLY.dat` (the MPAS-Atmosphere download page,
+`https://www2.mmm.ucar.edu/projects/mpas/QNWFA_QNIFA_SIGMA_MONTHLY.dat`, a WPS intermediate file; input role
+`GOCART`) in the init's run directory (`ci/cases.py` `GOCART_CASES`).
+
+- init_atmosphere case 7 finds the file and turns on `mp_thompson_aers_in` (with `config_met_interp = true`,
+  `mpas_init_atm_core_interface.F:229-231`); `init_atm_thompson_aerosols` interpolates the climatology horizontally
+  to the mesh and, to the start date and MPAS's levels, vertically (`mpas_init_atm_thompson_aerosols.F:34-80`). The
+  init file then holds `nwfa` and `nifa` (`Registry.xml:602, 1167-1173`); the climatology itself
+  (`*_gocart_clim`) is not written.
+- The cold-start model runs find both aerosols non-zero and keep them (`init_thompson_aerosols_forMPAS`, "initialize
+  nwfa / nifa using the climatological GOCART data", `mpas_atmphys_init_microphysics.F:169-230`); `nwfa2d` is
+  computed from the lowest level as in RGTHA. The restart reads everything from the checkpoint.
+- `validate` checks that the init read the package's copy of the file, that `nwfa` and `nifa` in the init file are
+  finite, non-negative and not all zero, and that the steps and forecast logs report the GOCART branch for both.
+- The reference archive leaves the 225 MB file out of `package/`; `provenance.json` records its SHA-256
+  (`gocart_sha256`).
