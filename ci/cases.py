@@ -237,6 +237,15 @@ CASES = {
     # generated default namelist and streams on x1.40962, RG120's init), because x1.10242 has no urban cell (MODIS
     # category 13) and x1.40962 has six; 24 h, the restart every 12 h and a restart phase from 12:00 to 24:00.
     "RGURB": (7, "x1.40962_static.tar.gz", "x1.40962.static.nc"),
+    # The single schemes switched off (OPTION_CASES; ci/rgoffsw/README.md): one scheme option set to 'off' on RG24's
+    # package (mesoscale_reference: RGXLW the longwave radiation, RGXSW the shortwave radiation, RGXPBL the PBL, RGXMP
+    # the microphysics, RGXLSM the land surface) or on RGCP24's (convection_permitting with the tables phase: the same
+    # five as RGCPXLW ... RGCPXLSM, and RGCPXSFC the surface layer, which physics_namelist_check sets back to 'sf_mynn'
+    # with bl_mynn, mpas_atmphys_control.F:280-282). Steps 0-10 and a 6 h forecast with history every 3 h. The
+    # surface layer 'off' with mesoscale_reference has no case: MPAS stops (YSU needs an MM5 surface layer, :283-288).
+    # RGMY2: config_mynn_closure = 2.0 on RGCP24's package (MYNN_CASES), as RGMYL's 3.0.
+    **{case: (7, "x1.10242_static.tar.gz", "x1.10242.static.nc")
+       for case in ("RGXLW", "RGXSW", "RGXPBL", "RGXMP", "RGXLSM", "RGCPXLW", "RGCPXSW", "RGCPXPBL", "RGCPXMP", "RGCPXLSM", "RGCPXSFC", "RGMY2")},
 }
 # Multi-rank cases: (the one-rank case whose package, init and run directories they reproduce, the number of MPI ranks
 # of its atmosphere_model runs). Only the model phases (steps, forecast, restart) run on that many ranks; the init (init_atmosphere)
@@ -266,10 +275,12 @@ RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG
             "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY", "RGSND", "RGCPSND", "RGKFSND", "RGOML", "RGCAM",
             "RGIAU", "RGUGWP", "RGNGW", "RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX", "RGOVLEL", "RGOVLXL",
             "RGMPT", "RGNMIC", "RGGRN", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT") + ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH") + ("RGURB",) + (
-            "RGCPKF", "RGCPTDK", "RGCPNTK", "RGCPNMP", "RGCPCFT", "RGCPCAM") + ("RGCPYSU", "RGCPYSO", "RGMYNN")
+            "RGCPKF", "RGCPTDK", "RGCPNTK", "RGCPNMP", "RGCPCFT", "RGCPCAM") + ("RGCPYSU", "RGCPYSO", "RGMYNN") + (
+            "RGXLW", "RGXSW", "RGXPBL", "RGXMP", "RGXLSM", "RGCPXLW", "RGCPXSW", "RGCPXPBL", "RGCPXMP", "RGCPXLSM", "RGCPXSFC", "RGMY2")
 CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPRRE", "RGCPTHA", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPSND", "RGCPL",
             "RGCPLR", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT") + (
-            "RGCPKF", "RGCPTDK", "RGCPNTK", "RGCPNMP", "RGCPCFT", "RGCPCAM") + ("RGCPYSU", "RGCPYSO")
+            "RGCPKF", "RGCPTDK", "RGCPNTK", "RGCPNMP", "RGCPCFT", "RGCPCAM") + ("RGCPYSU", "RGCPYSO") + (
+            "RGCPXLW", "RGCPXSW", "RGCPXPBL", "RGCPXMP", "RGCPXLSM", "RGCPXSFC", "RGMY2")
 # Cases whose microphysics is Thompson's and so run the tables phase: the convection_permitting cases and RGTHA
 # (mesoscale_reference with config_microp_scheme = 'mp_thompson_aerosols').
 THOMPSON_CASES = CP_CASES + ("RGTHA", "RGTHAG")
@@ -327,6 +338,7 @@ LONG_CASES = {
     "RGCPOFF": (86400, 6 * 3600),
     **{case: (86400, 6 * 3600) for case in ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH")},
     "RGURB": (86400, 6 * 3600),
+    **{case: (6 * 3600, 3 * 3600) for case in ("RGXLW", "RGXSW", "RGXPBL", "RGXMP", "RGXLSM", "RGCPXLW", "RGCPXSW", "RGCPXPBL", "RGCPXMP", "RGCPXLSM", "RGCPXSFC", "RGMY2")},
 }
 # Cases whose forecast runs the package's streams.atmosphere unchanged (the generated defaults): no stream interval
 # is set, and the restart is the package's own (RGDEF: output_interval 1_00:00:00, written at the end of the 24 h;
@@ -417,7 +429,8 @@ RG_PACKAGES = {case: ("rg", "x1.10242.graph.info") for case in ("RG", "RG24", "R
                                                                  "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT",
                                                                  "RGCPTHA", "RGCPKF", "RGCPTDK", "RGCPNTK",
                                                                  "RGCPNMP", "RGCPCFT", "RGCPCAM",
-                                                                 "RGCPYSU", "RGCPYSO", "RGMYNN")}
+                                                                 "RGCPYSU", "RGCPYSO", "RGMYNN",
+                                                                 "RGXLW", "RGXSW", "RGXPBL", "RGXMP", "RGXLSM", "RGCPXLW", "RGCPXSW", "RGCPXPBL", "RGCPXMP", "RGCPXLSM", "RGCPXSFC", "RGMY2")}
 RG_PACKAGES.update({case: ("rg60", "x1.163842.graph.info") for case in ("RG60", "RG60L")})
 RG_PACKAGES.update({case: ("rgvr", "x4.163842.graph.info") for case in ("RGVR", "RGVRL")})
 RG_PACKAGES.update({case: ("rg120", "x1.40962.graph.info") for case in ("RG120", "RG120L", "RGCP120")})
@@ -604,6 +617,12 @@ OPTION_CASES = {
     "RGCPYSU": (("config_pbl_scheme", "'bl_ysu'"), ("config_sfclayer_scheme", "'sf_monin_obukhov_rev'")),
     "RGCPYSO": (("config_pbl_scheme", "'bl_ysu'"), ("config_sfclayer_scheme", "'sf_monin_obukhov'")),
     "RGMYNN": (("config_pbl_scheme", "'bl_mynn'"),),
+    # the single schemes switched off (ci/rgoffsw/README.md): RGX* with mesoscale_reference, RGCPX* with CP_NAMELIST
+    **{case: ((key, "'off'"),) for prefix in ("RGX", "RGCPX") for case, key in (
+        (prefix + "LW", "config_radt_lw_scheme"), (prefix + "SW", "config_radt_sw_scheme"),
+        (prefix + "PBL", "config_pbl_scheme"), (prefix + "MP", "config_microp_scheme"),
+        (prefix + "LSM", "config_lsm_scheme"))},
+    "RGCPXSFC": (("config_sfclayer_scheme", "'off'"),),
 }
 
 # MYNN option cases: the config_mynn_* values of MPAS's MYNN PBL scheme (mpas_atmphys_driver_pbl.F:854-871,
@@ -630,6 +649,8 @@ MYNN_CASES = {
     "RGMYC": (("config_mynn_edmf", "0"), ("config_mynn_mixclouds", "0")),
     "RGMYD": (("config_mynn_edmf_dd", "1"),),
     "RGMYT": (("config_mynn_tkeadvect", "true"),),
+    # RGMY2: closure 2.0, which bl_mynn_subroutines.F90 compares only with 2.5 and 3.0 (ci/rgoffsw/README.md)
+    "RGMY2": (("config_mynn_closure", "2.0"),),
 }
 # The MYNN fields of diag_physics (Registry.xml:2785-2884) the MYNN cases add to the history stream: the restart
 # fields and the TKE budget (dqke, qwt, qshear, qbuoy, qdiss), which no default stream writes.
