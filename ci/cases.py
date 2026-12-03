@@ -153,6 +153,12 @@ CASES = {
     # CAM longwave and shortwave radiation in place of RRTMG (CAM_CASES), with RGCAM's restart at 12:00.
     **{case: (7, "x1.10242_static.tar.gz", "x1.10242.static.nc")
        for case in ("RGCPKF", "RGCPTDK", "RGCPNTK", "RGCPNMP", "RGCPCFT", "RGCPCAM")},
+    # The PBL / surface-layer pairs not run by a suite (ci/rgpbl/README.md): RGCPYSU and RGCPYSO are RGCP24 with the
+    # YSU PBL and an MM5 surface layer (mpas_atmphys_control.F:300-307 refuses YSU with any other one): RGCPYSU the
+    # revised one (sf_monin_obukhov_rev), RGCPYSO the original one (sf_monin_obukhov); RGMYNN is RG24 (mesoscale_reference)
+    # with the MYNN PBL, which takes the MYNN surface layer whatever config_sfclayer_scheme says (:298-299). Each with
+    # steps 0-10, the 24 h forecast and the restart phase from the 12:10 checkpoint to 24:00 (OPTION_CASES).
+    **{case: (7, "x1.10242_static.tar.gz", "x1.10242.static.nc") for case in ("RGCPYSU", "RGCPYSO", "RGMYNN")},
     # RGCPSST, RGCPOV and RGCPOFF: RGSST, RGOV and RGOFF with config_physics_suite = 'convection_permitting' (CP_NAMELIST)
     # and the tables phase; RGCPOFF leaves out config_ysu_pblmix, which only YSU reads (mpas_atmphys_driver_pbl.F:
     # 382-393), so it switches off the convection, the GWDO and the cloud fraction and the two albedo options
@@ -260,10 +266,10 @@ RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG
             "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY", "RGSND", "RGCPSND", "RGKFSND", "RGOML", "RGCAM",
             "RGIAU", "RGUGWP", "RGNGW", "RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX", "RGOVLEL", "RGOVLXL",
             "RGMPT", "RGNMIC", "RGGRN", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT") + ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH") + ("RGURB",) + (
-            "RGCPKF", "RGCPTDK", "RGCPNTK", "RGCPNMP", "RGCPCFT", "RGCPCAM")
+            "RGCPKF", "RGCPTDK", "RGCPNTK", "RGCPNMP", "RGCPCFT", "RGCPCAM") + ("RGCPYSU", "RGCPYSO", "RGMYNN")
 CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPRRE", "RGCPTHA", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPSND", "RGCPL",
             "RGCPLR", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT") + (
-            "RGCPKF", "RGCPTDK", "RGCPNTK", "RGCPNMP", "RGCPCFT", "RGCPCAM")
+            "RGCPKF", "RGCPTDK", "RGCPNTK", "RGCPNMP", "RGCPCFT", "RGCPCAM") + ("RGCPYSU", "RGCPYSO")
 # Cases whose microphysics is Thompson's and so run the tables phase: the convection_permitting cases and RGTHA
 # (mesoscale_reference with config_microp_scheme = 'mp_thompson_aerosols').
 THOMPSON_CASES = CP_CASES + ("RGTHA", "RGTHAG")
@@ -307,6 +313,7 @@ LONG_CASES = {
     "RGCPRRE": (86400, 3 * 3600),
     "RGCPTHA": (86400, 3 * 3600),
     **{case: (86400, 3 * 3600) for case in ("RGCPKF", "RGCPTDK", "RGCPNTK", "RGCPNMP", "RGCPCFT", "RGCPCAM")},
+    **{case: (86400, 3 * 3600) for case in ("RGCPYSU", "RGCPYSO", "RGMYNN")},
     "RGUGWP": (86400, 3 * 3600),
     "RGNGW": (86400, 3 * 3600),
     **{case: (6 * 3600, 3 * 3600) for case in ("RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX", "RGOVLEL", "RGOVLXL",
@@ -370,6 +377,8 @@ RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "
                  # the single scheme changes with convection_permitting restart as RGCPTHA does; RGCPCAM as RGCAM
                  **{case: (42600, 3 * 3600, 42600) for case in ("RGCPKF", "RGCPTDK", "RGCPNTK", "RGCPNMP", "RGCPCFT")},
                  "RGCPCAM": (43200, 3 * 3600, 43200),
+                 # the PBL / surface-layer pairs restart as RGCPTHA does
+                 **{case: (42600, 3 * 3600, 42600) for case in ("RGCPYSU", "RGCPYSO", "RGMYNN")},
                  "RGSST": (86400, 3 * 3600, 86400),
                  "RGOV": (43200, 3 * 3600, 43200), "RGOFF": (43200, 3 * 3600, 43200),
                  "RGKF": (43200, 3 * 3600, 43200), "RGNMP": (43200, 3 * 3600, 43200),
@@ -407,7 +416,8 @@ RG_PACKAGES = {case: ("rg", "x1.10242.graph.info") for case in ("RG", "RG24", "R
                                                                  "RGOVLEL", "RGOVLXL", "RGMPT", "RGNMIC", "RGGRN",
                                                                  "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT",
                                                                  "RGCPTHA", "RGCPKF", "RGCPTDK", "RGCPNTK",
-                                                                 "RGCPNMP", "RGCPCFT", "RGCPCAM")}
+                                                                 "RGCPNMP", "RGCPCFT", "RGCPCAM",
+                                                                 "RGCPYSU", "RGCPYSO", "RGMYNN")}
 RG_PACKAGES.update({case: ("rg60", "x1.163842.graph.info") for case in ("RG60", "RG60L")})
 RG_PACKAGES.update({case: ("rgvr", "x4.163842.graph.info") for case in ("RGVR", "RGVRL")})
 RG_PACKAGES.update({case: ("rg120", "x1.40962.graph.info") for case in ("RG120", "RG120L", "RGCP120")})
@@ -590,6 +600,10 @@ OPTION_CASES = {
     "RGCPNTK": (("config_convection_scheme", "'cu_ntiedtke'"),),
     "RGCPNMP": (("config_lsm_scheme", "'sf_noahmp'"),),
     "RGCPCFT": (("config_radt_cld_scheme", "'cld_fraction_thompson'"),),
+    # the PBL / surface-layer pairs (ci/rgpbl/README.md): RGCPYSU and RGCPYSO with CP_NAMELIST, RGMYNN on RG24's package
+    "RGCPYSU": (("config_pbl_scheme", "'bl_ysu'"), ("config_sfclayer_scheme", "'sf_monin_obukhov_rev'")),
+    "RGCPYSO": (("config_pbl_scheme", "'bl_ysu'"), ("config_sfclayer_scheme", "'sf_monin_obukhov'")),
+    "RGMYNN": (("config_pbl_scheme", "'bl_mynn'"),),
 }
 
 # MYNN option cases: the config_mynn_* values of MPAS's MYNN PBL scheme (mpas_atmphys_driver_pbl.F:854-871,
