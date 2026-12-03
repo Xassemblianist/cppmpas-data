@@ -867,3 +867,22 @@ restart phase from 12:00 to 24:00.
 
 - The Intel run: rgurb-002 46913317447.
 - `refcompare` -001 against -002 (run 46972628006): 363 files, 38 NetCDF, 0 differences.
+
+## UGWP gravity-wave drag references (config_gwdo_scheme = 'bl_ugwp_gwdo')
+
+RGUGWP and RGNGW (ci/rgugwp/README.md) are RG24's package with the NOAA-GSL UGWP drag; the init writes
+`x1.10242.ugwp_oro_data.nc` from NCAR's `topo_ugwp` data (`config_native_gwd_gsl_static = true`); RGNGW adds
+`config_ngw_scheme = true` (NCAR's `ugwp_limb_tau.nc`) and `config_ugwp_diags = true`. Steps 0-10, the 24 h forecast
+and the restart phase from 12:10 to 24:00. Same build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgugwp-001` | RGUGWP | 46795859928 | AMD EPYC 7763 | 2750593341 B (2 parts) | `60ff49970f9b4e5e73081ad84694187285427d9efc462fc1727a7686fb60abcf` |
+| `mpas842-dbl-rgugwp-002` | RGUGWP | 46792011307 | Intel Xeon 6975P-C | 2750593503 B (2 parts) | `92b46c15a1605d1cc4dee3ee044c44eb4d428d80663515489d0535c38dcf9f1c` |
+| `mpas842-dbl-rgngw-001` | RGNGW | 46804285472 | AMD EPYC 9V45 | 2793796259 B (2 parts) | `f4863080651a3acc8311cd4b30e5bb952ec6f6103360f718ebe73d5b779243e3` |
+| `mpas842-dbl-rgngw-002` | RGNGW | 46792020786 | Intel Xeon 6975P-C | 2793794275 B (2 parts) | `6e0a2042335b6147608943a6ee0d94d1f8c996c075fcb0ce8103830b13db2a6b` |
+
+- rgugwp-001 = rgugwp-002 (`refcompare` run 47112430698): 351 files, 40 NetCDF, 0 differences.
+- rgngw-001 = rgngw-002 (`refcompare` run 47112437768): 361 files, 48 NetCDF, every output identical; its two
+  differences are the recipe snapshot files `ci/rgmpg/README.md` and `ci/rgovl/README.md`, which main gained between
+  the two dispatches (only rgngw-001's snapshot has them).
