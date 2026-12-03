@@ -886,3 +886,44 @@ and the restart phase from 12:10 to 24:00. Same build asset:
 - rgngw-001 = rgngw-002 (`refcompare` run 47112437768): 361 files, 48 NetCDF, every output identical; its two
   differences are the recipe snapshot files `ci/rgmpg/README.md` and `ci/rgovl/README.md`, which main gained between
   the two dispatches (only rgngw-001's snapshot has them).
+
+## Single schemes off and MYNN closure 2.0
+
+RGXLW, RGXMP, RGXLSM (RG24's package) and RGCPXLW, RGCPXMP, RGCPXLSM (RGCP24's) switch one scheme off; RGMY2 sets
+`config_mynn_closure = 2.0` on RGCP24's package (ci/rgoffsw/README.md). The init, steps 0-10 and a 6 h forecast. Same
+build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgxlw-001` | RGXLW (RG24, longwave radiation off; 6 h) | 47221947808 | AMD (AuthenticAMD) | 1633186108 B (1 part) | `68d7eb1eafe2abedd9b1e3f7577119875e50a015d5825e0bcb58d282c0ba42cd` |
+| `mpas842-dbl-rgxlw-002` | RGXLW (RG24, longwave radiation off; 6 h) | 47221033449 | Intel (GenuineIntel) | 1633186015 B (1 part) | `4e99b4243db64aab4fa38955c1eb500434f717a2f8a29f876b9609a3c4e5b7a1` |
+| `mpas842-dbl-rgxmp-001` | RGXMP (RG24, microphysics off; 6 h) | 47223054266 | AMD (AuthenticAMD) | 1734195682 B (1 part) | `02227b78ceaa885b47352bb1985200708eab2772fd0fb1eebf73d8faa9a175d8` |
+| `mpas842-dbl-rgxmp-002` | RGXMP (RG24, microphysics off; 6 h) | 47223206137 | Intel (GenuineIntel) | 1734195797 B (1 part) | `16ecae0c74da98bf230bea5791ee0d97eedf3b905eb56c28a84477a6a46e8462` |
+| `mpas842-dbl-rgxlsm-001` | RGXLSM (RG24, land surface off; 6 h) | 47220925544 | AMD (AuthenticAMD) | 1644409535 B (1 part) | `ab2fc37d6663397ab004b03397833a9810c48dac07c59a93fb9d655871a76cf3` |
+| `mpas842-dbl-rgxlsm-002` | RGXLSM (RG24, land surface off; 6 h) | 47222185640 | Intel (GenuineIntel) | 1644409535 B (1 part) | `ff1fc6f75bbf81caf6282f4c75790109533035d56095c314110594a18aae1981` |
+| `mpas842-dbl-rgcpxlw-001` | RGCPXLW (RGCP24, longwave radiation off; 6 h) | 47225055757 | AMD (AuthenticAMD) | 1893506614 B (1 part) | `29cadaf52efa3c78f03b7813acff73f47c069239bade078df96e7bfe511cab76` |
+| `mpas842-dbl-rgcpxlw-002` | RGCPXLW (RGCP24, longwave radiation off; 6 h) | 47224193064 | Intel (GenuineIntel) | 1893506692 B (1 part) | `2a97aed363789376039eb6382591750ea766794bfd4882e4dd13be2fb9af0c6c` |
+| `mpas842-dbl-rgcpxmp-001` | RGCPXMP (RGCP24, microphysics off; 6 h) | 47225979910 | AMD (AuthenticAMD) | 1960749176 B (1 part) | `7c7a1de779d6e810249a8d40779f1d2fb50510ae850d58046e2af73c05c8fbcb` |
+| `mpas842-dbl-rgcpxmp-002` | RGCPXMP (RGCP24, microphysics off; 6 h) | 47224218069 | Intel (GenuineIntel) | 1960749301 B (1 part) | `eceb947931f458110d79e90843f94a3f750db9d7e2799ef0b69feaa6c638b855` |
+| `mpas842-dbl-rgcpxlsm-001` | RGCPXLSM (RGCP24, land surface off; 6 h) | 47225105544 | AMD (AuthenticAMD) | 1905155615 B (1 part) | `4b377a5b27cf5f31a8a87d81fef81a831fc6857f1795727076bfefeb5fdfe194` |
+| `mpas842-dbl-rgcpxlsm-002` | RGCPXLSM (RGCP24, land surface off; 6 h) | 47224230361 | Intel (GenuineIntel) | 1905155710 B (1 part) | `43a29c8aafd16309861f967360c575ccd1d1e2acec2ec5caae429b7086d46649` |
+| `mpas842-dbl-rgmy2-001` | RGMY2 (RGCP24, config_mynn_closure = 2.0; 6 h) | 47223161349 | AMD (AuthenticAMD) | 1955381792 B (1 part) | `d686ed170d2a6182d402d064fe85c511d07991eb67281f352315ac4ed2c8ea38` |
+| `mpas842-dbl-rgmy2-002` | RGMY2 (RGCP24, config_mynn_closure = 2.0; 6 h) | 47225163221 | Intel (GenuineIntel) | 1955381861 B (1 part) | `5de8ece4f2016baf70b7588acbe97130957e61d78905f1958cfc43f7fa81c9df` |
+
+- Each run's two trials were identical.
+- rgxlw-001 = rgxlw-002 (`refcompare` run 47225836561): 340 files, 20 NetCDF, 0 differences.
+- rgxmp-001 = rgxmp-002 (`refcompare` run 47226334486): 340 files, 20 NetCDF, 0 differences.
+- rgxlsm-001 = rgxlsm-002 (`refcompare` run 47225841195): 340 files, 20 NetCDF, 0 differences.
+- rgcpxlw-001 = rgcpxlw-002 (`refcompare` run 47229701826): 345 files, 20 NetCDF, 0 differences.
+- rgcpxmp-001 = rgcpxmp-002 (`refcompare` run 47230751752): 345 files, 20 NetCDF, 0 differences.
+- rgcpxlsm-001 = rgcpxlsm-002 (`refcompare` run 47229661869): 345 files, 20 NetCDF, 0 differences.
+- rgmy2-001 = rgmy2-002 (`refcompare` run 47229667209): 345 files, 20 NetCDF, 0 differences.
+- No release: MPAS 8.4.2 stops with SIGSEGV in the first physics step of the steps phase with
+  - the shortwave radiation off, RGXSW and RGCPXSW (runs 47220882877, 47221047159, 47223094061, 47223252892): in
+    `rrtmg_lwrad`, whose `xlat = xlat_p` (mpas_atmphys_driver_radiation_lw.F:871) only `allocate_radiation_sw`
+    (mpas_atmphys_driver_radiation_sw.F:125) and the `cam_lw` branch of `allocate_radiation_lw` (:162) allocate;
+  - the PBL off, RGXPBL and RGCPXPBL (runs 47220896958, 47224174359, 47222042618, 47225149821): in `driver_gwdo`, which
+    copies `kpbl` (mpas_atmphys_driver_gwdo.F:520-534) that only the PBL writes;
+  - the surface layer off with `bl_mynn`, RGCPXSFC (runs 47222103135, 47224242843): in `sfclayer_from_MPAS`; MPAS runs
+    `sf_mynn` (mpas_atmphys_control.F:280-281) but the `sfclayer` package, active from the namelist's value, leaves its
+    fields unallocated.
