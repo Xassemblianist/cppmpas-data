@@ -145,6 +145,14 @@ CASES = {
     # change, ci/rgtha/README.md), then the restart phase from the 12:10 checkpoint to 24:00 (RESTART_CASES), as RGOML.
     # The MYNN PBL mixes the aerosol scalars nc, nifa and nwfa.
     "RGCPTHA": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    # RGCPTHAG: RGCPTHA with RGTHAG's init (NCAR's GOCART aerosol climatology in the init's directory, GOCART_CASES):
+    # the convection_permitting runs keep the init's nwfa and nifa, then the restart phase from the 12:10 checkpoint
+    # to 24:00, as RGCPTHA (ci/rgtha/README.md).
+    "RGCPTHAG": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
+    # RGXT: RG with config_dt = 588 s and a forecast of 24:10:24 with history at its start and end (ci/rgxt/README.md):
+    # the first radiation step after one day (86436 s) is at a time whose minutes are not exact, where MPAS's
+    # xtime_s (the seconds since the start modulo one day, mpas_atm_core.F:1027-1029) matters.
+    "RGXT": (7, "x1.10242_static.tar.gz", "x1.10242.static.nc"),
     # The single scheme changes with convection_permitting (ci/rgcpsc/README.md): RGCP24 (RG's package with
     # CP_NAMELIST, the tables phase, steps 0-10 and the 24 h forecast with history every 3 h) with one scheme option
     # added to &physics after config_physics_suite, then the restart phase to 24:00, as RGCPTHA. RGCPKF: Kain-Fritsch,
@@ -265,19 +273,19 @@ PARALLEL_CASES = {"MWP2": ("MW", 2), "MWP4": ("MW", 4), "JWP2": ("JW", 2), "JWP4
                   # config_microp_re (RGRE, RGCPRE and its restart RGCPRRE), the override sets (RGSST with its sfc phase
                   # on one rank, RGOV, RGOFF and their convection_permitting variants) and the soundings with
                   # convection_permitting (RGCPSND), each with every model run on 4 ranks
-                  **{f"{base}P4": (base, 4) for base in ("RGKF", "RGNMP", "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGRE",
+                  **{f"{base}P4": (base, 4) for base in ("RGKF", "RGNMP", "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGTHAG", "RGRE",
                                                           "RGCPRE", "RGCPRRE", "RGSST", "RGOV", "RGOFF", "RGCPSST",
                                                           "RGCPOV", "RGCPOFF", "RGCPSND")}}
 CASES.update({case: CASES[base] for case, (base, _) in PARALLEL_CASES.items()})
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
             "RGDEF", "RGDT", "RGL", "RGLR", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
-            "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGTHAG", "RGRE", "RGCPRE", "RGCPRRE", "RGCPTHA",
+            "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGTHAG", "RGRE", "RGCPRE", "RGCPRRE", "RGCPTHA", "RGCPTHAG", "RGXT",
             "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPL", "RGCPLR", "RGLY", "RGSND", "RGCPSND", "RGKFSND", "RGOML", "RGCAM",
             "RGIAU", "RGUGWP", "RGNGW", "RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX", "RGOVLEL", "RGOVLXL",
             "RGMPT", "RGNMIC", "RGGRN", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT") + ("RGNMA", "RGNMB", "RGNMC", "RGNMD", "RGNME", "RGNMF", "RGNMG", "RGNMH") + ("RGURB",) + (
             "RGCPKF", "RGCPTDK", "RGCPNTK", "RGCPNMP", "RGCPCFT", "RGCPCAM") + ("RGCPYSU", "RGCPYSO", "RGMYNN") + (
             "RGXLW", "RGXSW", "RGXPBL", "RGXMP", "RGXLSM", "RGCPXLW", "RGCPXSW", "RGCPXPBL", "RGCPXMP", "RGCPXLSM", "RGCPXSFC", "RGMY2")
-CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPRRE", "RGCPTHA", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPSND", "RGCPL",
+CP_CASES = ("RGCP", "RGCP24", "RGCPR", "RGCP120", "RGCPRE", "RGCPRRE", "RGCPTHA", "RGCPTHAG", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCPSND", "RGCPL",
             "RGCPLR", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYD", "RGMYT") + (
             "RGCPKF", "RGCPTDK", "RGCPNTK", "RGCPNMP", "RGCPCFT", "RGCPCAM") + ("RGCPYSU", "RGCPYSO") + (
             "RGCPXLW", "RGCPXSW", "RGCPXPBL", "RGCPXMP", "RGCPXLSM", "RGCPXSFC", "RGMY2")
@@ -323,6 +331,9 @@ LONG_CASES = {
     "RGIAU": (43200, 3 * 3600),
     "RGCPRRE": (86400, 3 * 3600),
     "RGCPTHA": (86400, 3 * 3600),
+    "RGCPTHAG": (86400, 3 * 3600),
+    # RGXT: 148 steps of 588 s, history at the start and the end (ci/rgxt/README.md)
+    "RGXT": (87024, 87024),
     **{case: (86400, 3 * 3600) for case in ("RGCPKF", "RGCPTDK", "RGCPNTK", "RGCPNMP", "RGCPCFT", "RGCPCAM")},
     **{case: (86400, 3 * 3600) for case in ("RGCPYSU", "RGCPYSO", "RGMYNN")},
     "RGUGWP": (86400, 3 * 3600),
@@ -385,7 +396,7 @@ NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR", "RGCPRRE"
 # of the forecast lies in March).
 RESTART_CASES = {"RGR": (6000, 3000, None), "RGR24": (42600, 3 * 3600, 42600), "RGCPR": (42600, 3 * 3600, 42600),
                  "RGCPRRE": (42600, 3 * 3600, 42600), "RGOML": (42600, 3 * 3600, 42600),
-                 "RGCPTHA": (42600, 3 * 3600, 42600),
+                 "RGCPTHA": (42600, 3 * 3600, 42600), "RGCPTHAG": (42600, 3 * 3600, 42600),
                  # the single scheme changes with convection_permitting restart as RGCPTHA does; RGCPCAM as RGCAM
                  **{case: (42600, 3 * 3600, 42600) for case in ("RGCPKF", "RGCPTDK", "RGCPNTK", "RGCPNMP", "RGCPCFT")},
                  "RGCPCAM": (43200, 3 * 3600, 43200),
@@ -447,6 +458,7 @@ RG_PACKAGES.update({"RGURB": ("rgurb", "x1.40962.graph.info")})
 RG_PACKAGES.update({"RGCFT": ("rgcft", "x1.10242.graph.info"), "RGSFC": ("rgsfc", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGTDK": ("rgtdk", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGTHA": ("rgtha", "x1.10242.graph.info"), "RGTHAG": ("rgtha", "x1.10242.graph.info")})
+RG_PACKAGES.update({"RGCPTHAG": ("rg", "x1.10242.graph.info"), "RGXT": ("rgxt", "x1.10242.graph.info")})
 RG_PACKAGES.update({"RGRE": ("rgre", "x1.10242.graph.info"), "RGCPRE": ("rgcpre", "x1.10242.graph.info"),
                     "RGCPRRE": ("rgcpre", "x1.10242.graph.info")})
 RG_PACKAGES.update({case: (case.lower(), "x1.10242.graph.info") for case in ("RGCPSST", "RGCPOV", "RGCPOFF", "RGLY")})
@@ -606,6 +618,7 @@ OPTION_CASES = {
     "RGGRN": (("config_greeness_update", "'05:00:00'"),),
     # RGCPTHA (RGCP24's package with CP_NAMELIST): RGTHA's microphysics in place of the suite's Thompson scheme
     "RGCPTHA": (("config_microp_scheme", "'mp_thompson_aerosols'"),),
+    "RGCPTHAG": (("config_microp_scheme", "'mp_thompson_aerosols'"),),
     # the single scheme changes of mesoscale_reference (RGKF, RGTDK, RGNMP, RGCFT) and the suite's New Tiedtke, each
     # in place of convection_permitting's own scheme (RGCP24's package with CP_NAMELIST; ci/rgcpsc/README.md)
     "RGCPKF": (("config_convection_scheme", "'cu_kain_fritsch'"),),
@@ -698,7 +711,7 @@ SUPERCELL_CASES = ("SC",) + tuple(LES_CASES)
 # interpolates it to the start date and the MPAS levels (mpas_init_atm_thompson_aerosols.F:34-80): the init file holds
 # nwfa and nifa (Registry.xml:602, 1167-1173). The model runs keep them (init_thompson_aerosols_forMPAS,
 # mpas_atmphys_init_microphysics.F:169-230, "climatological GOCART data"). The model runs do not read the file.
-GOCART_CASES = ("RGTHAG",)
+GOCART_CASES = ("RGTHAG", "RGCPTHAG")
 GOCART_FILE = "QNWFA_QNIFA_SIGMA_MONTHLY.dat"
 GOCART_LOG = ("--- initialize nwfa using the climatological GOCART data.",
               "--- initialize nifa using the climatological GOCART data.")

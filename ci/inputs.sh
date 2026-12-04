@@ -11,18 +11,18 @@ dest=${2:?download directory required}
 shift 2
 case "$mode" in
     build) roles=(build) ;;
-    cases)   # RG24, RGR, RGR24, RGCP, RGCP24, RGCPR, RGOV, RGOFF, RGKF, RGNMP, RGCFT, RGSFC, RGTDK, RGTHA, RGRE, RGCPRE, RGCPRRE, RGCPTHA, RGCPKF, RGCPTDK, RGCPNTK, RGCPNMP, RGCPCFT, RGCPCAM, RGCPYSU, RGCPYSO, RGMYNN, RGCPOV, RGCPOFF, RGLY, RGSND, RGCPSND, RGKFSND, RGOML, RGCAM and the single-option cases RGOVLN ... RGGRN and the Noah-MP option cases RGNMA ... RGNMH and the scheme-off cases RGXLW ... RGCPXSFC and RGMY2 use RG's inputs; the larger-mesh cases also RG's first-guess file; RGDEF, RGDT, RGCP120 and RGURB are RG120's; RGL, RGLR, RGCPL and RGCPLR add the regional static archive, the region tool and the 6-hourly first guess; RGSST and RGCPSST add RGSST's 6-hourly surface files; RGIAU adds RGL's inputs for its 06 UTC analysis; RGUGWP and RGNGW add NCAR's topo_ugwp data set and ugwp_limb_tau.nc; RGTHAG adds NCAR's GOCART aerosol climatology QNWFA_QNIFA_SIGMA_MONTHLY.dat; the multi-rank cases MWP2 ... RGCPSNDP4 use their one-rank case's; SCLES and SCTKE use SC's
+    cases)   # RG24, RGR, RGR24, RGCP, RGCP24, RGCPR, RGOV, RGOFF, RGKF, RGNMP, RGCFT, RGSFC, RGTDK, RGTHA, RGRE, RGCPRE, RGCPRRE, RGCPTHA, RGCPKF, RGCPTDK, RGCPNTK, RGCPNMP, RGCPCFT, RGCPCAM, RGCPYSU, RGCPYSO, RGMYNN, RGCPOV, RGCPOFF, RGLY, RGSND, RGCPSND, RGKFSND, RGOML, RGCAM and the single-option cases RGOVLN ... RGGRN and the Noah-MP option cases RGNMA ... RGNMH and the scheme-off cases RGXLW ... RGCPXSFC and RGMY2 and RGXT use RG's inputs; the larger-mesh cases also RG's first-guess file; RGDEF, RGDT, RGCP120 and RGURB are RG120's; RGL, RGLR, RGCPL and RGCPLR add the regional static archive, the region tool and the 6-hourly first guess; RGSST and RGCPSST add RGSST's 6-hourly surface files; RGIAU adds RGL's inputs for its 06 UTC analysis; RGUGWP and RGNGW add NCAR's topo_ugwp data set and ugwp_limb_tau.nc; RGTHAG, RGCPTHAG and RGTHAGP4 add NCAR's GOCART aerosol climatology QNWFA_QNIFA_SIGMA_MONTHLY.dat; the multi-rank cases MWP2 ... RGCPSNDP4 use their one-rank case's; SCLES and SCTKE use SC's
         roles=()
         for id in "$@"; do
             case "$id" in
-                RG24|RGR|RGR24|RGCP|RGCP24|RGCPR|RGLY|RGSND|RGCPSND|RGKFSND|RGOML|RGCAM|RGOVLN|RGOVLR|RGOVLM|RGOVLE|RGOVLX|RGOVLEL|RGOVLXL|RGMPT|RGNMIC|RGGRN|RGOV|RGOFF|RGKF|RGNMP|RGCFT|RGSFC|RGTDK|RGTHA|RGRE|RGCPRE|RGCPRRE|RGCPTHA|RGCPKF|RGCPTDK|RGCPNTK|RGCPNMP|RGCPCFT|RGCPCAM|RGCPYSU|RGCPYSO|RGMYNN|RGCPOV|RGCPOFF|RGMYL|RGMYP|RGMYM|RGMYB|RGMYC|RGMYD|RGMYT|RGXLW|RGXSW|RGXPBL|RGXMP|RGXLSM|RGCPXLW|RGCPXSW|RGCPXPBL|RGCPXMP|RGCPXLSM|RGCPXSFC|RGMY2|RGNMA|RGNMB|RGNMC|RGNMD|RGNME|RGNMF|RGNMG|RGNMH) ids=(RG) ;;
+                RG24|RGR|RGR24|RGCP|RGCP24|RGCPR|RGLY|RGSND|RGCPSND|RGKFSND|RGOML|RGCAM|RGOVLN|RGOVLR|RGOVLM|RGOVLE|RGOVLX|RGOVLEL|RGOVLXL|RGMPT|RGNMIC|RGGRN|RGOV|RGOFF|RGKF|RGNMP|RGCFT|RGSFC|RGTDK|RGTHA|RGRE|RGCPRE|RGCPRRE|RGCPTHA|RGCPKF|RGCPTDK|RGCPNTK|RGCPNMP|RGCPCFT|RGCPCAM|RGCPYSU|RGCPYSO|RGMYNN|RGCPOV|RGCPOFF|RGMYL|RGMYP|RGMYM|RGMYB|RGMYC|RGMYD|RGMYT|RGXLW|RGXSW|RGXPBL|RGXMP|RGXLSM|RGCPXLW|RGCPXSW|RGCPXPBL|RGCPXMP|RGCPXLSM|RGCPXSFC|RGMY2|RGNMA|RGNMB|RGNMC|RGNMD|RGNME|RGNMF|RGNMG|RGNMH|RGXT) ids=(RG) ;;
                 RG60|RG60L) ids=(RG RG60) ;;
                 RGVR|RGVRL) ids=(RG RGVR GEOG) ;;
                 RG120|RG120L|RGDEF|RGDT|RGCP120|RGURB) ids=(RG RG120) ;;
                 RGV48|RGV48L) ids=(RG RGV48 GEOG) ;;
                 RGL|RGLR|RGCPL|RGCPLR|RGIAU) ids=(RG RGL) ;;
                 RGSST|RGCPSST) ids=(RG RGSST) ;;
-                RGTHAG) ids=(RG GOCART) ;;
+                RGTHAG|RGCPTHAG|RGTHAGP4) ids=(RG GOCART) ;;
                 RGUGWP|RGNGW) ids=(RG UGWP) ;;
                 MWP2|MWP4) ids=(MW) ;;
                 JWP2|JWP4) ids=(JW) ;;

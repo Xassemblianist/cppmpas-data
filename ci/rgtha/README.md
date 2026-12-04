@@ -71,3 +71,15 @@ monthly GOCART aerosol climatology `QNWFA_QNIFA_SIGMA_MONTHLY.dat` (the MPAS-Atm
   finite, non-negative and not all zero, and that the steps and forecast logs report the GOCART branch for both.
 - The reference archive leaves the 225 MB file out of `package/`; `provenance.json` records its SHA-256
   (`gocart_sha256`).
+
+## RGCPTHAG and RGTHAGP4: the GOCART climatology with convection_permitting and on 4 ranks
+
+RGCPTHAG is RGCPTHA (RGCP24's package with `config_microp_scheme = 'mp_thompson_aerosols'`, the tables phase, steps
+0-10, the 24 h forecast and the restart phase from the 12:10 checkpoint to 24:00) with RGTHAG's init: the
+climatology in the init's directory (`GOCART_CASES`), so the cold-start model runs keep the init's `nwfa` and `nifa`
+and MYNN mixes them. RGTHAGP4 is RGTHAG with every model run (steps, forecast, restart) on 4 ranks
+(`PARALLEL_CASES`, rg_partition's sectors): `init_thompson_aerosols_forMPAS` takes the minimum and maximum of each
+aerosol over the ranks (`mpas_atmphys_init_microphysics.F:176-177, 207-208`) and keeps the climatology on every rank.
+A restart cannot tell from the checkpoint whether its aerosols came from the climatology or from the profiles
+(`mpas_atmphys_init_microphysics.F:142` returns first), so these two cases verify the restart runs of both suites
+from a GOCART-initialised checkpoint as well as the cold starts.
