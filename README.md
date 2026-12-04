@@ -947,3 +947,24 @@ build asset:
   - the surface layer off with `bl_mynn`, RGCPXSFC (runs 47222103135, 47224242843): in `sfclayer_from_MPAS`; MPAS runs
     `sf_mynn` (mpas_atmphys_control.F:280-281) but the `sfclayer` package, active from the namelist's value, leaves its
     fields unallocated.
+
+## RG past one day with dt 588 s; GOCART aerosols with convection_permitting and on 4 ranks
+
+RGXT is RG with `config_dt = 588.0` and a 24:10:24 forecast (ci/rgxt/README.md): the first radiation step after one
+day (86436 s) is not a whole number of minutes, where MPAS's physics `xtime_s` (seconds since the start modulo one
+day) decides the shortwave hour angle's rounding. RGCPTHAG is RGCPTHA with RGTHAG's GOCART-initialised aerosols, and
+RGTHAGP4 is RGTHAG on 4 ranks (ci/rgtha/README.md). Same build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgxt-001` | RGXT (RG, dt 588 s; 24:10:24) | 47385040833 | AMD (AuthenticAMD) | 1617667125 B (1 part) | `439beb3198aa1b5fe77735d5ff66ffc263f63f43e771df42f935540514591b63` |
+| `mpas842-dbl-rgxt-002` | RGXT (RG, dt 588 s; 24:10:24) | 47382440693 | Intel (GenuineIntel) | 1617667151 B (1 part) | `7dcddffd07c7fdb1fede423e0693490bb2d7078f32ac92dd8f237d5e0903d583` |
+| `mpas842-dbl-rgcpthag-001` | RGCPTHAG (24 h, restart from 12:10) | 47377921110 | AMD (AuthenticAMD) | 3297139189 B (2 parts) | `b1b3571df8947d544611d220f890665f7801776eeaaad9f06bbd81bb3a415dc7` |
+| `mpas842-dbl-rgcpthag-002` | RGCPTHAG | 47387862912 | Intel (GenuineIntel) | 3297139299 B (2 parts) | `99ae841569eb6f7076d2636a301b06b0d2d09d911c509f8bad99b85719856661` |
+| `mpas842-dbl-rgthagp4-001` | RGTHAGP4 (RGTHAG on 4 ranks; 24 h, restart from 12:00) | 47380832726 | AMD (AuthenticAMD) | 3215363388 B (2 parts) | `8a246ab0f9039b0ac773f77c4c5d2fe2100bcca1efa0cee3b7007d69dacb3e1e` |
+| `mpas842-dbl-rgthagp4-002` | RGTHAGP4 | 47377937068 | Intel (GenuineIntel) | 3215363443 B (2 parts) | `4c194f0df9145a032bc73a885715d3bebe23254eb6fb2fdbf339fc4c751e1d93` |
+
+- Each run's two trials were identical.
+- rgxt-001 = rgxt-002 (`refcompare` run 47394334817): 354 files, 25 NetCDF, 0 differences.
+- rgthagp4-001 = rgthagp4-002 (`refcompare` run 47392968929): 380 files, 38 NetCDF, 0 differences.
+- rgcpthag-001 = rgcpthag-002 (`refcompare` run 47404477850): 381 files, 39 NetCDF, every output identical; its one difference is the recipe snapshot file `ci/rgxt/streams.init_atmosphere`, which main gained between the two dispatches. `mpas842-dbl-rgcpthag-003` (run 47387870188, Intel) is a second Intel dispatch made while the vendor checks kept refusing runners; it was cancelled after it had published and is not used.
