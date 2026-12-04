@@ -39,11 +39,24 @@ WORK = Path("/work")
 # AMD differed from the first step). As CPPWRF does for WRF's references, every MPAS run preloads CPPWRF's
 # tests/phys/libmvec_intel.cpp (ci/mvec_intel, copied from CPPWRF 7fac5bf with its headers, SHA256SUMS there): those
 # two functions as an Intel CPU computes them, on every x86-64 CPU. The idealized dycore cases are unaffected.
+# The single-precision (PRECISION=single, real*4) build also calls libmvec's 4-lane float functions in its vectorised
+# REAL loops; _ZGVbN4vv_powf takes rcpps as the double log does. Its references preload the newer copy in
+# ci/mvec_intel_r4 (CPPWRF 492d33c9 tests/phys/libmvec_intel.cpp with its headers: Intel's _ZGVbN2v_log,
+# _ZGVbN2v_log10, _ZGVbN4vv_powf and the rsqrtps / rcpps functions acos, asin, tan, acosf, asinf, tanf), so that
+# they too are the same on AMD and Intel runners. The double flavour keeps ci/mvec_intel unchanged.
+FLAVOUR = os.environ.get("FLAVOUR", "double")
+MVEC_SOURCES = {
+    "double": ("ci/mvec_intel (CPPWRF 7fac5bf)", "CPPWRF tests/phys/libmvec_intel.cpp (Intel's _ZGVbN2v_log, "
+               "_ZGVbN2v_log10)"),
+    "single": ("ci/mvec_intel_r4 (CPPWRF 492d33c9)", "CPPWRF tests/phys/libmvec_intel.cpp (Intel's _ZGVbN2v_log, "
+               "_ZGVbN2v_log10, _ZGVbN4vv_powf, _ZGVbN2v_acos, _ZGVbN2v_asin, _ZGVbN2v_tan, _ZGVbN4v_acosf, "
+               "_ZGVbN4v_asinf, _ZGVbN4v_tanf)"),
+}[FLAVOUR]
 MVEC_PRELOAD = WORK / "libmvec_intel.so"
 
 
 def build_preload():
-    src = Path("/repo/ci/mvec_intel")
+    src = Path("/repo") / MVEC_SOURCES[0].split()[0]
     subprocess.run(["sha256sum", "--quiet", "-c", "SHA256SUMS"], cwd=src, check=True)
     subprocess.run(["g++", "-std=c++20", "-O2", "-ffp-contract=off", "-fPIC", "-shared", "-I", str(src),
                     str(src / "tests" / "phys" / "libmvec_intel.cpp"), "-o", str(MVEC_PRELOAD)], check=True)
@@ -206,7 +219,7 @@ def main():
     packages = dict(line.split("\t", 1) for line in (meta / "packages.tsv").read_text().splitlines())
     receipt = {
         "tag": os.environ["REF_TAG"],
-        "mpas": {"version": "8.4.2", "commit": MPAS_COMMIT, "precision": "double"},
+        "mpas": {"version": "8.4.2", "commit": MPAS_COMMIT, "precision": FLAVOUR},
         "build": {
             "asset": os.environ["BUILD_ASSET"], "asset_sha256": os.environ["BUILD_SHA256"],
             "recipe_sha256": os.environ["RECIPE_SHA256"],
@@ -220,8 +233,7 @@ def main():
             "launcher": " ".join(MPIEXEC), "mpi_ranks": 1, "openmp": False, "openacc": False,
             "mpi_environment": MPI_ENV, "mpi_version": command("ompi_info", "--version"),
             "stack_limit": "raised to the hard limit",
-            "ld_preload": {"library": "CPPWRF tests/phys/libmvec_intel.cpp (Intel's _ZGVbN2v_log, _ZGVbN2v_log10)",
-                           "sources": "ci/mvec_intel (CPPWRF 7fac5bf)", "sha256": sha256(MVEC_PRELOAD)},
+            "ld_preload": {"library": MVEC_SOURCES[1], "sources": MVEC_SOURCES[0], "sha256": sha256(MVEC_PRELOAD)},
             "environment": {key: os.environ.get(key, "") for key in ("LC_ALL", "TZ", "OMP_NUM_THREADS")},
             "io": "SMIOL with PnetCDF (CDF-5)", "glibc_tunables": os.environ.get("GLIBC_TUNABLES", ""),
             "glibc": platform.libc_ver()[1],

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Runs the selected cases twice on one MPI rank with the double-precision build of this commit's recipe,
+# Runs the selected cases twice on one MPI rank with the double- or single-precision build of this commit's recipe,
 # requires identical output, and publishes the reference archive as release `tag`.
 name: mpasref
 run-name: ${{ inputs.tag }}
@@ -13,7 +13,7 @@ on:
       flavour:
         description: Reference precision
         type: choice
-        options: [double]
+        options: [double, single]
         default: double
       cases:
         description: Space- or comma-separated IDs from JW, SC, MW, RG, RG24, RGCP, RGCP24, RG60, RG60L, RG120, RG120L, RGDEF, RGDT, RGL, RGSST, RGV48, RGV48L, RGVR, RGVRL

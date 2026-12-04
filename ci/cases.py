@@ -13,6 +13,7 @@ import argparse
 from datetime import datetime, timedelta
 from decimal import Decimal
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -723,6 +724,11 @@ CI_DIR = Path(__file__).resolve().parent
 STEPS = 10
 STAMP = "$Y-$M-$D_$h.$m.$s"
 BISECTION_TEMPLATE = f"step.{STAMP}.nc"
+# The build's precision (ci/host.sh FLAVOUR): the bisection and initdump streams are written in it, and every float
+# of every output has its size.
+FLAVOUR = os.environ.get("FLAVOUR", "double")
+STREAM_PRECISION = {"double": "double", "single": "single"}[FLAVOUR]
+FLOAT_BYTES = {"double": 8, "single": 4}[FLAVOUR]
 # Prognostic state (u, w, rho_zz, theta_m, scalars) and the diagnosed rho, theta and pressure_p.
 BISECTION_FIELDS = ("xtime", "Time", "u", "w", "rho_zz", "theta_m", "rho", "theta", "pressure_p")
 # Fields that atm_mpas_init_block (src/core_atmosphere/mpas_atm_core.F:366-617) computes before the first step and
@@ -1274,14 +1280,14 @@ def prepare_one(case, downloads, build, trial):
             bisection = ET.SubElement(root, "stream", {
                 "name": "bisection", "type": "output", "filename_template": BISECTION_TEMPLATE,
                 "filename_interval": "output_interval", "output_interval": duration(dt),
-                "precision": "double",
+                "precision": STREAM_PRECISION,
             })
             for field in BISECTION_FIELDS:
                 ET.SubElement(bisection, "var", {"name": field})
             ET.SubElement(bisection, "var_array", {"name": "scalars"})
             initdump = ET.SubElement(root, "stream", {
                 "name": "initdump", "type": "output", "filename_template": INITDUMP_TEMPLATE,
-                "output_interval": "initial_only", "precision": "double",
+                "output_interval": "initial_only", "precision": STREAM_PRECISION,
             })
             for field in INITDUMP_FIELDS:
                 ET.SubElement(initdump, "var", {"name": field})
@@ -1774,8 +1780,9 @@ def validate(trial):
         with nc.Dataset(source) as data:
             restart_chain = [data.getncattr("file_id")] + chain
 
-    # Every float written by the double-precision build is 8 bytes and finite, and every model output
-    # names the trial's own initial file as its parent.
+    # Every float written by the double-precision build is 8 bytes (the single-precision build's 4 bytes: its
+    # bisection and initdump streams are written in single precision too) and finite, and every model output names
+    # the trial's own initial file as its parent.
     import numpy as np
 
     for phase in plan_phases(plan):
@@ -1789,8 +1796,8 @@ def validate(trial):
                 for name, variable in data.variables.items():
                     if variable.dtype.kind != "f":
                         continue
-                    if variable.dtype.itemsize != 8:
-                        raise ValueError(f"{phase}/{path.name} {name} is {variable.dtype}, not double")
+                    if variable.dtype.itemsize != FLOAT_BYTES:
+                        raise ValueError(f"{phase}/{path.name} {name} is {variable.dtype}, not {FLAVOUR}")
                     if variable.size and not np.isfinite(variable[...]).all():
                         raise ValueError(f"{phase}/{path.name} {name} holds NaN or infinity")
                 parent = [line.strip() for line in data.getncattr("parent_id").split("\n")]

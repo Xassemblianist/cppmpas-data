@@ -106,7 +106,6 @@ if [[ "$mode" == compare ]]; then
     exit 0
 fi
 
-[[ "$flavour" == double ]] || { echo "Only double-precision references are produced" >&2; exit 2; }
 tag=${REF_TAG:?}
 if [[ ! "$tag" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$ || "$tag" == mpas-build || "$tag" == inputs ]]; then
     echo "Invalid reference tag $tag" >&2
@@ -193,7 +192,7 @@ if (( swap_gib > 0 )); then
     memory_cap=(--memory "$(( $(awk '/^MemTotal:/ {print $2}' /proc/meminfo) - 3 * 1024 * 1024 ))k" --memory-swap -1)
 fi
 docker run --rm --platform linux/amd64 --shm-size 1g "${memory_cap[@]}" -v "$repo:/repo:ro" -v "$work:/work" \
-    -e CASE_LIST -e REF_TAG -e BUILD_ASSET -e BUILD_SHA256 -e RECIPE_SHA256 -e BASE_IMAGE -e IMAGE_ID \
+    -e FLAVOUR -e CASE_LIST -e REF_TAG -e BUILD_ASSET -e BUILD_SHA256 -e RECIPE_SHA256 -e BASE_IMAGE -e IMAGE_ID \
     -e DOCKER_SERVER -e RUNNER_ENVIRONMENT -e RUNNER_OS -e RUNNER_ARCH -e ImageOS -e ImageVersion \
     -e GITHUB_REPOSITORY -e GITHUB_SHA -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT \
     "$IMAGE_ID" bash -euo pipefail -c '
@@ -222,4 +221,4 @@ sha256sum "$archive" "$archive".part* > "$tag.sha256"
 cat "$tag.sha256"
 rm "$archive"
 gh release create "$tag" "$archive".part* "$tag.sha256" --repo "$slug" --target "$GITHUB_SHA" --title "$tag" \
-    --notes "MPAS-Atmosphere 8.4.2 double-precision references for ${case_ids[*]} (workflow run $GITHUB_RUN_ID). See README.md to fetch and check them."
+    --notes "MPAS-Atmosphere 8.4.2 $flavour-precision references for ${case_ids[*]} (workflow run $GITHUB_RUN_ID). See README.md to fetch and check them."
