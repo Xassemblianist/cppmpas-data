@@ -550,6 +550,26 @@ the tables phase, steps 0-10, the 24 h forecast (history and diagnostics every 3
   (as RGCPR) in the five cases restarted at 12:10; RGCPCAM's restart run from 12:00 continues its forecast bit for bit
   (every history and the checkpoint the same).
 
+RGCPYSU, RGCPYSO and RGMYNN (ci/rgpbl/README.md) are the PBL / surface-layer pairs no suite runs: RGCP24
+(`convection_permitting`) with `config_pbl_scheme = 'bl_ysu'` and `config_sfclayer_scheme = 'sf_monin_obukhov_rev'`
+(RGCPYSU) or `'sf_monin_obukhov'` (RGCPYSO), and RG24 (`mesoscale_reference`) with `config_pbl_scheme = 'bl_mynn'`
+(RGMYNN; MPAS runs the MYNN surface layer with it): steps 0-10, the 24 h forecast (history and diagnostics every 3 h,
+the restart at 12:10), then `restart/` from that checkpoint to 24:00. Same build asset:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgcpysu-001` | RGCPYSU | 47220669148 | AMD EPYC 9V74 | 2995601913 B (2 parts) | `2789f61b6bbfa34b03fbd33779de1e769ecdf275028c99c613e2d1d0443ff60d` |
+| `mpas842-dbl-rgcpysu-002` | RGCPYSU | 47224915709 | Intel Xeon 6973P-C | 2995603065 B (2 parts) | `31f76d6e8d1cf46b3953a8ed71037c2fcff120d01b0a62f17b7d0acd300a8a19` |
+| `mpas842-dbl-rgcpyso-001` | RGCPYSO | 47222230505 | AMD EPYC 7763 | 2995613133 B (2 parts) | `dd43ed478cd62f8466c26c734ab81500dd2fb908db4fde47feaf7f6ad8ea83d1` |
+| `mpas842-dbl-rgcpyso-002` | RGCPYSO | 47222225578 | Intel Xeon 6975P-C | 2995613287 B (2 parts) | `4cf8e1170ab38265154da607b1ccb9db1671f588e58b4082891c3d9f5f6b6249` |
+| `mpas842-dbl-rgmynn-001` | RGMYNN | 47220691359 | AMD EPYC 9V74 | 2786861673 B (2 parts) | `7a03fbe1253f3ff171b8e53451f7872fa79f062220c16c6ddc813e4ff1a62ebd` |
+| `mpas842-dbl-rgmynn-002` | RGMYNN | 47220696937 | Intel Xeon 6975P-C | 2786861738 B (2 parts) | `2425d6aa3e79174fedce67911053e0befb3c19d6ce2d6ae72a52a983f293179c` |
+
+- Each run's two trials were identical.
+- -001 = -002 in every output (`refcompare`): RGCPYSO 47236290103 (372 files, 39 NetCDF), RGMYNN 47236295524 (366
+  files, 39 NetCDF): 0 differences; RGCPYSU 47237983766 (372 files, 39 NetCDF): its 1 difference is a recipe snapshot
+  file only (`ci/rgoffsw/README.md`, which main gained between the two dispatches).
+
 ## Clock reference (leap year, config_stop_time, config_start_time = 'file')
 
 RGLY (ci/rgly/README.md) runs RG's package (x1.10242, mesoscale_reference) from 2024-02-28_18:00:00 on RG's analysis
