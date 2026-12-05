@@ -968,3 +968,28 @@ RGTHAGP4 is RGTHAG on 4 ranks (ci/rgtha/README.md). Same build asset:
 - rgxt-001 = rgxt-002 (`refcompare` run 47394334817): 354 files, 25 NetCDF, 0 differences.
 - rgthagp4-001 = rgthagp4-002 (`refcompare` run 47392968929): 380 files, 38 NetCDF, 0 differences.
 - rgcpthag-001 = rgcpthag-002 (`refcompare` run 47404477850): 381 files, 39 NetCDF, every output identical; its one difference is the recipe snapshot file `ci/rgxt/streams.init_atmosphere`, which main gained between the two dispatches. `mpas842-dbl-rgcpthag-003` (run 47387870188, Intel) is a second Intel dispatch made while the vendor checks kept refusing runners; it was cancelled after it had published and is not used.
+
+## Single-precision references
+
+MPAS-Atmosphere 8.4.2 built with `PRECISION=single` (mpas-build run 47446284664, asset
+`mpas-8.4.2-single-7be24aab...`, SHA-256 `e22c1d8481ca99a44525453cdb660688f7e53b112d584c8e9f4441a95bcd988c`): the
+same recipe without `-fdefault-real-8 -fdefault-double-8`, so RKIND is binary32. `mpasref` with `flavour = single`
+writes the every-step and initdump streams in single precision, requires every float of every output to be 4
+bytes, and preloads `ci/mvec_intel_r4` (CPPWRF 492d33c9 `tests/phys/libmvec_intel.cpp`): the single build calls
+libmvec's `_ZGVbN4vv_powf`, which takes `rcpps` as the double log does, and init_atmosphere `_ZGVbN2v_acos`
+(`rsqrtps`); the preload gives Intel's bits for them on any runner. CPPMPAS's FP32 build is compared with these
+(CPPMPAS docs/FP32_PLAN.md).
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-sgl-mw-001` | MW | 47447684776 | AMD EPYC 7763 | 19717142 B (1 part) | `f629c832aaba5b252f7b7e1b2aa74346f41f970959c25fad253c6f51d8d0a1b3` |
+| `mpas842-sgl-mw-002` | MW | 47449677721 | Intel | 19718395 B (1 part) | `91640919a98bca97c704c3f0fa7557919d9b82058cdf8f16507c7c5a9163cb79` |
+| `mpas842-sgl-jw-001` | JW | 47448363817 | AMD | 653303891 B (1 part) | `0f0802358efb4804e8823b27a658857f04bf8f0b3e6b44aaa7373cdb60eb002b` |
+| `mpas842-sgl-jw-002` | JW | 47447087032 | Intel | 653303816 B (1 part) | `7de27268e5a2d1ea4bb0b99a5bf7ebd3200085f935f7cc6a8574993ab6d5d497` |
+| `mpas842-sgl-sc-002` | SC | 47447096313 | Intel | 227401236 B (1 part) | `4cd77f4c1bc327ab2c40dd166472d6bb0f03e2277db7fdf7390b27b5bfde1f9e` |
+| `mpas842-sgl-rg-001` | RG | 47452079142 | AMD | 911732485 B (1 part) | `c0aa0f8ccae7e01e43315c2a7de925057fb4e2a899a713f19e9dc1f923eec347` |
+| `mpas842-sgl-rg-002` | RG | 47450782793 | Intel | 911732600 B (1 part) | `7b4be0e246dd204b261ee15c9c5ba5d999bde2515ee11263ca3ef6a58b030502` |
+
+- Each run's two trials were identical.
+- mw-001 = mw-002 (`refcompare` run 47450816853), jw-001 = jw-002 (run 47455017299), rg-001 = rg-002 (run
+  47455022002): every file identical.
