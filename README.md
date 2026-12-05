@@ -999,7 +999,10 @@ libmvec's `_ZGVbN4vv_powf`, which takes `rcpps` as the double log does, and init
 | `mpas842-sgl-sc-002` | SC | 47447096313 | Intel | 227401236 B (1 part) | `4cd77f4c1bc327ab2c40dd166472d6bb0f03e2277db7fdf7390b27b5bfde1f9e` |
 | `mpas842-sgl-rg-001` | RG | 47452079142 | AMD | 911732485 B (1 part) | `c0aa0f8ccae7e01e43315c2a7de925057fb4e2a899a713f19e9dc1f923eec347` |
 | `mpas842-sgl-rg-002` | RG | 47450782793 | Intel | 911732600 B (1 part) | `7b4be0e246dd204b261ee15c9c5ba5d999bde2515ee11263ca3ef6a58b030502` |
+| `mpas842-sgl-rgcp-001` | RGCP | 47517345983 | AMD | 1155141659 B (1 part) | `83c216093121078ef248201ded612df2bc5d30c92002ce6ee8de2b990a2bcf6f` |
+| `mpas842-sgl-rgcp-002` | RGCP | 47517353107 | Intel | 1155141942 B (1 part) | `d0216c5b3a9761c9929e27a15c1ca02496b04c6388d684bebf199dc7244e8d92` |
 
 - Each run's two trials were identical.
 - mw-001 = mw-002 (`refcompare` run 47450816853), jw-001 = jw-002 (run 47455017299), sc-001 = sc-002 (run
-  47457002943), rg-001 = rg-002 (run 47455022002): every file identical.
+  47457002943), rg-001 = rg-002 (run 47455022002), rgcp-001 = rgcp-002 (run 47519848876; the Thompson tables of the
+  tables phase included): every file identical.
