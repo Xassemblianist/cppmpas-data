@@ -386,6 +386,15 @@ gh workflow run mpas-build.yml -R "$repo" --ref main -f flavour=double -f verify
 gh workflow run refcompare.yml -R "$repo" --ref main -f left=mpas842-dbl-rgcp-001 -f right=mpas842-dbl-rgcp-002
 ```
 
+`mpasdebug` (ci/debug.sh) publishes nothing: it runs one phase of a published reference again with the same build,
+image, tables and preload, adds an output stream `debug` with the fields given, and keeps the run directory as the
+workflow artifact `mpasdebug-<run id>` (7 days), for locating the first difference of a port:
+
+```bash
+gh workflow run mpasdebug.yml -R "$repo" --ref main -f flavour=single -f source=mpas842-sgl-rg-002 -f case=RG \
+  -f phase=steps -f duration=0_00:20:00 -f interval=0_00:10:00 -f fields=rthblten,rthcuten,rthratenlw
+```
+
 ## Fetch a reference
 
 ```bash

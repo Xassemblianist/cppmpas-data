@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# One run of a published reference's steps or forecast phase with an extra output stream 'debug' (ci/debug.sh),
+# for locating the first difference of a port. Nothing is published: the outputs are the workflow's artifact.
+name: mpasdebug
+run-name: ${{ inputs.source }} ${{ inputs.phase }} ${{ inputs.fields }}
+on:
+  workflow_dispatch:
+    inputs:
+      flavour:
+        description: Build precision
+        type: choice
+        options: [double, single]
+        default: single
+      source:
+        description: Published reference tag whose init, package and phase directories the run takes
+        type: string
+        required: true
+      case:
+        description: Case directory in that reference (e.g. RG)
+        type: string
+        default: RG
+      phase:
+        description: Run directory whose namelist and streams are taken
+        type: choice
+        options: [steps, forecast]
+        default: steps
+      duration:
+        description: config_run_duration
+        type: string
+        default: '0_00:10:00'
+      interval:
+        description: output_interval of the debug stream
+        type: string
+        default: '0_00:10:00'
+      fields:
+        description: Comma-separated fields of the debug stream ('scalars' for the scalars array)
+        type: string
+        required: true
+      nml_set:
+        description: Optional ';'-separated key=value namelist replacements
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  debug:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FLAVOUR: ${{ inputs.flavour }}
+      SOURCE_TAG: ${{ inputs.source }}
+      CASE_ID: ${{ inputs.case }}
+      PHASE: ${{ inputs.phase }}
+      RUN_DURATION: ${{ inputs.duration }}
+      DEBUG_INTERVAL: ${{ inputs.interval }}
+      DEBUG_FIELDS: ${{ inputs.fields }}
+      NML_SET: ${{ inputs.nml_set }}
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache
+          df -h /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ci/debug.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mpasdebug-${{ github.run_id }}
+          path: .ci-work/debug
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
