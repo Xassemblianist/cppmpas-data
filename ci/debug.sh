@@ -37,8 +37,13 @@ gh release download "$tag" --repo "$slug" --dir "$work/downloads"
     sha256sum -c --ignore-missing "$tag.sha256"
     whole=$(cat "$tag".tar.zst.part* | sha256sum | cut -d' ' -f1)
     grep -q -x "$whole  $tag.tar.zst" "$tag.sha256" || { echo "$tag.tar.zst: SHA-256 mismatch" >&2; exit 1; }
-    cat "$tag".tar.zst.part* | zstd -q -dc | tar -xf - -C "$work/source" "./$case_id/init" "./$case_id/$phase" \
-        "./$case_id/package"
+    members=("./$case_id/init" "./$case_id/$phase" "./$case_id/package")
+    # a convection_permitting case's Thompson tables (MP_THOMPSON_*_DATA.DBL of its tables phase, ci/rgcp/README.md):
+    # every model run of the case reads them from its run directory
+    if cat "$tag".tar.zst.part* | zstd -q -dc | tar -tf - | grep "^\./$case_id/tables/MP_THOMPSON_" > /dev/null; then
+        members+=("./$case_id/tables")
+    fi
+    cat "$tag".tar.zst.part* | zstd -q -dc | tar -xf - -C "$work/source" "${members[@]}"
 )
 rm -r "$work/downloads"
 gh release download mpas-build --repo "$slug" --pattern "$asset" --dir "$work"
@@ -91,6 +96,11 @@ print((run / "namelist.atmosphere").read_text())
 print((run / "streams.atmosphere").read_text())
 PY
 for table in "$work"/build/tables/*; do ln -s "../build/tables/$(basename "$table")" "$work/debug/"; done
+if [[ -d "$work/source/$case_id/tables" ]]; then
+    for table in "$work/source/$case_id/tables"/MP_THOMPSON_*_DATA.DBL; do
+        ln -s "../source/$case_id/tables/$(basename "$table")" "$work/debug/"
+    done
+fi
 
 mvec=ci/mvec_intel; [[ "$flavour" == single ]] && mvec=ci/mvec_intel_r4
 docker run --rm --platform linux/amd64 --shm-size 1g -v "$repo:/repo:ro" -v "$work:/work" -e MVEC="$mvec" \
