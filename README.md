@@ -986,10 +986,11 @@ libmvec's `_ZGVbN4vv_powf`, which takes `rcpps` as the double log does, and init
 | `mpas842-sgl-mw-002` | MW | 47449677721 | Intel | 19718395 B (1 part) | `91640919a98bca97c704c3f0fa7557919d9b82058cdf8f16507c7c5a9163cb79` |
 | `mpas842-sgl-jw-001` | JW | 47448363817 | AMD | 653303891 B (1 part) | `0f0802358efb4804e8823b27a658857f04bf8f0b3e6b44aaa7373cdb60eb002b` |
 | `mpas842-sgl-jw-002` | JW | 47447087032 | Intel | 653303816 B (1 part) | `7de27268e5a2d1ea4bb0b99a5bf7ebd3200085f935f7cc6a8574993ab6d5d497` |
+| `mpas842-sgl-sc-001` | SC | 47449029963 | AMD | 227401197 B (1 part) | `e939fc755f5892afa3ebc94572577b9d1c9a466c8bdacc7760d760ac7d64bfbf` |
 | `mpas842-sgl-sc-002` | SC | 47447096313 | Intel | 227401236 B (1 part) | `4cd77f4c1bc327ab2c40dd166472d6bb0f03e2277db7fdf7390b27b5bfde1f9e` |
 | `mpas842-sgl-rg-001` | RG | 47452079142 | AMD | 911732485 B (1 part) | `c0aa0f8ccae7e01e43315c2a7de925057fb4e2a899a713f19e9dc1f923eec347` |
 | `mpas842-sgl-rg-002` | RG | 47450782793 | Intel | 911732600 B (1 part) | `7b4be0e246dd204b261ee15c9c5ba5d999bde2515ee11263ca3ef6a58b030502` |
 
 - Each run's two trials were identical.
-- mw-001 = mw-002 (`refcompare` run 47450816853), jw-001 = jw-002 (run 47455017299), rg-001 = rg-002 (run
-  47455022002): every file identical.
+- mw-001 = mw-002 (`refcompare` run 47450816853), jw-001 = jw-002 (run 47455017299), sc-001 = sc-002 (run
+  47457002943), rg-001 = rg-002 (run 47455022002): every file identical.
