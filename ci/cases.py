@@ -1412,7 +1412,10 @@ def make_increments(trial):
     """The increment file of an IAU case (IAU_CASES), from the trial's init and the iau phase's initial state at the
     analysis time: for each field of IAU_FIELDS, scale * (later - earlier) in double precision (a field that is not in
     both files is zero), one record with the init's xtime, written as CDF-5 like MPAS's own files, so that SMIOL /
-    PnetCDF reads it. parent_id names both initial files, then the init's own parent_id, as an MPAS output would."""
+    PnetCDF reads it. parent_id names both initial files, then the init's own parent_id, as an MPAS output would.
+    The single flavour writes the increments as 4-byte floats (each the double rounded to the nearest float, the value
+    the single-precision build would make of a double variable when it reads it), so that every float of the case
+    is the build's precision."""
     import netCDF4 as nc
     import numpy as np
 
@@ -1436,7 +1439,7 @@ def make_increments(trial):
         xtime[0] = a.variables["xtime"][0]
         scale = np.float64(iau["scale"])
         for name, source, element in IAU_FIELDS:
-            variable = o.createVariable(name, "f8", ("Time", element, "nVertLevels"))
+            variable = o.createVariable(name, "f8" if FLAVOUR == "double" else "f4", ("Time", element, "nVertLevels"))
             if source in a.variables and source in b.variables:
                 x, y = (np.asarray(d.variables[source][0], dtype=np.float64) for d in (a, b))
                 if x.shape != (len(a.dimensions[element]), len(a.dimensions["nVertLevels"])) or x.shape != y.shape:
