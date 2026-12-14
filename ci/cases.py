@@ -718,6 +718,48 @@ GOCART_LOG = ("--- initialize nwfa using the climatological GOCART data.",
               "--- initialize nifa using the climatological GOCART data.")
 
 
+# Year-end cases (ci/rgye/README.md): the physics across December 31 -> January 1, where MPAS's date code takes the
+# branches no October or February case reaches (the monthly climatologies' December-January interpolation, the ozone
+# and CAM climatologies' year wrap and leap day, the landuse season of a December start, Noah-MP's phenology months and
+# year length, the deep-soil temperature's end of year, the surface update file across the year). RG's mesh and its
+# analysis staged as FILE:2024-12-30_00 (as RGLY's): 2024 is a leap year, so December 31 is day 366 and January 1 2025
+# day 1 of a common year. RGYE (mesoscale_reference), RGCPYE (convection_permitting, CP_NAMELIST), RGCPNMPYE (RGCPYE with
+# Noah-MP, RGCPNMP's change) and RGCAMYE (RGYE with the CAM radiation, RGCAM's change) run steps 0-10 and a 49 h
+# forecast with history every 7 h: its last steps are on January 1 (the greenness alarm at 48:00, 2025-01-01_00:00),
+# and the restart written at 42:00 (2024-12-31_18:00, a multiple of the CAM absorptivity interval) starts the restart
+# phase to 49:00 across the year end (history, diagnostics and the checkpoint at its end, the forecast's last history
+# time). RGSSTYE: RGSST's package (generated namelist and streams, the SST, diurnal SST and deep-soil updates) with
+# config_dt = 595 s, 2_00:15:40 (292 steps) and history every 73 steps (12:03:55): the step at 2024-12-31_23:55:50
+# lies within dt/2 of the end of December 31, where physics_update_deepsoiltemp takes its end-of-year branch
+# (mpas_atmphys_update_surface.F:554-561) with two days accumulated; the sfc phase writes the surface file from RGSST's
+# nine 6-hourly GFS surface files staged under 2024-12-30_00 .. 2025-01-01_00; the restart one step after the midpoint
+# (2024-12-31_00:17:45) and the restart phase to the end (145 steps, history and diagnostics every 29 steps, the
+# checkpoint at the end) cross the end of the year again from the checkpoint's accumulators. RGOVLELYE: RGOVLEL's options
+# (the exponential overlap with the latitude-varying decorrelation length) from RG's analysis staged as
+# FILE:2025-01-01_00, steps 0-10 and a 6 h forecast: the radiation's day of year 1 (juldat <= 181,
+# module_ra_rrtmg_lw.F:2229-2233, module_ra_rrtmg_sw.F:1534-1538), which RGOVLEL's October start (day 285) does not take.
+YE_CASES = ("RGYE", "RGCPYE", "RGCPNMPYE", "RGCAMYE")
+CASES.update({case: (7, "x1.10242_static.tar.gz", "x1.10242.static.nc")
+              for case in YE_CASES + ("RGSSTYE", "RGOVLELYE")})
+RG_CASES += YE_CASES + ("RGSSTYE", "RGOVLELYE")
+CP_CASES += ("RGCPYE", "RGCPNMPYE")
+THOMPSON_CASES += ("RGCPYE", "RGCPNMPYE")
+LONG_CASES.update({case: (49 * 3600, 7 * 3600) for case in YE_CASES})
+LONG_CASES.update({"RGSSTYE": (292 * 595, 73 * 595), "RGOVLELYE": (6 * 3600, 3 * 3600)})
+FORECAST_RESTART_SECONDS.update({case: 42 * 3600 for case in YE_CASES})
+RESTART_CASES.update({case: (7 * 3600, 7 * 3600, 7 * 3600) for case in YE_CASES})
+RESTART_CASES["RGSSTYE"] = (145 * 595, 29 * 595, 145 * 595)
+RG_PACKAGES.update({case: ("rgye", "x1.10242.graph.info") for case in YE_CASES})
+RG_PACKAGES.update({"RGSSTYE": ("rgsstye", "x1.10242.graph.info"), "RGOVLELYE": ("rgovlelye", "x1.10242.graph.info")})
+RG_MET_NAMES.update({case: "FILE:2024-12-30_00" for case in YE_CASES + ("RGSSTYE",)})
+RG_MET_NAMES["RGOVLELYE"] = "FILE:2025-01-01_00"
+SFC_CASES["RGSSTYE"] = (21600, tuple((release, f"SST:{datetime(2024, 12, 30) + timedelta(hours=6 * n):%Y-%m-%d_%H}")
+                                     for n, (release, _) in enumerate(SFC_CASES["RGSST"][1])))
+CAM_CASES["RGCAMYE"] = CAM_CASES["RGCAM"]
+OPTION_CASES["RGCPNMPYE"] = OPTION_CASES["RGCPNMP"]
+OPTION_CASES["RGOVLELYE"] = OPTION_CASES["RGOVLEL"]
+
+
 def met_name(case):
     return RG_MET_NAMES.get(case, RG_MET[1])
 CI_DIR = Path(__file__).resolve().parent
