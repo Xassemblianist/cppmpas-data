@@ -598,6 +598,58 @@ every 3 h, the checkpoint at 18:00). No steps phase. Same build asset:
 - RGLY's `continuity.txt`: the restart run's 18:00 checkpoint differs from the forecast's 18:00 history in 39 of 90
   common variables (MPAS behaviour: the restart's alarms start again at 06:10).
 
+## Year-end references (ci/rgye, ci/rgsstye, ci/rgovlelye)
+
+RG's package started on 2024-12-30_00:00:00 (day 365 of a leap year) from RG's analysis staged as
+`FILE:2024-12-30_00`, across December 31 (day 366) into January 1 2025 (ci/rgye/README.md): RGYE
+(`mesoscale_reference`), RGCPYE (`convection_permitting`), RGCPNMPYE (RGCPYE with Noah-MP) and RGCAMYE (RGYE with the
+CAM radiation): steps 0-10, a 49 h forecast (history every 7 h, the restart at 2024-12-31_18:00) and the restart run
+to 49:00 across the year end. RGSSTYE (ci/rgsstye/README.md): RGSST's package with `config_dt = 595` s for 2_00:15:40,
+whose step at 2024-12-31_23:55:50 takes the deep-soil update's end-of-year branch, RGSST's surface files staged from
+2024-12-30_00, the restart run from 2024-12-31_00:17:45. RGOVLELYE (ci/rgovlelye/README.md): RGOVLEL from
+2025-01-01_00:00:00 (the decorrelation length's `juldat <= 181`), steps and a 6 h forecast. Double and single
+flavours, the -001 releases on Intel and the -002 on AMD runners (`cpu_vendor`); the same build assets:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgye-001` | RGYE | 49378784315 | Intel | 2548819668 B | `fdc426da97fe0f5449ba6c64fd2e69e80e2aa12e2970f84f8f5f430a9bfa8677` |
+| `mpas842-dbl-rgye-002` | RGYE | 49406455759 | AMD | 2548819659 B | `11f55e37d128a249a00341d4de4b73d2cd58e78d3a8aa22129faf315230cfe70` |
+| `mpas842-sgl-rgye-001` | RGYE | 49382058623 | Intel | 1340107794 B | `bb96f85f9156c451cd9eed226810356069795c460b80021a0edde6dfeb37d3df` |
+| `mpas842-sgl-rgye-002` | RGYE | 49408763374 | AMD | 1340107879 B | `27cc8f0af7ef57e3e31f50697ebcf3e255935567394b69ea2a2efb5fcd8df3a1` |
+| `mpas842-dbl-rgcpye-001` | RGCPYE | 49378801457 | Intel | 2852508757 B | `a41b7be8858119021f2f542eada21d494dfd18c5091affd0b0f0258359ffb48e` |
+| `mpas842-dbl-rgcpye-002` | RGCPYE | 49414506506 | AMD | 2852508744 B | `0664b8950aa8e6bacdb0ae0804ac31cd8b7e13ee003b881950f0577a7ec3d0df` |
+| `mpas842-sgl-rgcpye-001` | RGCPYE | 49378900359 | Intel | 1605519336 B | `393ca0d51f07cdb666de6d4ac10b9b82109832b09ada026081680f34553c56e4` |
+| `mpas842-sgl-rgcpye-002` | RGCPYE | 49406579941 | AMD | 1605519476 B | `8f634e5c0c90a738681580d0a190f63642d0b8d3ad5d0dc30fc25ea7ef01ddcc` |
+| `mpas842-dbl-rgcpnmpye-001` | RGCPNMPYE | 49382026210 | Intel | 2854304771 B | `33d3aececb538bce713495890bc3d38e2dad122e311019d92e79c725818395c6` |
+| `mpas842-dbl-rgcpnmpye-002` | RGCPNMPYE | 49411720391 | AMD | 2854304746 B | `a760b6130cb1524c4f8be7a98069bbd4b85b1db7d36cef1485f9d3f8bf56838a` |
+| `mpas842-sgl-rgcpnmpye-001` | RGCPNMPYE | 49378918370 | Intel | 1604353642 B | `bdcf3bd83c77374e8d78f441683a68489476f9c32e77b77f5f0928cbf83aaaac` |
+| `mpas842-sgl-rgcpnmpye-002` | RGCPNMPYE | 49406596540 | AMD | 1604353719 B | `8418ff4766f81dd9eb8f5ebb459035d619f7c494864b371f1ebf1d266ee3bd97` |
+| `mpas842-dbl-rgcamye-001` | RGCAMYE | 49380073882 | Intel | 2539187079 B | `5f2190bae55fef709dc4a041b0dc6b65a6096b0940fedcc74ae6b731e78c8dd1` |
+| `mpas842-dbl-rgcamye-002` | RGCAMYE | 49416357559 | AMD | 2539187028 B | `bfae6bf6582caa4d556e4ab5032ac54c93bcd1866f3677191366188a0adadfbe` |
+| `mpas842-sgl-rgcamye-001` | RGCAMYE | 49380128636 | Intel | 1336115780 B | `0b25d4cafd1ef431c2a58bbeb9124acf05b2f5e9df1a6d014818b88a10000c6a` |
+| `mpas842-sgl-rgcamye-002` | RGCAMYE | 49406613553 | AMD | 1336115692 B | `806aeea44648b5fc649dd5569da64852b3c98962bbd4da01e961830db39cb098` |
+| `mpas842-dbl-rgsstye-001` | RGSSTYE | 49382041450 | Intel | 2668624785 B | `117ba6e4573e8df658b76a1b7b850ee1c8e25e8c8e3f1cce08dc266659445f1d` |
+| `mpas842-dbl-rgsstye-002` | RGSSTYE | 49414534832 | AMD | 2668624651 B | `67f30baf65f01fa6d17daea6e54dc46a8b12460ece1c103ba8f0efda663b0a14` |
+| `mpas842-sgl-rgsstye-001` | RGSSTYE | 49378950510 | Intel | 1397972521 B | `0c6ccbfcea017e93dae1fede87acf177d28ebf81b3b38b241245d5fe6621fd7f` |
+| `mpas842-sgl-rgsstye-002` | RGSSTYE | 49406631732 | AMD | 1397972140 B | `01c4f3d3eae937feaeaf2e2935faf498029182ba106dfa1996904d6eb33d4b62` |
+| `mpas842-dbl-rgovlelye-001` | RGOVLELYE | 49378867657 | Intel | 1644649778 B | `f8652226d9d114b17b8d8fc8572e440d9876dae402b07192c2eed321327538dc` |
+| `mpas842-dbl-rgovlelye-002` | RGOVLELYE | 49406548749 | AMD | 1644649820 B | `39deed36c165f33e63dc95cdb77462ac441e64e5e75854a99e6572d4b6a1f653` |
+| `mpas842-sgl-rgovlelye-001` | RGOVLELYE | 49378971532 | Intel | 922760625 B | `27ffc40d912cd5af49f996cfc4733c856903d46df7804cefc8358741d5d2692d` |
+
+- Each run's two trials were identical.
+- mpas842-dbl-rgcamye-001 = mpas842-dbl-rgcamye-002 (`refcompare` run 49431981022): 424 files compared (42 NetCDF), 0 differences.
+- mpas842-dbl-rgcpnmpye-001 = mpas842-dbl-rgcpnmpye-002 (`refcompare` run 49436579057): 429 files compared (42 NetCDF), 0 differences.
+- mpas842-dbl-rgcpye-001 = mpas842-dbl-rgcpye-002 (`refcompare` run 49438810026): 429 files compared (42 NetCDF), 0 differences.
+- mpas842-dbl-rgovlelye-001 = mpas842-dbl-rgovlelye-002 (`refcompare` run 49418236272): 394 files compared (20 NetCDF), 0 differences.
+- mpas842-dbl-rgsstye-001 = mpas842-dbl-rgsstye-002 (`refcompare` run 49434295310): 434 files compared (48 NetCDF), 0 differences.
+- mpas842-dbl-rgye-001 = mpas842-dbl-rgye-002 (`refcompare` run 49423270070): 424 files compared (42 NetCDF), 0 differences.
+- mpas842-sgl-rgcamye-001 = mpas842-sgl-rgcamye-002 (`refcompare` run 49415714946): 424 files compared (42 NetCDF), 0 differences.
+- mpas842-sgl-rgcpnmpye-001 = mpas842-sgl-rgcpnmpye-002 (`refcompare` run 49419948649): 429 files compared (42 NetCDF), 0 differences.
+- mpas842-sgl-rgcpye-001 = mpas842-sgl-rgcpye-002 (`refcompare` run 49423275660): 429 files compared (42 NetCDF), 0 differences.
+- mpas842-sgl-rgsstye-001 = mpas842-sgl-rgsstye-002 (`refcompare` run 49424090147): 434 files compared (48 NetCDF), 0 differences.
+- mpas842-sgl-rgye-001 = mpas842-sgl-rgye-002 (`refcompare` run 49418243129): 424 files compared (42 NetCDF), 0 differences.
+- `mpas842-sgl-rgovlelye-001` has no AMD twin: the FP32 build refuses the latitude-varying decorrelation length.
+
 ## The override sets with convection_permitting
 
 RGCPSST, RGCPOV and RGCPOFF (ci/rgcpsst/README.md, ci/rgcpov/README.md, ci/rgcpoff/README.md) are RGSST, RGOV and
