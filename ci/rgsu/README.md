@@ -7,9 +7,9 @@ package otherwise unchanged (`SURFACE_CASES` in `ci/cases.py`); the others are s
 
 | Case | On | What MPAS does with it (`mpas_atmphys_manager.F`) |
 | --- | --- | --- |
-| RGSUS | `config_sst_update` | the sfcbdy alarm every 6 h (`:556-565`) and `physics_update_sst` when it rings (`:239-245`) |
-| RGSUD | `config_sstdiurn_update` | `physics_update_sstskin` every step (`:247-249`) |
-| RGSUT | `config_deepsoiltemp_update` | `physics_update_deepsoiltemp` every step (`:251-254`) |
+| RGSUS | `config_sst_update` | the sfcbdy alarm every 6 h (`:556-565`) and `physics_update_sst` when it rings (`:241-245`) |
+| RGSUD | `config_sstdiurn_update` | `physics_update_sstskin` every step (`:248-249`) |
+| RGSUT | `config_deepsoiltemp_update` | `physics_update_deepsoiltemp` every step (`:252-254`) |
 | RGSUSD | `config_sst_update`, `config_sstdiurn_update` | the SST update and the skin cycle |
 | RGSUST | `config_sst_update`, `config_deepsoiltemp_update` | the SST update and the deep-soil update |
 | RGSUDT | `config_sstdiurn_update`, `config_deepsoiltemp_update` | the skin cycle and the deep-soil update |
