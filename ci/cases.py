@@ -759,6 +759,53 @@ CAM_CASES["RGCAMYE"] = CAM_CASES["RGCAM"]
 OPTION_CASES["RGCPNMPYE"] = OPTION_CASES["RGCPNMP"]
 OPTION_CASES["RGOVLELYE"] = OPTION_CASES["RGOVLEL"]
 
+# The physics cadences one at a time (ci/rgcd/README.md): RGOV's package (RG's mesh and init, RGSST's generated namelist
+# and streams, 24 h, the restart every 12 h) with only some of RGOV's eight changes kept, each case one part of RGOV's
+# set at RGOV's values; every other option of the set is RGSST's generated value: config_radtlw_interval,
+# config_radtsw_interval '00:30:00' and config_bucket_update 'none' set back, config_conv_interval,
+# config_pbl_interval and the three bucket sizes left out (their Registry defaults 'none', 'none', 100.0, 100.0,
+# 1.0e9, in_defaults="false"). RGCDLW: the LW interval '01:00:00'; RGCDSW: the SW interval '00:20:00'; RGCDRAD: both;
+# RGCDCU: config_conv_interval '00:30:00'; RGCDPBL: config_pbl_interval '00:24:00'; RGCDBK: config_bucket_update
+# '00:50:00' with the Registry bucket sizes; RGCDBS: config_bucket_update '00:50:00' with RGOV's sizes (2.0, 2.0, 5.0e6).
+# RGCPCD*: the same with config_physics_suite = 'convection_permitting' (CP_NAMELIST) and the tables phase. Steps
+# 0-10, the 24 h forecast with the package's streams and the restart phase from 12:00 to 24:00, as RGOV and RGCPOV.
+CADENCE_SET = ("config_radtlw_interval", "config_radtsw_interval", "config_bucket_update", "config_conv_interval",
+               "config_pbl_interval", "config_bucket_rainc", "config_bucket_rainnc", "config_bucket_radt")
+# the generated value of each option of the set that RGSST's namelist writes (the others are left out)
+CADENCE_GENERATED = {"config_radtlw_interval": "'00:30:00'", "config_radtsw_interval": "'00:30:00'",
+                     "config_bucket_update": "'none'"}
+CADENCE_KEPT = {
+    "LW": ("config_radtlw_interval",),
+    "SW": ("config_radtsw_interval",),
+    "RAD": ("config_radtlw_interval", "config_radtsw_interval"),
+    "CU": ("config_conv_interval",),
+    "PBL": ("config_pbl_interval",),
+    "BK": ("config_bucket_update",),
+    "BS": ("config_bucket_update", "config_bucket_rainc", "config_bucket_rainnc", "config_bucket_radt"),
+}
+CADENCE_CASES = {prefix + "CD" + part: kept for prefix in ("RG", "RGCP") for part, kept in CADENCE_KEPT.items()}
+CADENCE_CP = tuple(case for case in CADENCE_CASES if case.startswith("RGCPCD"))
+CASES.update({case: (7, "x1.10242_static.tar.gz", "x1.10242.static.nc") for case in CADENCE_CASES})
+RG_CASES += tuple(CADENCE_CASES)
+CP_CASES += CADENCE_CP
+THOMPSON_CASES += CADENCE_CP
+LONG_CASES.update({case: (86400, 6 * 3600) for case in CADENCE_CASES})
+DEFAULT_STREAM_CASES += tuple(CADENCE_CASES)
+RESTART_CASES.update({case: (43200, 3 * 3600, 43200) for case in CADENCE_CASES})
+RG_PACKAGES.update({case: ("rgov", "x1.10242.graph.info") for case in CADENCE_CASES})
+
+
+def drop_nml(text, key):
+    """The namelist without the line that sets `key`."""
+    match = assignment(text, key)
+    if not match:
+        raise ValueError(f"Missing {key}")
+    start = text.rindex("\n", 0, match.start()) + 1
+    end = text.index("\n", match.end()) + 1
+    if text[start:end].strip() != match[0].strip():
+        raise ValueError(f"{key} shares its line")
+    return text[:start] + text[end:]
+
 
 def met_name(case):
     return RG_MET_NAMES.get(case, RG_MET[1])
@@ -947,6 +994,14 @@ def stage_rg(case, downloads, package):
         text = path.read_text()
         for key, value in reversed(OPTION_CASES[case]):
             text = add_nml(text, "config_physics_suite", key, value)
+        path.write_text(text)
+    if case in CADENCE_CASES:
+        path = package / "namelist.atmosphere"
+        text = path.read_text()
+        for key in CADENCE_SET:
+            if key in CADENCE_CASES[case]:
+                continue
+            text = set_nml(text, key, CADENCE_GENERATED[key]) if key in CADENCE_GENERATED else drop_nml(text, key)
         path.write_text(text)
     if case in NOAHMP_CASES:
         path = package / "namelist.atmosphere"
