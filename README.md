@@ -1059,3 +1059,47 @@ libmvec's `_ZGVbN4vv_powf`, which takes `rcpps` as the double log does, and init
 - mw-001 = mw-002 (`refcompare` run 47450816853), jw-001 = jw-002 (run 47455017299), sc-001 = sc-002 (run
   47457002943), rg-001 = rg-002 (run 47455022002), rgcp-001 = rgcp-002 (run 47519848876; the Thompson tables of the
   tables phase included): every file identical.
+
+## RGOV's cadences one part at a time (ci/rgcd)
+
+RGOV's package with one part of its eight cadence options kept at RGOV's values and the others at RGSST's generated
+namelist (ci/rgcd/README.md, `CADENCE_CASES`): RGCDLW, RGCDRAD, RGCDCU, RGCDPBL, RGCDBK, RGCDBS and their
+`convection_permitting` twins RGCPCD*; steps 0-10, the 24 h forecast and the restart run from 12:00. Double and single
+flavours, the -001 releases on Intel and the -002 on AMD runners (`cpu_vendor`), each pair identical through
+refcompare; the same build assets. RGCDSW / RGCPCDSW (the SW interval alone) are defined but MPAS stops in their steps
+phase (runs 50496441327, 50505902633; ci/rgcd/README.md), so `rgcda` and `rgcpcda` hold the LW case alone:
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgcda-001` | RGCDLW | 50514105307 | Intel | 2752493606 B | `5f1d43ad872136b44681b74713f885a825495a035614f1ff1db4f9010bda4444` |
+| `mpas842-dbl-rgcda-002` | RGCDLW | 50514116682 | AMD | 2752493588 B | `abbb043f67b41582d274e5d5adb2eaaeb1900aca39866a1515d0aa6815648c83` |
+| `mpas842-dbl-rgcdb-001` | RGCDRAD, RGCDCU | 50496463547 | Intel | 5508722778 B | `150ff5727dcbf93c4e75469e63d4216fa44478c6b54906c72a23e1045ba15ca9` |
+| `mpas842-dbl-rgcdb-002` | RGCDRAD, RGCDCU | 50496474597 | AMD | 5508723015 B | `2adcece5fc581f2c67789f547b6c75c96fc6bcc8ccaa248767997db4183f7931` |
+| `mpas842-dbl-rgcdc-001` | RGCDPBL, RGCDBK | 50500671550 | Intel | 5508280468 B | `1e7afe93280fcba7ed24c44979d52ec6e67144a98445273b7118b3756611d01b` |
+| `mpas842-dbl-rgcdc-002` | RGCDPBL, RGCDBK | 50514663832 | AMD | 5508280408 B | `c863c60d99ca7f35a099cac88e4f4d0ac606f901605b72f99a26f29cd713f38e` |
+| `mpas842-dbl-rgcdd-001` | RGCDBS | 50496510216 | Intel | 2755439082 B | `9c19496a9f801610434a08a0b7cb9c9c810156de6043f5e55fe18695c5a23dc3` |
+| `mpas842-dbl-rgcdd-002` | RGCDBS | 50498635193 | AMD | 2755438879 B | `b954eb9af79a63aebf796557fddf704f4b0d8f3fe4cf92f8ba53daa4dc3a3ae6` |
+| `mpas842-dbl-rgcpcda-001` | RGCPCDLW | 50517333009 | Intel | 3091478741 B | `8c8f1fc11eb41041e03c3891821457731be0a000db73808fce7b9212fbabea40` |
+| `mpas842-dbl-rgcpcda-002` | RGCPCDLW | 50519963681 | AMD | 3091478702 B | `d402f6c1d60cfc89791bdc34e01fb7bcc3cd539f71f9f430dfdc53bf5908683f` |
+| `mpas842-dbl-rgcpcdb-001` | RGCPCDRAD, RGCPCDCU | 50502746609 | Intel | 6184224882 B | `8712274797a7ab634726e82fc2d2d852a87886811a5e167805a22d6171c21e39` |
+| `mpas842-dbl-rgcpcdb-002` | RGCPCDRAD, RGCPCDCU | 50507464339 | AMD | 6184224929 B | `54c568dec096f06a065078275eddc931aa624522ddf74c9751d4a2f26077cf95` |
+| `mpas842-dbl-rgcpcdc-001` | RGCPCDPBL, RGCPCDBK | 50510714604 | Intel | 6185712196 B | `66e1cd4218e4eee6e245aca7d1eff724f09a3edd152121a4488a36589c9762da` |
+| `mpas842-dbl-rgcpcdc-002` | RGCPCDPBL, RGCPCDBK | 50509589984 | AMD | 6185712099 B | `e12afb4cd589a83aede1ebc2edf43f152ff6a8ff77916e580d88c59ae03140bf` |
+| `mpas842-dbl-rgcpcdd-001` | RGCPCDBS | 50512322222 | Intel | 3094667269 B | `bbb1931f4bd111b7d731b3ea068b3c2a92f60a313b7918d3a4ae06dcc52c5830` |
+| `mpas842-dbl-rgcpcdd-002` | RGCPCDBS | 50511260989 | AMD | 3094667106 B | `541c7ea065fc2a3566986bbd709f810ffef45e7903a13cf6d9a75b661573f462` |
+| `mpas842-sgl-rgcda-001` | RGCDLW | 50519975045 | Intel | 1427081586 B | `2e6cd64093acf79ad6dab512e57fc02160101f00ec6e8fbf4d820ac483840e6e` |
+| `mpas842-sgl-rgcda-002` | RGCDLW | 50521622049 | AMD | 1427081493 B | `2593f38bc60ef4336ab9ed75a50a8ad17a2754553f5f57e17106495ee6389bdc` |
+| `mpas842-sgl-rgcdb-001` | RGCDRAD, RGCDCU | 50521054737 | Intel | 2857447845 B | `23b3a03d9a55a92e9ad52b3350e37b7061903fa3a89255eff2d5727e25271efa` |
+| `mpas842-sgl-rgcdb-002` | RGCDRAD, RGCDCU | 50513889424 | AMD | 2857447761 B | `de6397d0960c7c52aca555a514a44be0994477f2fdd94021c94cd15596d05acf` |
+| `mpas842-sgl-rgcdc-001` | RGCDPBL, RGCDBK | 50521067094 | Intel | 2858181615 B | `ebc57fda26ce98fe4e129678ae22ed80dddf4d3213fa07ef8935dd38f39ac5c4` |
+| `mpas842-sgl-rgcdc-002` | RGCDPBL, RGCDBK | 50528734525 | AMD | 2858181577 B | `9155050507c94e1aa572f8d6ffaeb25814deef0bd35c9bcd101aa2ed048e4961` |
+| `mpas842-sgl-rgcdd-001` | RGCDBS | 50524906042 | Intel | 1428538110 B | `3bfeaf1976dee6a7172ca99b43e30aee4bb4f3e559595896473b9bc8698e42a1` |
+| `mpas842-sgl-rgcdd-002` | RGCDBS | 50523807721 | AMD | 1428538223 B | `3ddbdfb578895ec88b19622f3e81f282e8b8eec3383ee6cf26e50fb0607aa75f` |
+| `mpas842-sgl-rgcpcda-001` | RGCPCDLW | 50525460611 | Intel | 1706990236 B | `bb5343e760e7468daaae4847dc38ec5629631261dd8e173a8960aedc85279275` |
+| `mpas842-sgl-rgcpcda-002` | RGCPCDLW | 50529307762 | AMD | 1706990207 B | `eeda960a056b6fd6ace0633f8dcb87f7b86fddc140f2c57e72f6231660e4afb0` |
+| `mpas842-sgl-rgcpcdb-001` | RGCPCDRAD, RGCPCDCU | 50527089938 | Intel | 3413804445 B | `1acfc5aebd66d44ba7160d2abc7e6ef49e43f16635ec3c7bd39355815f1f97a1` |
+| `mpas842-sgl-rgcpcdb-002` | RGCPCDRAD, RGCPCDCU | 50527103008 | AMD | 3413804656 B | `78ba447aaeefbd1882847d6c20afcde1cb2c546c3112d6cfffac4d30daf692e9` |
+| `mpas842-sgl-rgcpcdc-001` | RGCPCDPBL, RGCPCDBK | 50529814217 | Intel | 3415169624 B | `19db276588251ee5b49a9999eaa0b27b87afe50bf0e49a19834cddd275f52a3a` |
+| `mpas842-sgl-rgcpcdc-002` | RGCPCDPBL, RGCPCDBK | 50528758053 | AMD | 3415169691 B | `af95f798eef3ed1b314f74cd1f2813f4324b107229718cd315a81b93e7642544` |
+| `mpas842-sgl-rgcpcdd-001` | RGCPCDBS | 50530896739 | Intel | 1708747859 B | `ac7211e64ede78d19c745b1a74029e8bfc3b34b94942e4ceeca033d3068f083b` |
+| `mpas842-sgl-rgcpcdd-002` | RGCPCDBS | 50531948309 | AMD | 1708747877 B | `4860e651791be78cf9a2a68e032740efdaca16069eb9dcb3a504f3f0c12d2736` |

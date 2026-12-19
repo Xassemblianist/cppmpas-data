@@ -10,7 +10,7 @@ and `config_bucket_radt` are left out, as the generated namelist leaves them out
 | Case | Kept from RGOV | What MPAS does with it |
 | --- | --- | --- |
 | RGCDLW | `config_radtlw_interval = '01:00:00'` | the LW alarm every 5 steps, SW every 30 min (`mpas_atmphys_manager.F:467-484`) |
-| RGCDSW | `config_radtsw_interval = '00:20:00'` | the SW alarm every 1200 s, off-step with dt 720 s; LW every 30 min |
+| RGCDSW | `config_radtsw_interval = '00:20:00'` | the SW alarm every 1200 s, LW every 30 min: MPAS stops (below) |
 | RGCDRAD | both radiation intervals | RGOV's radiation cadence alone |
 | RGCDCU | `config_conv_interval = '00:30:00'` | the convection alarm, `n_cu = nint(2.5) = 3` (`:701-702`) |
 | RGCDPBL | `config_pbl_interval = '00:24:00'` | `dt_pbl = 1440 s` for the PBL, GWDO, Noah and sea ice |
@@ -29,8 +29,18 @@ history and diagnostics every 3 h, the checkpoint at 24:00). On the restart MPAS
 12:00; the 50-min bucket alarm of RGCDBK, RGCDBS and their convection_permitting twins does not keep its phase
 (43200 s is not a multiple of 3000 s).
 
+## RGCDSW: MPAS stops
+
+With the SW interval alone (SW every 20 min, LW every 30 min, dt 720 s) the LW alarm rings at 00:36 and the SW alarm
+does not. MPAS 8.4.2 stops there with a segmentation fault (exit code 139 in the steps phase; runs 50496441327 for
+RGCDSW and 50505902633 for RGCPCDSW): `rrtmg_lwrad` is passed `xlat = xlat_p`
+(`mpas_atmphys_driver_radiation_lw.F:871`), which for RRTMG only `allocate_radiation_sw` allocates
+(`mpas_atmphys_driver_radiation_sw.F:125`), called only on SW steps (`mpas_atmphys_driver.F:226-235`) and freed after
+every step (`:264`). Every LW step must be an SW step, as in RGOV and RGCDLW. RGCDSW and RGCPCDSW stay defined but have
+no release.
+
 ## Releases
 
-Two cases per release, double and single precision, made on an Intel (`-001`) and an AMD (`-002`) runner and compared
-with `refcompare`: `rgcda` (RGCDLW, RGCDSW), `rgcdb` (RGCDRAD, RGCDCU), `rgcdc` (RGCDPBL, RGCDBK), `rgcdd` (RGCDBS),
-and `rgcpcda` ... `rgcpcdd` with the RGCPCD cases in the same order.
+Double and single precision, made on an Intel (`-001`) and an AMD (`-002`) runner and compared with `refcompare`:
+`rgcda` (RGCDLW), `rgcdb` (RGCDRAD, RGCDCU), `rgcdc` (RGCDPBL, RGCDBK), `rgcdd` (RGCDBS), and `rgcpcda` ... `rgcpcdd`
+with the RGCPCD cases in the same order (README.md).
