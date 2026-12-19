@@ -794,6 +794,29 @@ DEFAULT_STREAM_CASES += tuple(CADENCE_CASES)
 RESTART_CASES.update({case: (43200, 3 * 3600, 43200) for case in CADENCE_CASES})
 RG_PACKAGES.update({case: ("rgov", "x1.10242.graph.info") for case in CADENCE_CASES})
 
+# RGSST's surface updates one part at a time (ci/rgsu/README.md): RGSST's package (RG's mesh and init, RGSST's
+# generated namelist and streams, 48 h, the restart every day, the restart phase from 24:00 to 48:00) with only some of
+# its three updates on: S config_sst_update, D config_sstdiurn_update, T config_deepsoiltemp_update; the others are
+# set back to their generated value false. Without config_sst_update the 'surface' stream is set back to its generated
+# input_interval "none" (MPAS reads the stream at its own input alarm whatever config_sst_update is,
+# mpas_atm_core.F:785-812) and the case has no sfc phase. RGSUS, RGSUD, RGSUT, RGSUSD, RGSUST, RGSUDT; RGCPSU*: the
+# same with config_physics_suite = 'convection_permitting' (CP_NAMELIST) and the tables phase.
+SURFACE_SET = {"S": "config_sst_update", "D": "config_sstdiurn_update", "T": "config_deepsoiltemp_update"}
+SURFACE_PARTS = ("S", "D", "T", "SD", "ST", "DT")
+SURFACE_CASES = {prefix + "SU" + part: tuple(SURFACE_SET[x] for x in part)
+                 for prefix in ("RG", "RGCP") for part in SURFACE_PARTS}
+SURFACE_CP = tuple(case for case in SURFACE_CASES if case.startswith("RGCPSU"))
+SURFACE_INPUT = ('input_interval="6:00:00"', 'input_interval="none"')  # the 'surface' stream's, RGSST's and generated
+CASES.update({case: (7, "x1.10242_static.tar.gz", "x1.10242.static.nc") for case in SURFACE_CASES})
+RG_CASES += tuple(SURFACE_CASES)
+CP_CASES += SURFACE_CP
+THOMPSON_CASES += SURFACE_CP
+LONG_CASES.update({case: LONG_CASES["RGSST"] for case in SURFACE_CASES})
+DEFAULT_STREAM_CASES += tuple(SURFACE_CASES)
+RESTART_CASES.update({case: RESTART_CASES["RGSST"] for case in SURFACE_CASES})
+RG_PACKAGES.update({case: RG_PACKAGES["RGSST"] for case in SURFACE_CASES})
+SFC_CASES.update({case: SFC_CASES["RGSST"] for case, on in SURFACE_CASES.items() if "config_sst_update" in on})
+
 
 def drop_nml(text, key):
     """The namelist without the line that sets `key`."""
@@ -1003,6 +1026,19 @@ def stage_rg(case, downloads, package):
                 continue
             text = set_nml(text, key, CADENCE_GENERATED[key]) if key in CADENCE_GENERATED else drop_nml(text, key)
         path.write_text(text)
+    if case in SURFACE_CASES:
+        path = package / "namelist.atmosphere"
+        text = path.read_text()
+        for key in SURFACE_SET.values():
+            if key not in SURFACE_CASES[case]:
+                text = set_nml(text, key, "false")
+        path.write_text(text)
+        if "config_sst_update" not in SURFACE_CASES[case]:
+            path = package / "streams.atmosphere"
+            text = path.read_text()
+            if text.count(SURFACE_INPUT[0]) != 1:
+                raise ValueError(f"{case}: expected the 'surface' stream's {SURFACE_INPUT[0]} once")
+            path.write_text(text.replace(*SURFACE_INPUT))
     if case in NOAHMP_CASES:
         path = package / "namelist.atmosphere"
         text = path.read_text()
