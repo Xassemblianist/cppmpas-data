@@ -818,6 +818,28 @@ RG_PACKAGES.update({case: RG_PACKAGES["RGSST"] for case in SURFACE_CASES})
 SFC_CASES.update({case: SFC_CASES["RGSST"] for case, on in SURFACE_CASES.items() if "config_sst_update" in on})
 
 
+# RGOFF's switches one at a time (ci/rgos/README.md): RGOFF's package (RG's mesh and init, RGSST's generated namelist and
+# streams, 24 h, the restart every 12 h) with only one of its six changes kept and the other five lines left out, as
+# RGSST's generated namelist leaves them out (the suite's schemes, the Registry defaults true, true and false).
+# RGOSCU: config_convection_scheme 'off'; RGOSGW: config_gwdo_scheme 'off'; RGOSCLD: config_radt_cld_scheme 'off'
+# (cld_incidence for the radiation, mpas_atmphys_control.F:279-289); RGOSALB: config_sfc_albedo false; RGOSSNO:
+# config_sfc_snowalbedo false; RGOSYSU: config_ysu_pblmix true. RGCPOS*: the same five (no YSU) on RGCPOFF's package
+# (convection_permitting, the tables phase). Steps 0-10, the 24 h forecast with the package's streams and the restart
+# phase from 12:00 to 24:00, as RGOFF and RGCPOFF.
+SWITCH_SET = {"CU": "config_convection_scheme", "GW": "config_gwdo_scheme", "CLD": "config_radt_cld_scheme",
+              "ALB": "config_sfc_albedo", "SNO": "config_sfc_snowalbedo", "YSU": "config_ysu_pblmix"}
+SWITCH_CASES = {"RGOS" + part: key for part, key in SWITCH_SET.items()}
+SWITCH_CASES.update({"RGCPOS" + part: key for part, key in SWITCH_SET.items() if part != "YSU"})
+SWITCH_CP = tuple(case for case in SWITCH_CASES if case.startswith("RGCPOS"))
+CASES.update({case: (7, "x1.10242_static.tar.gz", "x1.10242.static.nc") for case in SWITCH_CASES})
+RG_CASES += tuple(SWITCH_CASES)
+CP_CASES += SWITCH_CP
+THOMPSON_CASES += SWITCH_CP
+LONG_CASES.update({case: LONG_CASES["RGOFF"] for case in SWITCH_CASES})
+DEFAULT_STREAM_CASES += tuple(SWITCH_CASES)
+RESTART_CASES.update({case: RESTART_CASES["RGOFF"] for case in SWITCH_CASES})
+RG_PACKAGES.update({case: RG_PACKAGES["RGCPOFF" if case in SWITCH_CP else "RGOFF"] for case in SWITCH_CASES})
+
 def drop_nml(text, key):
     """The namelist without the line that sets `key`."""
     match = assignment(text, key)
@@ -1039,6 +1061,13 @@ def stage_rg(case, downloads, package):
             if text.count(SURFACE_INPUT[0]) != 1:
                 raise ValueError(f"{case}: expected the 'surface' stream's {SURFACE_INPUT[0]} once")
             path.write_text(text.replace(*SURFACE_INPUT))
+    if case in SWITCH_CASES:
+        path = package / "namelist.atmosphere"
+        text = path.read_text()
+        for key in SWITCH_SET.values():
+            if key != SWITCH_CASES[case] and (case not in SWITCH_CP or key != "config_ysu_pblmix"):
+                text = drop_nml(text, key)
+        path.write_text(text)
     if case in NOAHMP_CASES:
         path = package / "namelist.atmosphere"
         text = path.read_text()
