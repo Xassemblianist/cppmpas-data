@@ -1103,3 +1103,25 @@ phase (runs 50496441327, 50505902633; ci/rgcd/README.md), so `rgcda` and `rgcpcd
 | `mpas842-sgl-rgcpcdc-002` | RGCPCDPBL, RGCPCDBK | 50528758053 | AMD | 3415169691 B | `af95f798eef3ed1b314f74cd1f2813f4324b107229718cd315a81b93e7642544` |
 | `mpas842-sgl-rgcpcdd-001` | RGCPCDBS | 50530896739 | Intel | 1708747859 B | `ac7211e64ede78d19c745b1a74029e8bfc3b34b94942e4ceeca033d3068f083b` |
 | `mpas842-sgl-rgcpcdd-002` | RGCPCDBS | 50531948309 | AMD | 1708747877 B | `4860e651791be78cf9a2a68e032740efdaca16069eb9dcb3a504f3f0c12d2736` |
+
+## The partition file in a directory (ci/rgpd)
+
+RGPDP2, RGPDP4 and RGCPPDP4 (`PARALLEL_CASES`, `PARTITION_DIR_CASES`): RG's package with
+`config_block_decomp_file_prefix = 'partitions/x1.10242.graph.info.part.'`, the steps, the 24 h forecast and the restart
+from 12:10 to 24:00 on 2 or 4 ranks (ci/rgpd/README.md). Each `-001` / `-002` pair is identical through `refcompare`
+(sgl-rgpdp2: 50891269680, sgl-rgpdp4: 50897988029, sgl-rgcppdp4: 50899938488, dbl-rgpdp2: 50900927404, dbl-rgcppdp4: 50900933793, dbl-rgpdp4: 50901911968):
+
+| Release | Case | Run | CPU | Size | SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgpdp2-001` | RGPDP2 | 50892223044 | Intel | 2744612889 B | `df216c75b79a275778ccc1d2b987df6703baa13dd59062d7e6c0dd0b0c28aa12` |
+| `mpas842-dbl-rgpdp2-002` | RGPDP2 | 50892239175 | AMD | 2744612835 B | `b6c5356fcd0dd863e527503a7c6b3e3ca8c4890297618aba76a64983fc219a16` |
+| `mpas842-dbl-rgpdp4-001` | RGPDP4 | 50894190242 | Intel | 2744629028 B | `31f1eeda70553c01843a546ddb620c7458981bbd3641d2db6cdfb10c67c6b63e` |
+| `mpas842-dbl-rgpdp4-002` | RGPDP4 | 50885405973 | AMD | 2744628531 B | `d49d051cce0fee6e56271101430074f1d24e113c180a4f497957025d637b01e3` |
+| `mpas842-dbl-rgcppdp4-001` | RGCPPDP4 | 50892268207 | Intel | 3052331255 B | `470a6a7e40e4fc9d47fa18e7783bf7886429d424accbce37895986bf8dc4bdae` |
+| `mpas842-dbl-rgcppdp4-002` | RGCPPDP4 | 50885432963 | AMD | 3052330714 B | `cda2850954c302809918efb9a4fc0737d8f78c9a794452cc3cffdd459f0cd2f3` |
+| `mpas842-sgl-rgpdp2-001` | RGPDP2 | 50885385540 | Intel | 1433237873 B | `10bbaaec7a7e421c33d4f62d911c2ac0a669075af761e0f4b26baa851ba5b250` |
+| `mpas842-sgl-rgpdp2-002` | RGPDP2 | 50885392873 | AMD | 1433237863 B | `43130946f6f6a93d7b267ca203cbac4d761d27288194a2a97a5a5fbedc308a02` |
+| `mpas842-sgl-rgpdp4-001` | RGPDP4 | 50886506883 | Intel | 1433272032 B | `107da6345125be12df94abdc6742bacb3d2bceccdb83c0431bd607b0743f9e4b` |
+| `mpas842-sgl-rgpdp4-002` | RGPDP4 | 50886520202 | AMD | 1433271966 B | `687c8d3c500d691b7f7999c0a76b361fa6f715f8fb1f6933906db98e5ca1b31b` |
+| `mpas842-sgl-rgcppdp4-001` | RGCPPDP4 | 50891261957 | Intel | 1700767856 B | `322fb6f8b9e28d35d4faf9bae5a0fd92ea31f013005086ea37760ee59ebef968` |
+| `mpas842-sgl-rgcppdp4-002` | RGCPPDP4 | 50885444874 | AMD | 1700767467 B | `c2c187386621a49fdcf98cc973c65c694c201731e4575a7bcc2814516ef9a860` |
