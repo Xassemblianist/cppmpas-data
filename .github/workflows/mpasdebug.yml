@@ -45,7 +45,7 @@ permissions:
 jobs:
   debug:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 300
     env:
       GH_TOKEN: ${{ github.token }}
       FLAVOUR: ${{ inputs.flavour }}

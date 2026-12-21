@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Branch for one measurement, not for main: which outputs depend on velCellp at the top level, which MPAS's
+# calc_gradxu_cell never sets (mpas_pv_diagnostics.F:1032). ci/build_pvtop.sh builds MPAS with ci/pvtop_patch.py.
 # Runner side of the mpasdebug workflow: one run of a published reference's phase with an extra output stream,
 # for locating the first difference of a port (nothing is published; the outputs are a workflow artifact).
 # Environment: FLAVOUR (double | single), SOURCE_TAG (a published reference release), CASE_ID (its case directory,
@@ -52,6 +54,11 @@ zstd -q -dc "$work/$asset" | tar -xf - -C "$work"
 docker build --platform linux/amd64 --progress plain --iidfile "$work/image-id" --file ci/Dockerfile .
 IMAGE_ID=$(< "$work/image-id")
 
+bash ci/inputs.sh build "$work/inputs"
+mkdir -p "$work/pv/downloads" && mv "$work"/inputs/* "$work/pv/downloads/"
+docker run --rm --network none --platform linux/amd64 -v "$repo:/repo:ro" -v "$work/pv:/work" \
+    "$IMAGE_ID" bash /repo/ci/build_pvtop.sh "$flavour" pvtop.tar.zst
+test -x "$work/pv/build/bin/atmosphere_model"
 python3 - "$work/source/$case_id" "$phase" "$work/debug" <<'PY'
 import os
 import re
@@ -105,17 +112,21 @@ fi
 mvec=ci/mvec_intel; [[ "$flavour" == single ]] && mvec=ci/mvec_intel_r4
 docker run --rm --platform linux/amd64 --shm-size 1g -v "$repo:/repo:ro" -v "$work:/work" -e MVEC="$mvec" \
     "$IMAGE_ID" bash -euo pipefail -c '
-        cmp /opt/mpas-packages.tsv /work/build/metadata/packages.tsv
         (cd "/repo/$MVEC" && sha256sum --quiet -c SHA256SUMS)
         g++ -std=c++20 -O2 -ffp-contract=off -fPIC -shared -I "/repo/$MVEC" "/repo/$MVEC/tests/phys/libmvec_intel.cpp" \
             -o /work/libmvec_intel.so
-        cd /work/debug
         ulimit -s "$(ulimit -H -s)"
-        OMPI_MCA_pml=ob1 OMPI_MCA_btl=self LD_PRELOAD=/work/libmvec_intel.so \
-            mpiexec --allow-run-as-root -n 1 /work/build/bin/atmosphere_model > mpiexec.log 2>&1 || {
-                tail -80 mpiexec.log log.*.out log.*.err 2> /dev/null; exit 1; }
-        if ls log.*.err > /dev/null 2>&1; then tail -80 log.*.err; exit 1; fi
-        tail -5 log.atmosphere.0000.out
+        cd /work/debug
+        run() {  # name, binary, PVTOP
+            PVTOP=$3 OMPI_MCA_pml=ob1 OMPI_MCA_btl=self LD_PRELOAD=/work/libmvec_intel.so \
+                mpiexec --allow-run-as-root -n 1 "$2" > mpiexec.log 2>&1 || { tail -80 mpiexec.log log.*.out log.*.err; exit 1; }
+            if ls log.*.err > /dev/null 2>&1; then tail -80 log.*.err; exit 1; fi
+            mkdir "$1"; mv debug.*.nc history.*.nc "$1/"; mv log.atmosphere.0000.out "$1/"; rm -f diag.*.nc restart.*.nc restart_timestamp
+            (cd "$1" && sha256sum *.nc)
+        }
+        ref=/work/build/bin/atmosphere_model; pv=/work/pv/build/bin/atmosphere_model
+        run ref1 $ref ""; run ref2 $ref ""; run zero $pv 0; run ten $pv 10; run fix $pv fix
+        rm -f */history.*.nc
     '
 find "$work/debug" -type l -delete
-ls -l "$work/debug"
+ls -lR "$work/debug"
