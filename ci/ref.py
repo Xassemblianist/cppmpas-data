@@ -162,6 +162,11 @@ def compare_trials(first, second, receipt, phases):
         raise RuntimeError(f"The two trials differ; see {receipt}")
 
 
+def package_files(package):
+    """The package's files; a case of ci/cases.py PARTITION_DIR_CASES keeps its partition file in a directory."""
+    return sorted(path for path in package.rglob("*") if path.is_file())
+
+
 def stage_trial(trial, target):
     package = trial / "package"
     shutil.copyfile(trial / "plan.json", target / "plan.json")
@@ -173,9 +178,11 @@ def stage_trial(trial, target):
     # package holds the rest
     skip = {plan["mesh"], *plan.get("lbc", {}).get("first_guess", []), *plan.get("sfc", {}).get("first_guess", []),
             *plan.get("iau", {}).get("first_guess", []), *([plan["gocart"]["file"]] if plan.get("gocart") else [])}
-    for path in sorted(package.iterdir()):
+    for path in package_files(package):
         if path.name not in skip:
-            shutil.copyfile(path, target / "package" / path.name)
+            copy = target / "package" / path.relative_to(package)
+            copy.parent.mkdir(exist_ok=True)
+            shutil.copyfile(path, copy)
     patches = []
     for phase in cases.plan_phases(plan):
         directory = target / phase
@@ -297,7 +304,8 @@ def main():
                 "file": plan["partition_file"], "sha256": sha256(case_path / "package" / plan["partition_file"]),
                 "mpi_ranks": plan["mpi_ranks"], "launcher": " ".join(mpiexec(plan["mpi_ranks"])),
                 "mpi_environment": MPI_ENV_RANKS, "one_rank_phases": ["init"]}),
-            "package_files_sha256": {p.name: sha256(p) for p in sorted((case_path / "package").iterdir())},
+            "package_files_sha256": {
+                p.relative_to(case_path / "package").as_posix(): sha256(p) for p in package_files(case_path / "package")},
             "seconds": timings, "peak_rss_kib": peaks, "plan": plan,
         }
         # a multi-rank case's inputs are its one-rank case's

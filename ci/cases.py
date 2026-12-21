@@ -840,6 +840,25 @@ DEFAULT_STREAM_CASES += tuple(SWITCH_CASES)
 RESTART_CASES.update({case: RESTART_CASES["RGOFF"] for case in SWITCH_CASES})
 RG_PACKAGES.update({case: RG_PACKAGES["RGCPOFF" if case in SWITCH_CP else "RGOFF"] for case in SWITCH_CASES})
 
+# The partition file in a directory (ci/rgpd/README.md): config_block_decomp_file_prefix with a relative path, which
+# MPAS opens in its run directory (mpas_block_decomp.F:109-128: prefix + N as the file name). RGPD is RG24's steps 0-10
+# and 24 h forecast and RGR24's restart from the 12:10 checkpoint, RGCPPD the same of RGCP24 and RGCPR
+# (convection_permitting, the tables phase), with only that option changed. One rank reads no partition, so only the
+# multi-rank cases RGPDP2, RGPDP4 and RGCPPDP4 are references: rg_partition's file in package/partitions/, linked in
+# partitions/ of each model run directory; no run directory holds a file of the bare name.
+PARTITION_DIR = "partitions"
+PARTITION_DIR_CASES = {"RGPD": "RGR24", "RGCPPD": "RGCPR"}
+CASES.update({case: CASES[base] for case, base in PARTITION_DIR_CASES.items()})
+RG_CASES += tuple(PARTITION_DIR_CASES)
+CP_CASES += ("RGCPPD",)
+THOMPSON_CASES += ("RGCPPD",)
+LONG_CASES.update({case: LONG_CASES[base] for case, base in PARTITION_DIR_CASES.items()})
+RESTART_CASES.update({case: RESTART_CASES[base] for case, base in PARTITION_DIR_CASES.items()})
+RG_PACKAGES.update({case: RG_PACKAGES[base] for case, base in PARTITION_DIR_CASES.items()})
+PARALLEL_CASES.update({"RGPDP2": ("RGPD", 2), "RGPDP4": ("RGPD", 4), "RGCPPDP4": ("RGCPPD", 4)})
+CASES.update({case: CASES[PARALLEL_CASES[case][0]] for case in ("RGPDP2", "RGPDP4", "RGCPPDP4")})
+
+
 def drop_nml(text, key):
     """The namelist without the line that sets `key`."""
     match = assignment(text, key)
@@ -1068,6 +1087,11 @@ def stage_rg(case, downloads, package):
             if key != SWITCH_CASES[case] and (case not in SWITCH_CP or key != "config_ysu_pblmix"):
                 text = drop_nml(text, key)
         path.write_text(text)
+    if case in PARTITION_DIR_CASES:
+        path = package / "namelist.atmosphere"
+        text = path.read_text()
+        prefix = flat_name(nml_value(text, "config_block_decomp_file_prefix"))
+        path.write_text(set_nml(text, "config_block_decomp_file_prefix", f"'{PARTITION_DIR}/{prefix}'"))
     if case in NOAHMP_CASES:
         path = package / "namelist.atmosphere"
         text = path.read_text()
@@ -1166,7 +1190,14 @@ def prepare(case, downloads, build, trial):
     package = trial / "package"
     plan = json.loads((trial / "plan.json").read_text())
     prefix = nml_value((package / "namelist.atmosphere").read_text(), "config_block_decomp_file_prefix")
-    partition = flat_name(f"{prefix}{ranks}")
+    if base in PARTITION_DIR_CASES:
+        directory, _, name = prefix.partition("/")
+        if directory != PARTITION_DIR:
+            raise ValueError(f"{case}: the partition prefix {prefix!r} is not in {PARTITION_DIR}/")
+        partition = f"{directory}/{flat_name(name + str(ranks))}"
+        (package / directory).mkdir()
+    else:
+        partition = flat_name(f"{prefix}{ranks}")
     if base in RG_CASES:
         (package / partition).write_text(rg_partition(package / plan["mesh"], ranks))
     else:
@@ -1181,7 +1212,9 @@ def prepare(case, downloads, build, trial):
         raise ValueError(f"{partition} does not use exactly the blocks 0..{ranks - 1}")
     for phase in ("steps", "forecast", RESTART_PHASE):
         if phase in plan_phases(plan):
-            (trial / phase / partition).symlink_to(Path("..") / "package" / partition)
+            link = trial / phase / partition
+            link.parent.mkdir(exist_ok=True)
+            link.symlink_to(os.path.relpath(package / partition, link.parent))
     plan.update(case=case, base_case=base, mpi_ranks=ranks, partition_file=partition,
                 partition_cells=len(blocks))
     (trial / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
@@ -1788,6 +1821,11 @@ def validate(trial):
             if phase in plan_phases(plan) and (trial / phase / plan["partition_file"]).resolve() != (
                     trial / "package" / plan["partition_file"]).resolve():
                 raise ValueError(f"{phase}/ does not read package/{plan['partition_file']}")
+            # a partition in a directory: the run directory has no file of the bare name MPAS could have read instead
+            if plan["base_case"] in PARTITION_DIR_CASES and phase in plan_phases(plan) and (
+                    [p.name for p in (trial / phase / PARTITION_DIR).iterdir()] != [Path(plan["partition_file"]).name]
+                    or list((trial / phase).glob("*.graph.info*"))):
+                raise ValueError(f"{phase}/ must hold the partition file in {PARTITION_DIR}/ only")
 
     has_steps = "steps" in plan_phases(plan)
     if not has_steps and (trial / "steps").exists():
@@ -1951,7 +1989,8 @@ def validate(trial):
     import numpy as np
 
     for phase in plan_phases(plan):
-        if any(path.is_dir() for path in (trial / phase).iterdir()):
+        allowed = {PARTITION_DIR} if plan.get("base_case") in PARTITION_DIR_CASES else set()
+        if any(path.is_dir() and path.name not in allowed for path in (trial / phase).iterdir()):
             raise ValueError(f"{phase} holds a subdirectory; outputs must be flat")
         for path in sorted((trial / phase).glob("*.nc")):
             if path.is_symlink():
