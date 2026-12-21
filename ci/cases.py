@@ -879,6 +879,56 @@ PARALLEL_CASES.update(VR48_PARALLEL)
 CASES.update({case: CASES["RGV48"] for case in VR48_PARALLEL})
 SWAP_GIB.update({case: SWAP_GIB["RGV48"] for case in VR48_CASES + tuple(VR48_PARALLEL)})
 
+# The dynamics coefficients and step counts (ci/rgdy/README.md): RG's package (RGL's for the limited-area case) with only
+# the namelist options below changed; every one of them is a user's tuning option of the dynamics. RGDYA, RGCPDYA and
+# RGDYL set every real coefficient to a value that is not a short binary fraction; RGDYB takes the branches MPAS leaves out
+# at 0 (mpas_atm_time_integration.F:7372, mpas_atm_dissipation_models.F:728, 1073, 1306) and a config_zd above the model
+# top; RGDYC one dynamics step per transport step with two acoustic steps, and an epssm transition of no width. Steps
+# 0-10, a 6 h forecast with history every 3 h and one checkpoint one step after 3 h, and the restart phase from it to
+# 06:00. RGCPDYAP4: RGCPDYA with every model run on 4 ranks.
+DYN_CASES = {
+    "RGDYA": (("config_smdiv", "0.0875"), ("config_visc4_2dsmag", "0.0435"), ("config_coef_3rd_order", "0.3175"),
+              ("config_smagorinsky_coef", "0.1775"), ("config_del4u_div_factor", "7.3"),
+              ("config_apvm_upwinding", "0.6175"), ("config_epssm", "0.0775"),
+              ("config_zd", "17321.7"), ("config_xnutr", "0.1375"),
+              ("config_epssm_minimum", "0.1325"), ("config_epssm_maximum", "0.4325"),
+              ("config_epssm_transition_bottom_z", "11234.5"), ("config_epssm_transition_top_z", "23456.7")),
+    "RGDYB": (("config_dynamics_split_steps", "2"), ("config_number_of_sub_steps", "6"),
+              ("config_smdiv", "0.0"), ("config_visc4_2dsmag", "0.0"), ("config_apvm_upwinding", "0.0"),
+              ("config_zd", "35000.0")),
+    "RGDYC": (("config_dynamics_split_steps", "1"), ("config_number_of_sub_steps", "2"),
+              ("config_smagorinsky_coef", "0.0"), ("config_coef_3rd_order", "1.0"), ("config_xnutr", "0.0"),
+              ("config_epssm_transition_bottom_z", "16000.0"), ("config_epssm_transition_top_z", "16000.0")),
+    "RGCPDYA": (("config_dynamics_split_steps", "4"), ("config_number_of_sub_steps", "5"),
+                ("config_smdiv", "0.1235"), ("config_visc4_2dsmag", "0.0615"), ("config_coef_3rd_order", "0.4125"),
+                ("config_smagorinsky_coef", "0.2165"), ("config_del4u_div_factor", "12.7"),
+                ("config_apvm_upwinding", "0.3725"), ("config_epssm", "0.1325"),
+                ("config_zd", "15432.1"), ("config_xnutr", "0.2825"),
+                ("config_epssm_minimum", "0.1775"), ("config_epssm_maximum", "0.6225"),
+                ("config_epssm_transition_bottom_z", "8765.4"), ("config_epssm_transition_top_z", "19876.5")),
+    "RGDYL": (("config_dynamics_split_steps", "2"), ("config_number_of_sub_steps", "6"),
+              ("config_smdiv", "0.1125"), ("config_visc4_2dsmag", "0.0565"), ("config_coef_3rd_order", "0.2875"),
+              ("config_smagorinsky_coef", "0.1465"), ("config_del4u_div_factor", "8.9"),
+              ("config_apvm_upwinding", "0.4475"), ("config_epssm", "0.0925"),
+              ("config_relax_zone_divdamp_coef", "4.7"),
+              ("config_zd", "18765.4"), ("config_xnutr", "0.1625"),
+              ("config_epssm_minimum", "0.1225"), ("config_epssm_maximum", "0.5425"),
+              ("config_epssm_transition_bottom_z", "13579.1"), ("config_epssm_transition_top_z", "24681.3")),
+}
+CASES.update({case: CASES["RGL" if case == "RGDYL" else "RG"] for case in DYN_CASES})
+RG_CASES += tuple(DYN_CASES)
+CP_CASES += ("RGCPDYA",)
+THOMPSON_CASES += ("RGCPDYA",)
+LONG_CASES.update({case: (6 * 3600, 3 * 3600) for case in DYN_CASES})
+RESTART_CASES.update({case: (10200, 10200, 10200) for case in DYN_CASES})  # 03:10 to 06:00, 17 steps of 600 s
+RESTART_CASES["RGDYL"] = (10080, 5040, 10080)  # 03:12 to 06:00, 14 steps of 720 s
+RG_PACKAGES.update({case: RG_PACKAGES["RGL" if case == "RGDYL" else "RG"] for case in DYN_CASES})
+LBC_CASES["RGDYL"] = (21600, LBC_CASES["RGL"][1][:2])  # the boundaries at 00 and 06 UTC
+LBC_REFERENCE_TIME += ("RGDYL",)
+PARALLEL_CASES["RGCPDYAP4"] = ("RGCPDYA", 4)
+CASES["RGCPDYAP4"] = CASES["RGCPDYA"]
+
+
 
 def drop_nml(text, key):
     """The namelist without the line that sets `key`."""
@@ -1113,6 +1163,15 @@ def stage_rg(case, downloads, package):
         text = path.read_text()
         prefix = flat_name(nml_value(text, "config_block_decomp_file_prefix"))
         path.write_text(set_nml(text, "config_block_decomp_file_prefix", f"'{PARTITION_DIR}/{prefix}'"))
+    if case in DYN_CASES:
+        path = package / "namelist.atmosphere"
+        text = path.read_text()
+        for key, value in DYN_CASES[case]:
+            text = set_nml(text, key, value) if assignment(text, key) else add_nml(text, "config_smdiv", key, value)
+        path.write_text(text)
+        if case in LBC_CASES:  # the lbc phase to the end of the 6 h forecast
+            path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
+            path.write_text(set_nml(path.read_text(), "config_stop_time", "'2026-10-12_06:00:00'"))
     if case in NOAHMP_CASES:
         path = package / "namelist.atmosphere"
         text = path.read_text()
