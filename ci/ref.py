@@ -82,7 +82,7 @@ def run_measured(args, **kwargs):
     return process.returncode, usage.ru_maxrss
 
 
-def launch(directory, binary, ranks=1):
+def launch(directory, binary, ranks=1, allow_errors=False):
     started = time.monotonic()
     with (directory / "mpiexec.log").open("wb") as log:
         returncode, peak_kib = run_measured(
@@ -94,7 +94,8 @@ def launch(directory, binary, ranks=1):
     errors = sorted(directory.glob("log.*.err"))
     # MPAS writes log.*.err only for error messages; a non-critical error (e.g. a stream that could not
     # be written) does not stop the model, so any .err file fails the run.
-    if returncode or len(logs) != 1 or errors:
+    # A case whose plan allows it (cases.STREAMS_CASES) writes such messages on purpose; the logs stay in the reference.
+    if returncode or len(logs) != 1 or (errors and not allow_errors):
         for path in (directory / "mpiexec.log", *logs, *errors):
             tail = path.read_text(errors="replace").splitlines()[-80:]
             print(f"--- {path}", *tail, sep="\n", file=sys.stderr)
@@ -284,7 +285,8 @@ def main():
                 ranks = 1 if core == "init_atmosphere" else plan_ranks(trial_path)
                 print(f"{case}/{trial}/{phase} on {ranks} MPI rank{'s' if ranks > 1 else ''}", flush=True)
                 timings[trial][phase], peaks[trial][phase] = launch(
-                    trial_path / phase, build / "bin" / f"{core}_model", ranks)
+                    trial_path / phase, build / "bin" / f"{core}_model", ranks,
+                    phase in json.loads((trial_path / "plan.json").read_text()).get("allow_errors", []))
             cases.validate(trial_path)
 
         compare_trials(replicas / "A", replicas / "B", case_path / "determinism.txt", phases)

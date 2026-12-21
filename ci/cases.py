@@ -282,6 +282,12 @@ PARALLEL_CASES = {"MWP2": ("MW", 2), "MWP4": ("MW", 4), "JWP2": ("JW", 2), "JWP4
                                                           "RGCPRE", "RGCPRRE", "RGSST", "RGOV", "RGOFF", "RGCPSST",
                                                           "RGCPOV", "RGCPOFF", "RGCPSND")}}
 CASES.update({case: CASES[base] for case, (base, _) in PARALLEL_CASES.items()})
+# RGSTR, RGSTRP4: RGNMP's (RGNMPP4's) configuration with the output forms of streams.atmosphere (ci/rgstr/README.md):
+# prepare_streams turns the base case's trial into the phases init, streams and restart
+STREAMS_CASES = {"RGSTR": "RGNMP", "RGSTRP4": "RGNMPP4"}
+STREAMS_PHASE = "streams"
+STREAMS_RUN, STREAMS_CHECKPOINT = 24 * 720, 12 * 720
+CASES.update({case: CASES[base] for case, base in STREAMS_CASES.items()})
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
             "RGDEF", "RGDT", "RGL", "RGLR", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
             "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGTHAG", "RGRE", "RGCPRE", "RGCPRRE", "RGCPTHA", "RGCPTHAG", "RGXT",
@@ -1326,6 +1332,10 @@ def rg_partition(mesh_path, ranks):
 
 def prepare(case, downloads, build, trial):
     """Stage one trial of `case`; a multi-rank case (PARALLEL_CASES) is its one-rank case's trial plus the partition."""
+    if case in STREAMS_CASES:
+        prepare(STREAMS_CASES[case], downloads, build, trial)
+        prepare_streams(case, trial)
+        return
     if case not in PARALLEL_CASES:
         prepare_one(case, downloads, build, trial)
         return
@@ -1362,6 +1372,53 @@ def prepare(case, downloads, build, trial):
     plan.update(case=case, base_case=base, mpi_ranks=ranks, partition_file=partition,
                 partition_cells=len(blocks))
     (trial / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+
+
+def prepare_streams(case, trial):
+    """The base case's trial with the phases init, streams (a cold start) and restart, both with ci/rgstr's streams."""
+    source = Path(__file__).resolve().parent / "rgstr"
+    plan = json.loads((trial / "plan.json").read_text())
+    package = trial / "package"
+    shutil.rmtree(trial / "forecast")
+    (trial / "steps").rename(trial / STREAMS_PHASE)
+    start = datetime.strptime(nml_value((package / "namelist.atmosphere").read_text(), "config_start_time"),
+                              "%Y-%m-%d_%H:%M:%S")
+    checkpoint = start + timedelta(seconds=STREAMS_CHECKPOINT)
+    for path in (trial / RESTART_PHASE).glob("restart.*"):
+        path.unlink()
+    name = expand(plan["restart_template"], checkpoint)
+    (trial / RESTART_PHASE / name).symlink_to(Path("..") / STREAMS_PHASE / name)
+    for path in source.glob("stream*"):
+        shutil.copyfile(path, package / path.name)
+        for phase in (STREAMS_PHASE, RESTART_PHASE):
+            shutil.copyfile(path, trial / phase / path.name)
+    for phase in (STREAMS_PHASE, RESTART_PHASE):
+        nml = trial / phase / "namelist.atmosphere"
+        text = set_nml(nml.read_text(), "config_run_duration", f"'{duration(STREAMS_RUN)}'")
+        if phase == RESTART_PHASE:
+            text = set_nml(text, "config_start_time", f"'{stamp_of(checkpoint)}'")
+        nml.write_text(text)
+    plan.update(case=case, base_case=STREAMS_CASES[case], phases=["init", STREAMS_PHASE, RESTART_PHASE],
+                allow_errors=[STREAMS_PHASE, RESTART_PHASE], input_restart=name,
+                steps_per_run=STREAMS_RUN // plan["dt_seconds"])
+    for key in ("restart_run", "bisection_steps", "bisection_template", "bisection_fields", "initdump_template",
+                "initdump_fields"):
+        plan.pop(key, None)
+    (trial / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+
+
+def validate_streams(trial):
+    """The files each run of a STREAMS_CASES trial must have written; the comparison of the trials does the rest."""
+    import netCDF4 as nc
+
+    records = {STREAMS_PHASE: {"app.2026-285_00000.nc": 25, "ovr.2026.nc": 13, "ovs.nc": 9},
+               RESTART_PHASE: {"app.2026-285_00000.nc": 37}}
+    for phase, wanted in records.items():
+        for name, count in wanted.items():
+            with nc.Dataset(trial / phase / name) as data:
+                if len(data.dimensions["Time"]) != count:
+                    raise ValueError(f"{phase}/{name} holds {len(data.dimensions['Time'])} records, expected {count}")
+        print(phase, *sorted(p.name for p in (trial / phase).glob("*.nc") if not p.is_symlink()), flush=True)
 
 
 def prepare_one(case, downloads, build, trial):
@@ -1802,6 +1859,12 @@ def before_phase(trial, phase):
     phases = plan_phases(plan)
     if plan.get("iau") and IAU_PHASE in phases and phases.index(phase) == phases.index(IAU_PHASE) + 1:
         make_increments(trial)  # after the iau phase's init, before the first model run
+    if phase == RESTART_PHASE and plan["case"] in STREAMS_CASES:
+        # the restart run in a directory that holds every file of the first run
+        for path in sorted((trial / STREAMS_PHASE).iterdir()):
+            if path.is_file() and not path.is_symlink() and not (trial / phase / path.name).exists() and (
+                    path.suffix == ".nc" or path.name == plan["restart_timestamp_file"]):
+                shutil.copyfile(path, trial / phase / path.name)
     if phase == RESTART_PHASE and plan["case"] in CLOCK_CASES:
         name = plan["restart_timestamp_file"]
         shutil.copyfile(trial / "forecast" / name, trial / RESTART_PHASE / name)
@@ -1852,6 +1915,9 @@ def validate(trial):
     import netCDF4 as nc
 
     plan = json.loads((trial / "plan.json").read_text())
+    if plan["case"] in STREAMS_CASES:
+        validate_streams(trial)
+        return
     dt = plan["dt_seconds"]
     if plan.get("thompson_tables"):
         tables = trial / "tables"

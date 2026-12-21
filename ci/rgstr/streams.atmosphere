@@ -1,0 +1,205 @@
+<streams>
+<!-- RGSTR (ci/rgstr/README.md): the output forms MPAS 8.4.2 takes in streams.atmosphere, many streams in one run -->
+<stream name="output"
+        type="output"
+        filename_template="history.$Y-$M-$D.nc"
+        filename_interval="none"
+        output_interval="1:36:00"
+        precision="single"
+        io_type="netcdf4" >
+	<file name="stream_list.atmosphere.output"/>
+</stream>
+
+<immutable_stream name="input"
+                  type="input"
+                  filename_template="x1.10242.init.nc"
+                  precision="single"
+                  io_type="netcdf"
+                  clobber_mode="overwrite"
+                  input_interval="initial_only" />
+
+<immutable_stream name="restart"
+                  type="input;output"
+                  filename_template="restart.$Y-$M-$D_$h.$m.$s.nc"
+                  input_interval="initial_only"
+                  output_interval="2:24:00"
+                  io_type="pnetcdf,cdf5"
+                  clobber_mode="truncate" />
+
+<stream name="diagnostics"
+        type="output"
+        filename_template="diag.$Y-$M-$D_$h.$m.$s.nc"
+        filename_interval="1:12:00"
+        reference_time="2026-10-12_00:12:00"
+        output_interval="0:36:00"
+        clobber_mode="overwrite"
+        precision="single" >
+	<file name="stream_list.atmosphere.diagnostics"/>
+</stream>
+
+<!-- append, 25 records of the first run in one file (the search of MPAS_seekStream for more than 20 records) -->
+<stream name="app"
+        type="output"
+        filename_template="app.$Y-$d_$S.nc"
+        filename_interval="none"
+        reference_time="2026-10-12_00:00:00"
+        output_interval="0:12:00"
+        clobber_mode="append"
+        io_type="pnetcdf" >
+	<var name="xtime"/>
+	<var name="t2m"/>
+	<var name="hfx"/>
+	<var name="tvxy"/>
+	<var name="xtime"/>
+</stream>
+
+<!-- append without xtime: MPAS finds no record number in the restart run's directory -->
+<stream name="nox"
+        type="output"
+        filename_template="nox.nc"
+        filename_interval="none"
+        output_interval="1:12:00"
+        clobber_mode="append" >
+	<var name="q2"/>
+</stream>
+
+<!-- overwrite: the restart run finds the records of its times -->
+<stream name="ovr"
+        type="output"
+        filename_template="ovr.$Y.nc"
+        filename_interval="none"
+        reference_time="2026-10-12_00:00:00"
+        output_interval="0:24:00"
+        clobber_mode="overwrite"
+        precision="single" >
+	<var_array name="scalars"/>
+	<var name="u10"/>
+	<file name="stream_list.rgstr.tokens"/>
+</stream>
+
+<!-- overwrite: the restart run's first write is not at a time of the file -->
+<stream name="ovs"
+        type="output"
+        filename_template="ovs.nc"
+        filename_interval="none"
+        reference_time="2026-10-12_00:12:00"
+        output_interval="0:36:00"
+        clobber_mode="overwrite" >
+	<var name="xtime"/>
+	<var name="v10"/>
+</stream>
+
+<stream name="trn"
+        type="output"
+        filename_template="trn.$Y-$M-$D_$h.$m.$s.nc"
+        filename_interval="1:12:00"
+        output_interval="0:12:00"
+        clobber_mode="truncate"
+        precision="double" >
+	<var name="xtime"/>
+	<var name="Time"/>
+	<var name="tgxy"/>
+	<var name="isnowxy"/>
+	<var name="surface_pressure"/>
+</stream>
+
+<!-- a template coarser than the interval -->
+<stream name="nvr"
+        type="output"
+        filename_template="nvr.$D_$h.nc"
+        output_interval="0:24:00" >
+	<var name="xtime"/>
+	<var name="skintemp"/>
+</stream>
+
+<stream name="unk"
+        type="output"
+        filename_template="unk.$M-$B.$s.$S.$s.nc"
+        output_interval="initial_only"
+        clobber_mode="replace_files"
+        precision="quad"
+        io_type="hdf"
+        record_interval="none"
+        comment="an attribute MPAS does not know" >
+	<var_array name="scalars"><var name="qv"/></var_array>
+	<var name="xtime"/>
+	<var name="theta" packages="sf_noahmp_in"/>
+	<var name="w" packages="mp_thompson_in"/>
+	<var name="t2m" packages="nosuch;sf_noahmp_in"/>
+	<var name="q2" packages="nosuch"/>
+	<var name="u10" packages=""/>
+	<var name="scale"/>
+	<file name="stream_list.rgstr.pkg" packages="mp_wsm6_in;mp_thompson_in"/>
+</stream>
+
+<stream name="fin"
+        type="output"
+        filename_template="fin.$Y-$M-$D_$h.$m.$s.nc"
+        output_interval="final_only"
+        clobber_mode="truncate"
+        precision="single" >
+	<var name="xtime"/>
+	<var_struct name="sfc_input"/>
+	<var_struct name="diag_physics"/>
+	<var_struct name="output_noahmp"/>
+	<var_struct name="diag_physics_noahmp"/>
+</stream>
+
+<stream name="fio"
+        type="output"
+        filename_template="fio.$Y-$M-$D_$h.$m.$s.nc"
+        filename_interval="1:00:00"
+        output_interval="final_only"
+        clobber_mode="truncate"
+        precision="single" >
+	<var_struct name="state"/>
+	<var_struct name="tend_physics"/>
+</stream>
+
+<!-- streams in a stream: an immutable one, one defined before (MPAS adds nothing) and one defined after -->
+<stream name="nst"
+        type="output"
+        filename_template="nst.$Y.nc"
+        output_interval="initial_only"
+        precision="single" >
+	<stream name="nox"/>
+	<stream name="lat"/>
+	<stream name="input"/>
+	<stream name="nosuch"/>
+</stream>
+
+<stream name="lat"
+        type="output"
+        filename_template="lat.$Y.nc"
+        filename_interval="none"
+        output_interval="stream:nox:output_interval" >
+	<var name="xtime"/>
+	<var name="lh"/>
+</stream>
+
+<!-- the file of 'lat': not modified -->
+<stream name="col"
+        type="output"
+        filename_template="lat.2026.nc"
+        filename_interval="none"
+        output_interval="1:12:00" >
+	<var name="xtime"/>
+	<var name="gsw"/>
+</stream>
+
+<!-- no field of it is active: a file with the attributes only -->
+<stream name="emp"
+        type="output"
+        filename_template="emp.nc"
+        output_interval="initial_only" >
+	<var name="lbc_u"/>
+	<var name="scale"/>
+</stream>
+
+<stream name="non"
+        type="none"
+        filename_template="non.nc"
+        output_interval="0:12:00" >
+	<var name="xtime"/>
+</stream>
+</streams>
