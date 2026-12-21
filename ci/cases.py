@@ -17,8 +17,12 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sys
 import tarfile
 import xml.etree.ElementTree as ET
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "rgcpf"))
+import make_mesh
 
 # ID: (config_init_case, package tarball, mesh file in the package)
 CASES = {
@@ -928,6 +932,29 @@ LBC_REFERENCE_TIME += ("RGDYL",)
 PARALLEL_CASES["RGCPDYAP4"] = ("RGCPDYA", 4)
 CASES["RGCPDYAP4"] = CASES["RGCPDYA"]
 
+# RGCPF10 ... RGCPF03: convection_permitting on uniform regional meshes of 10, 8, 6, 5 and 3 km (ci/rgcpf/README.md), the
+# spacings of the fine-grid branches of Grell-Freitas, MYNN and the surface layer. ci/rgcpf/make_mesh.py makes each trial's
+# grid from the pinned MPAS-Tools archive and checks it against ci/rgcpf/mesh.sha256. Phases: tables, static, init, lbc,
+# steps 0-10, the forecast and the restart phase from its first checkpoint, with the lbc_in stream anchored at the
+# forecast's start as RGCPLR's. FINE_CASES: (config_dt, forecast seconds, first checkpoint, output interval of the
+# restart run); the forecast writes history and diagnostics every hour.
+FINE_CASES = {"RGCPF10": (60, 12 * 3600, 5 * 3600, 3600), "RGCPF08": (45, 12 * 3600, 5 * 3600, 3600),
+              "RGCPF06": (36, 12 * 3600, 5 * 3600, 3600), "RGCPF05": (30, 12 * 3600, 5 * 3600, 3600),
+              "RGCPF03": (18, 6 * 3600, 9000, 1800)}
+CASES.update({case: (7, "mpas-tools-a722955.tar.gz", "rgcpf.grid.nc") for case in FINE_CASES})
+RG_CASES += tuple(FINE_CASES)
+CP_CASES += tuple(FINE_CASES)
+THOMPSON_CASES += tuple(FINE_CASES)
+STATIC_CASES += tuple(FINE_CASES)
+LBC_REFERENCE_TIME += tuple(FINE_CASES)
+LONG_CASES.update({case: (forecast, 3600) for case, (_, forecast, _, _) in FINE_CASES.items()})
+FORECAST_RESTART_SECONDS.update({case: first for case, (_, _, first, _) in FINE_CASES.items()})
+RESTART_CASES.update({case: (forecast - first, every, forecast - first)
+                      for case, (_, forecast, first, every) in FINE_CASES.items()})
+RG_PACKAGES.update({case: ("rgcpf", "rgcpf.graph.info") for case in FINE_CASES})
+LBC_CASES.update({case: (21600, LBC_CASES["RGL"][1][:forecast // 21600 + 1])
+                  for case, (_, forecast, _, _) in FINE_CASES.items()})
+SWAP_GIB.update({case: SWAP_GIB["RGV48"] for case in FINE_CASES})
 
 
 def drop_nml(text, key):
@@ -1088,12 +1115,15 @@ def stage_rg(case, downloads, package):
     case's ci/ package directory."""
     _, archive, mesh = CASES[case]
     directory, graph = RG_PACKAGES[case]
-    with tarfile.open(downloads / archive, "r:gz") as source:
-        for member in source.getmembers():
-            name = Path(member.name).name
-            if member.isfile() and name in {mesh, graph}:
-                with source.extractfile(member) as data, (package / flat_name(name)).open("xb") as out:
-                    shutil.copyfileobj(data, out)
+    if case in FINE_CASES:
+        make_mesh.make_mesh(downloads / archive, case, package)
+    else:
+        with tarfile.open(downloads / archive, "r:gz") as source:
+            for member in source.getmembers():
+                name = Path(member.name).name
+                if member.isfile() and name in {mesh, graph}:
+                    with source.extractfile(member) as data, (package / flat_name(name)).open("xb") as out:
+                        shutil.copyfileobj(data, out)
     if not (package / mesh).is_file():
         raise ValueError(f"{archive} lacks the static file {mesh}")
     shutil.copyfile(downloads / RG_MET[0], package / flat_name(met_name(case)))
@@ -1200,6 +1230,15 @@ def stage_rg(case, downloads, package):
         path.write_text(set_nml(text, "config_geog_data_path", f"'{GEOG_DIR}/'"))
         if dict(UGWP_CASES[case]).get("config_ngw_scheme") == "true":
             shutil.copyfile(downloads / UGWP_NGW_FILE, package / UGWP_NGW_FILE)
+    if case in FINE_CASES:
+        dt, forecast, _, _ = FINE_CASES[case]
+        path = package / "namelist.atmosphere"
+        text = set_nml(path.read_text(), "config_dt", f"{dt:.1f}")
+        text = set_nml(text, "config_len_disp", f"{make_mesh.SPACING[case]:.1f}")
+        path.write_text(set_nml(text, "config_run_duration", f"'{duration(forecast)}'"))
+        path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
+        stop = datetime(2026, 10, 12) + timedelta(seconds=forecast)
+        path.write_text(set_nml(path.read_text(), "config_stop_time", f"'{stamp_of(stop)}'"))
     if case in CP_CASES:
         path = package / "namelist.atmosphere"
         text = path.read_text()
@@ -1464,7 +1503,10 @@ def prepare_one(case, downloads, build, trial):
                                  "start_time": stamp_of(restart_start),
                                  "input_restart": expand(restart_template, restart_start)})
     if case in LBC_CASES:
-        plan.update(phases=["init", LBC_PHASE] + [p for p in plan_phases(plan) if p != "init"],
+        phases = ["init", LBC_PHASE] + [p for p in plan_phases(plan) if p != "init"]
+        if case in STATIC_CASES:  # the init reads the static phase's file, so the lbc phase follows it in place
+            phases = [q for p in plan_phases(plan) for q in ((p, LBC_PHASE) if p == "init" else (p,))]
+        plan.update(phases=phases,
                     lbc=stage_lbc(case, trial, package, init_file, atm_text, package_streams, forecast_seconds))
     if case in SFC_CASES:
         plan.update(phases=["init", SFC_PHASE] + [p for p in plan_phases(plan) if p != "init"],

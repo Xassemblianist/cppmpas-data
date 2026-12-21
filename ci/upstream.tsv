@@ -39,3 +39,4 @@ RGSST	rgsst-gfs-sfc-20261014T00.wps	WPS 4.6.0 ungrib of NCEP GFS 2026-10-12 00 U
 UGWP	topo_ugwp.tar.gz	https://www2.mmm.ucar.edu/projects/mpas/topo_ugwp.tar.gz
 UGWP	ugwp_limb_tau.nc	https://www2.mmm.ucar.edu/projects/mpas/ugwp_limb_tau.nc
 GOCART	QNWFA_QNIFA_SIGMA_MONTHLY.dat	https://www2.mmm.ucar.edu/projects/mpas/QNWFA_QNIFA_SIGMA_MONTHLY.dat
+RGCPF	mpas-tools-a722955.tar.gz	https://codeload.github.com/MPAS-Dev/MPAS-Tools/tar.gz/a722955ee18aaf8899d34df9bff3b3cdcb876f2c
