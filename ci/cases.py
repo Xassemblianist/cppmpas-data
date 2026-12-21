@@ -932,6 +932,24 @@ LBC_REFERENCE_TIME += ("RGDYL",)
 PARALLEL_CASES["RGCPDYAP4"] = ("RGCPDYA", 4)
 CASES["RGCPDYAP4"] = CASES["RGCPDYA"]
 
+# The diagnostic fields outside MPAS's default streams (ci/rgdg/README.md): RG's package with the fields below added to
+# its history and diagnostics streams. history is hourly, diagnostics 3-hourly: only the diagnostics stream has
+# dtheta_dt_mp, whose writing makes MPAS run the PV budget (mpas_pv_diagnostics.F:123-125, 147-149), which sets
+# dtheta_dt_mix (:1613-1619) and adds tend_u_euler / rho_edge to tend_u_phys in place (:1512-1516), so the hourly files
+# hold both fields with and without it. RGDGP4: RGDG with every model run on 4 ranks.
+DIAG_HISTORY_FIELDS = ("cldfrac_low_UPP", "cldfrac_high_UPP", "cldfrac_tot_UPP", "dtheta_dt_mix", "tend_u_phys")
+DIAG_DIAGNOSTICS_FIELDS = ("cldfrac_mid_UPP", "dtheta_dt_mp")
+DIAG_CASES = ("RGDG", "RGCPDG")
+CASES.update({case: CASES["RG"] for case in DIAG_CASES})
+RG_CASES += DIAG_CASES
+CP_CASES += ("RGCPDG",)
+THOMPSON_CASES += ("RGCPDG",)
+LONG_CASES.update({case: (6 * 3600, 3600) for case in DIAG_CASES})
+RESTART_CASES.update({case: (10200, 10200, 10200) for case in DIAG_CASES})  # 03:10 to 06:00, 17 steps of 600 s
+RG_PACKAGES.update({case: RG_PACKAGES["RG"] for case in DIAG_CASES})
+PARALLEL_CASES["RGDGP4"] = ("RGDG", 4)
+CASES["RGDGP4"] = CASES["RGDG"]
+
 # RGCPF10 ... RGCPF03: convection_permitting on uniform regional meshes of 10, 8, 6, 5 and 3 km (ci/rgcpf/README.md), the
 # spacings of the fine-grid branches of Grell-Freitas, MYNN and the surface layer. ci/rgcpf/make_mesh.py makes each trial's
 # grid from the pinned MPAS-Tools archive and checks it against ci/rgcpf/mesh.sha256. Phases: tables, static, init, lbc,
@@ -1202,6 +1220,13 @@ def stage_rg(case, downloads, package):
         if case in LBC_CASES:  # the lbc phase to the end of the 6 h forecast
             path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
             path.write_text(set_nml(path.read_text(), "config_stop_time", "'2026-10-12_06:00:00'"))
+    if case in DIAG_CASES:
+        for name, fields in (("output", DIAG_HISTORY_FIELDS), ("diagnostics", DIAG_DIAGNOSTICS_FIELDS)):
+            path = package / f"stream_list.atmosphere.{name}"
+            names = path.read_text().split()
+            if set(names) & set(DIAG_HISTORY_FIELDS + DIAG_DIAGNOSTICS_FIELDS):
+                raise ValueError(f"{case}: the {name} stream list already has the added fields")
+            path.write_text("".join(f"{field}\n" for field in names + list(fields)))
     if case in NOAHMP_CASES:
         path = package / "namelist.atmosphere"
         text = path.read_text()
