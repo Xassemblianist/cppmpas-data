@@ -61,3 +61,23 @@ The files here are ci/rgvr's, with these changes only:
   6371.229-km sphere). As in RGVR, `config_h_ScaleWithMesh` keeps its default, true.
 
 `ci/cases.py` changes only `config_run_duration` and the stream intervals, as for RG.
+
+## RGV48R and RGCPV48: the restart and the convection_permitting suite
+
+RGV48R is RGV48's package; RGCPV48 is the same with one change, `config_physics_suite = 'convection_permitting'`
+(`ci/cases.py` `CP_NAMELIST`, as RGCP is to RG), and the `tables` phase (`ci/rgcp/README.md`). Phases of both, each run
+twice as every case:
+
+- `static` and `init`, as RGV48's;
+- `steps`: 10 steps of 240 s with the bisection and initdump streams;
+- `forecast`: 6 h (90 steps), history every 3 h, diagnostics every 3 h, one restart at 03:04;
+- `restart`: `config_do_restart = true` from the 03:04 checkpoint to 06:00 (44 steps), history and diagnostics every
+  44 min, the checkpoint at 06:00. `continuity.txt` compares its 06:00 files with the forecast's.
+
+RGV48RP2, RGV48RP4, RGCPV48P2 and RGCPV48P4 run every model phase on 2 or 4 ranks (`PARALLEL_CASES`; `tables`, `static`
+and `init` stay on one). The partition is `rg_partition`'s, as for the other real-data meshes: longitude sectors of
+nearly equal cell counts. The first cut is at longitude 0, through the centre of the refinement, so ranks hold cells
+of very different spacing and exchange halos across it.
+
+Releases: `mpas842-dbl-` and `mpas842-sgl-` `rgv48r`, `rgcpv48`, `rgv48rp2`, `rgv48rp4`, `rgcpv48p2` and `rgcpv48p4`, `-001`
+made on an Intel and `-002` on an AMD runner, compared with `refcompare`.

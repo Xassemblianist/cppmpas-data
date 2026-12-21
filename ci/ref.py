@@ -303,7 +303,8 @@ def main():
             "partition": ("none (one rank reads no graph partition file)" if plan.get("mpi_ranks", 1) == 1 else {
                 "file": plan["partition_file"], "sha256": sha256(case_path / "package" / plan["partition_file"]),
                 "mpi_ranks": plan["mpi_ranks"], "launcher": " ".join(mpiexec(plan["mpi_ranks"])),
-                "mpi_environment": MPI_ENV_RANKS, "one_rank_phases": ["init"]}),
+                "mpi_environment": MPI_ENV_RANKS,
+                "one_rank_phases": [p for p in ("static", "init") if p in cases.plan_phases(plan)]}),
             "package_files_sha256": {
                 p.relative_to(case_path / "package").as_posix(): sha256(p) for p in package_files(case_path / "package")},
             "seconds": timings, "peak_rss_kib": peaks, "plan": plan,

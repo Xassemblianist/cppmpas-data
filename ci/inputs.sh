@@ -19,7 +19,7 @@ case "$mode" in
                 RG60|RG60L) ids=(RG RG60) ;;
                 RGVR|RGVRL) ids=(RG RGVR GEOG) ;;
                 RG120|RG120L|RGDEF|RGDT|RGCP120|RGURB) ids=(RG RG120) ;;
-                RGV48|RGV48L) ids=(RG RGV48 GEOG) ;;
+                RGV48|RGV48L|RGV48R|RGCPV48|RGV48RP2|RGV48RP4|RGCPV48P2|RGCPV48P4) ids=(RG RGV48 GEOG) ;;
                 RGL|RGLR|RGCPL|RGCPLR|RGIAU) ids=(RG RGL) ;;
                 RGSST|RGCPSST|RGSSTYE|RGSUS|RGSUSD|RGSUST|RGCPSUS|RGCPSUSD|RGCPSUST) ids=(RG RGSST) ;;
                 RGTHAG|RGCPTHAG|RGTHAGP4) ids=(RG GOCART) ;;

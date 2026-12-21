@@ -858,6 +858,27 @@ RG_PACKAGES.update({case: RG_PACKAGES[base] for case, base in PARTITION_DIR_CASE
 PARALLEL_CASES.update({"RGPDP2": ("RGPD", 2), "RGPDP4": ("RGPD", 4), "RGCPPDP4": ("RGCPPD", 4)})
 CASES.update({case: CASES[PARALLEL_CASES[case][0]] for case in ("RGPDP2", "RGPDP4", "RGCPPDP4")})
 
+# The variable-resolution mesh x5.30210 with the restart, the other suite and several ranks (ci/rgv48/README.md): RGV48R is
+# RGV48's package (mesoscale_reference), RGCPV48 the same with config_physics_suite = 'convection_permitting' (CP_NAMELIST)
+# and the tables phase. Both: the static phase, steps 0-10, a 6 h forecast (90 steps of 240 s) with history every 3 h and
+# one restart one step after 3 h, and the restart phase from the 03:04 checkpoint to 06:00 (44 steps) with history and
+# diagnostics every 44 min (the last at 06:00, a time of the forecast's history) and the checkpoint at the end.
+# RGV48RP2, RGV48RP4, RGCPV48P2 and RGCPV48P4: every model run on 2 or 4 ranks (rg_partition's longitude sectors, whose
+# first cut, longitude 0, goes through the middle of the refinement).
+VR48_CASES = ("RGV48R", "RGCPV48")
+CASES.update({case: CASES["RGV48"] for case in VR48_CASES})
+RG_CASES += VR48_CASES
+CP_CASES += ("RGCPV48",)
+THOMPSON_CASES += ("RGCPV48",)
+STATIC_CASES += VR48_CASES
+LONG_CASES.update({case: (6 * 3600, 3 * 3600) for case in VR48_CASES})
+RESTART_CASES.update({case: (44 * 240, 11 * 240, 44 * 240) for case in VR48_CASES})
+RG_PACKAGES.update({case: RG_PACKAGES["RGV48"] for case in VR48_CASES})
+VR48_PARALLEL = {f"{case}P{ranks}": (case, ranks) for case in VR48_CASES for ranks in (2, 4)}
+PARALLEL_CASES.update(VR48_PARALLEL)
+CASES.update({case: CASES["RGV48"] for case in VR48_PARALLEL})
+SWAP_GIB.update({case: SWAP_GIB["RGV48"] for case in VR48_CASES + tuple(VR48_PARALLEL)})
+
 
 def drop_nml(text, key):
     """The namelist without the line that sets `key`."""
@@ -1361,7 +1382,8 @@ def prepare_one(case, downloads, build, trial):
         plan.update(phases=list(CP_PHASES), thompson_tables=list(THOMPSON_TABLES))
         (trial / "tables").mkdir()
     if case in STATIC_CASES:
-        plan.update(phases=list(STATIC_PHASES), static_file=init_input,
+        # RGCPV48: the tables phase first, then static
+        plan.update(phases=(["tables"] if case in THOMPSON_CASES else []) + list(STATIC_PHASES), static_file=init_input,
                     geog_datasets=list(GEOG_DATASETS), geog_data_path=str(GEOG_DIR) + "/")
     diagnostics = stream(package_streams, "diagnostics") if case in RESTART_CASES else None
     if case in RESTART_CASES:
