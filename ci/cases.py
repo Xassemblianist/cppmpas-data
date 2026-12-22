@@ -287,6 +287,10 @@ CASES.update({case: CASES[base] for case, (base, _) in PARALLEL_CASES.items()})
 STREAMS_CASES = {"RGSTR": "RGNMP", "RGSTRP4": "RGNMPP4"}
 STREAMS_PHASE = "streams"
 STREAMS_RUN, STREAMS_CHECKPOINT = 24 * 720, 12 * 720
+# RGNMOA ... RGNMOH, RGNMOU: Noah-MP's output_noahmp in an output stream with RGNMA ... RGNMH's options and with
+# RGURB's urban land use (ci/rgnmo/README.md), the same two phases
+STREAMS_CASES.update({f"RGNMO{x}": f"RGNM{x}" for x in "ABCDEFGH"})
+STREAMS_CASES["RGNMOU"] = "RGURB"
 CASES.update({case: CASES[base] for case, base in STREAMS_CASES.items()})
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
             "RGDEF", "RGDT", "RGL", "RGLR", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
@@ -1376,7 +1380,8 @@ def prepare(case, downloads, build, trial):
 
 def prepare_streams(case, trial):
     """The base case's trial with the phases init, streams (a cold start) and restart, both with ci/rgstr's streams."""
-    source = Path(__file__).resolve().parent / "rgstr"
+    forms = case.startswith("RGSTR")
+    source = Path(__file__).resolve().parent / ("rgstr" if forms else "rgnmo")
     plan = json.loads((trial / "plan.json").read_text())
     package = trial / "package"
     shutil.rmtree(trial / "forecast")
@@ -1392,6 +1397,10 @@ def prepare_streams(case, trial):
         shutil.copyfile(path, package / path.name)
         for phase in (STREAMS_PHASE, RESTART_PHASE):
             shutil.copyfile(path, trial / phase / path.name)
+    if not forms:
+        for directory in (package, trial / STREAMS_PHASE, trial / RESTART_PHASE):
+            path = directory / "streams.atmosphere"
+            path.write_text(path.read_text().replace("@INPUT@", plan["init_file"]))
     for phase in (STREAMS_PHASE, RESTART_PHASE):
         nml = trial / phase / "namelist.atmosphere"
         text = set_nml(nml.read_text(), "config_run_duration", f"'{duration(STREAMS_RUN)}'")
@@ -1399,7 +1408,7 @@ def prepare_streams(case, trial):
             text = set_nml(text, "config_start_time", f"'{stamp_of(checkpoint)}'")
         nml.write_text(text)
     plan.update(case=case, base_case=STREAMS_CASES[case], phases=["init", STREAMS_PHASE, RESTART_PHASE],
-                allow_errors=[STREAMS_PHASE, RESTART_PHASE], input_restart=name,
+                allow_errors=[STREAMS_PHASE, RESTART_PHASE] if forms else [], input_restart=name,
                 steps_per_run=STREAMS_RUN // plan["dt_seconds"])
     for key in ("restart_run", "bisection_steps", "bisection_template", "bisection_fields", "initdump_template",
                 "initdump_fields"):
@@ -1410,7 +1419,20 @@ def prepare_streams(case, trial):
 def validate_streams(trial):
     """The files each run of a STREAMS_CASES trial must have written; the comparison of the trials does the rest."""
     import netCDF4 as nc
+    import numpy as np
 
+    case = json.loads((trial / "plan.json").read_text())["case"]
+    if not case.startswith("RGSTR"):
+        constant = []
+        for phase, stamp in ((STREAMS_PHASE, "00.00"), (RESTART_PHASE, "02.24")):
+            with nc.Dataset(trial / phase / f"noahmp.2026-10-12_{stamp}.00.nc") as data:
+                data.set_auto_mask(False)
+                fields = [v for name, v in data.variables.items() if name != "xtime"]
+                if len(fields) != 90:
+                    raise ValueError(f"{case} {phase}: {len(fields)} fields of output_noahmp, expected 90")
+                constant.append({v.name for v in fields if np.isin(v[:], (0.0, -9999.0)).all()})
+        print(case, "fields that hold only 0 or -9999:", *sorted(constant[0] & constant[1]), flush=True)
+        return
     records = {STREAMS_PHASE: {"app.2026-285_00000.nc": 25, "ovr.2026.nc": 13, "ovs.nc": 9},
                RESTART_PHASE: {"app.2026-285_00000.nc": 37}}
     for phase, wanted in records.items():
@@ -1859,7 +1881,7 @@ def before_phase(trial, phase):
     phases = plan_phases(plan)
     if plan.get("iau") and IAU_PHASE in phases and phases.index(phase) == phases.index(IAU_PHASE) + 1:
         make_increments(trial)  # after the iau phase's init, before the first model run
-    if phase == RESTART_PHASE and plan["case"] in STREAMS_CASES:
+    if phase == RESTART_PHASE and plan["case"] in ("RGSTR", "RGSTRP4"):
         # the restart run in a directory that holds every file of the first run
         for path in sorted((trial / STREAMS_PHASE).iterdir()):
             if path.is_file() and not path.is_symlink() and not (trial / phase / path.name).exists() and (

@@ -1,0 +1,37 @@
+<streams>
+<!-- RGNMO* (ci/rgnmo/README.md): every field of Noah-MP's output_noahmp, every second step -->
+<stream name="noahmp"
+        type="output"
+        filename_template="noahmp.$Y-$M-$D_$h.$m.$s.nc"
+        filename_interval="none"
+        output_interval="0:24:00" >
+	<var name="xtime"/>
+	<var_struct name="output_noahmp"/>
+</stream>
+
+<immutable_stream name="input"
+                  type="input"
+                  filename_template="@INPUT@"
+                  input_interval="initial_only" />
+
+<immutable_stream name="restart"
+                  type="input;output"
+                  filename_template="restart.$Y-$M-$D_$h.$m.$s.nc"
+                  input_interval="initial_only"
+                  output_interval="2:24:00" />
+
+<stream name="output"
+        type="output"
+        filename_template="history.$Y-$M-$D_$h.$m.$s.nc"
+        output_interval="2:24:00" >
+	<file name="stream_list.atmosphere.output"/>
+</stream>
+
+<stream name="diagnostics"
+        type="output"
+        filename_template="diag.$Y-$M-$D_$h.$m.$s.nc"
+        output_interval="2:24:00" >
+	<file name="stream_list.atmosphere.diagnostics"/>
+</stream>
+
+</streams>
