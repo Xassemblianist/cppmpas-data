@@ -929,6 +929,11 @@ _P16 = (333, 41, 2810, 44, 100, 59, 1501, 43, 64, 4007, 50, 190, 42, 750, 77, 13
 SIZED_PARTITIONS = {
     **{f"{case}P{len(sizes)}": sizes for case in RANK_CASES for sizes in (_P3, _P8, _P16, every_size(10242))},
     "RGCPNP2": (5123, 5119),
+    "RGSNDP8": _P8,
+    # every configuration with a 4-rank reference (x1.10242, whose blocks of 2560 and 2561 cells leave the remainders 0 and
+    # 1) on three blocks with the remainders 3, 2 and 1: the single-precision loops have four lanes
+    **{f"{base}P3": _P3 for base in ("RGKF", "RGNMP", "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGTHAG", "RGRE", "RGCPRE", "RGSST",
+                                     "RGOV", "RGOFF", "RGCPSST", "RGCPOV", "RGCPOFF", "RGCAM", "RGOML", "RGIAU")},
     "RGLRP2": (1811, 1810),
     **{case: (700, 5, 43, 1201, 18, 333, 100, 1221) for case in ("RGLP8", "RGLRP8")},
     "MWP100": (16,) * 100,

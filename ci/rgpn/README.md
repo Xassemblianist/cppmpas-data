@@ -10,6 +10,8 @@ the loops gfortran vectorises depend. There is no floating-point sum over the ra
 | RGNP3, RGNP8, RGCPNP3, RGCPNP8 | RGN / RGCPN | nearly equal sizes; the owned counts have every remainder by 4 |
 | RGNP16, RGCPNP16 | RGN / RGCPN | 41, 42, 43, 44, 50, 59, 64, 77, 100, 131, 190, 333, 750, 1501, 2810 and 4007 cells |
 | RGNP48, RGCPNP48 | RGN / RGCPN | one block of every size 1 .. 40, and eight of 1177 or 1178 |
+| RGSNDP8 | RGSND | RGNP8's |
+| RGKFP3, RGNMPP3, RGCFTP3, RGSFCP3, RGTDKP3, RGTHAP3, RGTHAGP3, RGREP3, RGCPREP3, RGSSTP3, RGOVP3, RGOFFP3, RGCPSSTP3, RGCPOVP3, RGCPOFFP3, RGCAMP3, RGOMLP3, RGIAUP3 | the configuration without P3 | 3415, 3414 and 3413 cells (remainders 3, 2 and 1 by 4), as RGNP3 |
 | RGCPNP2 | RGCPN | 5123 and 5119 cells |
 | RGLP8, RGLRP8 | RGL / RGLR | 5, 18, 43, 100, 333, 700, 1201 and 1221 cells of the limited-area mesh |
 | RGLRP2 | RGLR | 1811 and 1810 cells |
