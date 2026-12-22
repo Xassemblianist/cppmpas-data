@@ -1252,3 +1252,35 @@ the plumes were counted in `mpasdebug` runs with it set to 1 (RGCPF10 5094180912
 | `mpas842-dbl-rgcpf05-002` | RGCPF05 | 50965329839 | AMD | 1975147520 B | `da97a92ee688c0e9bae3a12a29e54f5bba65ef273df7f5c92001477ed2aaee97` |
 | `mpas842-sgl-rgcpf05-001` | RGCPF05 | 50963722608 | Intel | 1024575201 B | `2d309ff314fc58ecd4eec5e1116ded33722f3a287744c7b9029a80820c057431` |
 | `mpas842-sgl-rgcpf05-002` | RGCPF05 | 50963729090 | AMD | 1024575221 B | `a388f8561be1e4c39937f5f60b660c57a1b9b48cce5856f45cb9e42e81b40af8` |
+
+## Regional meshes with their tool's own meshDensity (ci/rgcpt)
+
+RGCPT06, RGCPT03, RGLT15, RGLT05 and RGCPVL ([ci/rgcpt](ci/rgcpt/README.md)): four meshes of MPAS-Tools' `project_hexes` with the `meshDensity` the tool
+writes (dx 6035 to 6069, 2756 to 2791, 14835 to 15034 and 4987 to 5009 m) and an MPAS-Limited-Area cut of x5.30210 (48 to 240 km); `convection_permitting`
+in RGCPT06, RGCPT03 and RGCPVL, `mesoscale_reference` in RGLT15 and RGLT05; 12 October 2026 00 UTC, steps 0-10, a 12 h (RGCPT03: 6 h) forecast and the
+restart from its first checkpoint (05:00; RGCPT03: 02:30). Each run's two trials were identical. Intel -001 and AMD -002 are identical in
+every file: `refcompare` runs dbl-rgcpt06 51100033690, dbl-rgcpt03 51140704337, dbl-rglt15 51103509082, dbl-rglt05 51134146056, dbl-rgcpvl 51115102872,
+sgl-rgcpt06 51144041396, sgl-rgcpt03 51168786875, sgl-rglt15 51142888231, sgl-rglt05 51168794957, sgl-rgcpvl 51153823968 (0 differences each).
+
+| Tag | Case | Run | CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgcpt06-001` | RGCPT06 | 51006104424 | Intel | 2001965474 B | `9bf9a5190103f9dd0f2c511a633dbc374697d9867edc345360a2356003e8cf4b` |
+| `mpas842-dbl-rgcpt06-002` | RGCPT06 | 51065490838 | AMD | 2001969079 B | `15273e58d11196065575ebd0ba8c6be0f86b618208365936ee225bff8047cc97` |
+| `mpas842-sgl-rgcpt06-001` | RGCPT06 | 51036778057 | Intel | 1040189054 B | `4e7a0fcbda5372cf608ad5cd6e182f244e35aa7b0dc378b5ef488ba9d988fab5` |
+| `mpas842-sgl-rgcpt06-002` | RGCPT06 | 51115095332 | AMD | 1040190709 B | `de24362a05e2012e15744b71d459ebfcf1d60965cf1bd8219410a8b1ae70bb55` |
+| `mpas842-dbl-rgcpt03-001` | RGCPT03 | 51020688987 | Intel | 1779496051 B | `3ad6b2711056d2ac57154bf1e2f4302bcdeb3b1926ff9640d326927567074015` |
+| `mpas842-dbl-rgcpt03-002` | RGCPT03 | 51100024656 | AMD | 1779498342 B | `0f1124854fb02f76cb6430d2979402e15b1f5ae576f781fa149f5f79b2cd98f2` |
+| `mpas842-sgl-rgcpt03-001` | RGCPT03 | 51065482916 | Intel | 935323465 B | `353069993340202fa3bfb5e75f4d1a02096b6b1ad12cdaff6c8fc4aa840e3d56` |
+| `mpas842-sgl-rgcpt03-002` | RGCPT03 | 51144026471 | AMD | 935323111 B | `25b75f58ec8530829be34b4a06aeac01200ff540ecc540e1820434bfa11da51d` |
+| `mpas842-dbl-rglt15-001` | RGLT15 | 51008304343 | Intel | 1711941124 B | `9d1a256849ff0f53a91085c879f725505c5bacc2202d0097208eeefd51edbb8b` |
+| `mpas842-dbl-rglt15-002` | RGLT15 | 51087263110 | AMD | 1711946452 B | `a91d57d3a5f61934874e439bd021a94e0250617219e47af70262f946d06a26ea` |
+| `mpas842-sgl-rglt15-001` | RGLT15 | 51050463703 | Intel | 787693644 B | `aa48b7da250fae0959429572f192ebca6d10e75086b9bbc7b5ccc3e2cdeeacd7` |
+| `mpas842-sgl-rglt15-002` | RGLT15 | 51134139449 | AMD | 787675381 B | `af9baed4fcfc307a5b3ae7b0c4a8e33719e753505dad7c28670a47aa316b5def` |
+| `mpas842-dbl-rglt05-001` | RGLT05 | 51024760168 | Intel | 1908147817 B | `471d05716e9d2e80789b58af71250bbabc42c828d742c9562078e1d4ecb52c82` |
+| `mpas842-dbl-rglt05-002` | RGLT05 | 51103496062 | AMD | 1908148873 B | `a0cc84f0ea1071e6e077ea688f63c0089a076f894f66f29c31193967191ce950` |
+| `mpas842-sgl-rglt05-001` | RGLT05 | 51064441771 | Intel | 870718428 B | `def06e4803c69227406f0b897a26c62b98994fad4c98a9f208d2dce5b9592c7f` |
+| `mpas842-sgl-rglt05-002` | RGLT05 | 51144033528 | AMD | 870662913 B | `7c09bb956ad8f49c6892c792a77777b26d394b8c2da99647ee862c5aac2cdfb5` |
+| `mpas842-dbl-rgcpvl-001` | RGCPVL | 51006117589 | Intel | 2891028331 B | `224f789bdf16bc0a9e1db9ffb1c181075bcac7773f0485902d70130c013cd782` |
+| `mpas842-dbl-rgcpvl-002` | RGCPVL | 51093066038 | AMD | 2891032143 B | `363cec375fffbefe0ed972105ef314b5af3f7a4b4f7633e595ea8da1b5864e3a` |
+| `mpas842-sgl-rgcpvl-001` | RGCPVL | 51052410575 | Intel | 1492699139 B | `3c4ed67b84dd37eee2d67697e376e46380def2cef27cd838d630c1d72b163622` |
+| `mpas842-sgl-rgcpvl-002` | RGCPVL | 51140696663 | AMD | 1492699261 B | `2cdf1ff0f1b0408aa5fed45387893111bd9a6bfcb31f401612e2b4bb15dca2a6` |
