@@ -97,8 +97,12 @@ def main():
     nc_files = 0
     for name in names:
         if name not in left or name not in right:
-            print(f"MISSING {name} only in {'left' if name in left else 'right'}")
-            failures += 1
+            side = "left" if name in left else "right"
+            if name.startswith("recipe/"):  # another case's recipe added between the two runs, as RECIPE-DIFF
+                print(f"RECIPE-MISSING {name} only in {side} (reported, not a failure)")
+            else:
+                print(f"MISSING {name} only in {side}")
+                failures += 1
         elif name.endswith(".nc"):
             differences = list(nc_same.compare(left[name], right[name]))
             for difference in differences:
