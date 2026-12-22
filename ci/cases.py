@@ -898,8 +898,8 @@ SWAP_GIB.update({case: SWAP_GIB["RGV48"] for case in VR48_CASES + tuple(VR48_PAR
 
 # The dynamics coefficients and step counts (ci/rgdy/README.md): RG's package (RGL's for the limited-area case) with only
 # the namelist options below changed; every one of them is a user's tuning option of the dynamics. RGDYA, RGCPDYA and
-# RGDYL set every real coefficient to a value that is not a short binary fraction; RGDYB takes the branches MPAS leaves out
-# at 0 (mpas_atm_time_integration.F:7372, mpas_atm_dissipation_models.F:728, 1073, 1306) and a config_zd above the model
+# RGDYL (also RGDYD, RGDYM) set every real coefficient to a value that is not a short binary fraction; RGDYB takes the
+# branches MPAS leaves out at 0 (mpas_atm_time_integration.F:7372, mpas_atm_dissipation_models.F:728, 1073, 1306) and a config_zd above the model
 # top; RGDYC one dynamics step per transport step with two acoustic steps, and an epssm transition of no width. Steps
 # 0-10, a 6 h forecast with history every 3 h and one checkpoint one step after 3 h, and the restart phase from it to
 # 06:00. RGCPDYAP4: RGCPDYA with every model run on 4 ranks.
@@ -931,17 +931,35 @@ DYN_CASES = {
               ("config_zd", "18765.4"), ("config_xnutr", "0.1625"),
               ("config_epssm_minimum", "0.1225"), ("config_epssm_maximum", "0.5425"),
               ("config_epssm_transition_bottom_z", "13579.1"), ("config_epssm_transition_top_z", "24681.3")),
+    # step counts above the others', with inexact step lengths: dt 400 s, 400 / 8 / 3 s (400 / 8 = 50 s: a division by 8
+    # is always exact); 720 / 7 s and 720 / 7 / 10 s, so the boundary times of the substeps are not whole seconds either
+    "RGDYD": (("config_dt", "400.0"), ("config_dynamics_split_steps", "8"), ("config_number_of_sub_steps", "3"),
+              ("config_smdiv", "0.0915"), ("config_visc4_2dsmag", "0.0465"), ("config_coef_3rd_order", "0.2715"),
+              ("config_smagorinsky_coef", "0.1385"), ("config_del4u_div_factor", "9.1"),
+              ("config_apvm_upwinding", "0.5325"), ("config_epssm", "0.0675"),
+              ("config_zd", "19283.7"), ("config_xnutr", "0.1775"),
+              ("config_epssm_minimum", "0.1175"), ("config_epssm_maximum", "0.4725"),
+              ("config_epssm_transition_bottom_z", "12345.6"), ("config_epssm_transition_top_z", "22222.3")),
+    "RGDYM": (("config_dynamics_split_steps", "7"), ("config_number_of_sub_steps", "10"),
+              ("config_smdiv", "0.1065"), ("config_visc4_2dsmag", "0.0535"), ("config_coef_3rd_order", "0.2635"),
+              ("config_smagorinsky_coef", "0.1335"), ("config_del4u_div_factor", "11.3"),
+              ("config_apvm_upwinding", "0.4715"), ("config_epssm", "0.1115"),
+              ("config_relax_zone_divdamp_coef", "5.3"),
+              ("config_zd", "20123.4"), ("config_xnutr", "0.2125"),
+              ("config_epssm_minimum", "0.1085"), ("config_epssm_maximum", "0.5175"),
+              ("config_epssm_transition_bottom_z", "14567.8"), ("config_epssm_transition_top_z", "26789.1")),
 }
-CASES.update({case: CASES["RGL" if case == "RGDYL" else "RG"] for case in DYN_CASES})
+CASES.update({case: CASES["RGL" if case in ("RGDYL", "RGDYM") else "RG"] for case in DYN_CASES})
 RG_CASES += tuple(DYN_CASES)
 CP_CASES += ("RGCPDYA",)
 THOMPSON_CASES += ("RGCPDYA",)
 LONG_CASES.update({case: (6 * 3600, 3 * 3600) for case in DYN_CASES})
 RESTART_CASES.update({case: (10200, 10200, 10200) for case in DYN_CASES})  # 03:10 to 06:00, 17 steps of 600 s
-RESTART_CASES["RGDYL"] = (10080, 5040, 10080)  # 03:12 to 06:00, 14 steps of 720 s
-RG_PACKAGES.update({case: RG_PACKAGES["RGL" if case == "RGDYL" else "RG"] for case in DYN_CASES})
-LBC_CASES["RGDYL"] = (21600, LBC_CASES["RGL"][1][:2])  # the boundaries at 00 and 06 UTC
-LBC_REFERENCE_TIME += ("RGDYL",)
+RESTART_CASES["RGDYD"] = (10400, 10400, 10400)  # 03:06:40 to 06:00, 26 steps of 400 s
+RESTART_CASES.update({case: (10080, 5040, 10080) for case in ("RGDYL", "RGDYM")})  # 03:12 to 06:00, 14 steps of 720 s
+RG_PACKAGES.update({case: RG_PACKAGES["RGL" if case in ("RGDYL", "RGDYM") else "RG"] for case in DYN_CASES})
+LBC_CASES["RGDYL"] = LBC_CASES["RGDYM"] = (21600, LBC_CASES["RGL"][1][:2])  # the boundaries at 00 and 06 UTC
+LBC_REFERENCE_TIME += ("RGDYL", "RGDYM")
 PARALLEL_CASES["RGCPDYAP4"] = ("RGCPDYA", 4)
 CASES["RGCPDYAP4"] = CASES["RGCPDYA"]
 
