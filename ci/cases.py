@@ -989,11 +989,16 @@ CASES["RGDGP4"] = CASES["RGDG"]
 # restart run); the forecast writes history and diagnostics every hour.
 FINE_CASES = {"RGCPF10": (60, 12 * 3600, 5 * 3600, 3600), "RGCPF08": (45, 12 * 3600, 5 * 3600, 3600),
               "RGCPF06": (36, 12 * 3600, 5 * 3600, 3600), "RGCPF05": (30, 12 * 3600, 5 * 3600, 3600),
-              "RGCPF03": (18, 6 * 3600, 9000, 1800)}
-CASES.update({case: (7, "mpas-tools-a722955.tar.gz", "rgcpf.grid.nc") for case in FINE_CASES})
+              "RGCPF03": (18, 6 * 3600, 9000, 1800),
+              # the meshes with their tool's own meshDensity (ci/rgcpt/README.md); config_len_disp is left out
+              "RGCPT06": (36, 12 * 3600, 5 * 3600, 3600), "RGCPT03": (15, 6 * 3600, 9000, 1800),
+              "RGLT15": (90, 12 * 3600, 5 * 3600, 3600), "RGCPVL": (240, 12 * 3600, 5 * 3600, 3600)}
+FINE_CP_CASES = tuple(case for case in FINE_CASES if case != "RGLT15")  # RGLT15: mesoscale_reference
+CASES.update({case: (7, "x5.30210.tar.gz" if case in make_mesh.CUT_POINTS else "mpas-tools-a722955.tar.gz", "rgcpf.grid.nc")
+              for case in FINE_CASES})
 RG_CASES += tuple(FINE_CASES)
-CP_CASES += tuple(FINE_CASES)
-THOMPSON_CASES += tuple(FINE_CASES)
+CP_CASES += FINE_CP_CASES
+THOMPSON_CASES += FINE_CP_CASES
 STATIC_CASES += tuple(FINE_CASES)
 LBC_REFERENCE_TIME += tuple(FINE_CASES)
 LONG_CASES.update({case: (forecast, 3600) for case, (_, forecast, _, _) in FINE_CASES.items()})
@@ -1165,7 +1170,7 @@ def stage_rg(case, downloads, package):
     _, archive, mesh = CASES[case]
     directory, graph = RG_PACKAGES[case]
     if case in FINE_CASES:
-        make_mesh.make_mesh(downloads / archive, case, package)
+        make_mesh.make_mesh(downloads if case in make_mesh.CUT_POINTS else downloads / archive, case, package)
     else:
         with tarfile.open(downloads / archive, "r:gz") as source:
             for member in source.getmembers():
@@ -1290,7 +1295,8 @@ def stage_rg(case, downloads, package):
         dt, forecast, _, _ = FINE_CASES[case]
         path = package / "namelist.atmosphere"
         text = set_nml(path.read_text(), "config_dt", f"{dt:.1f}")
-        text = set_nml(text, "config_len_disp", f"{make_mesh.SPACING[case]:.1f}")
+        text = (set_nml(text, "config_len_disp", f"{make_mesh.SPACING[case]:.1f}") if case in make_mesh.SPACING
+                else drop_nml(text, "config_len_disp"))
         path.write_text(set_nml(text, "config_run_duration", f"'{duration(forecast)}'"))
         path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
         stop = datetime(2026, 10, 12) + timedelta(seconds=forecast)

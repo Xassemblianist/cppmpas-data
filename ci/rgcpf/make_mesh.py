@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Make a fine regional MPAS mesh of the RGCPF cases (ci/rgcpf/README.md) from pinned inputs.
+"""Make a regional MPAS mesh of the RGCPF cases (ci/rgcpf/README.md) or of the RGCPT, RGLT and RGCPVL cases
+(ci/rgcpt/README.md) from pinned inputs.
 
     make_mesh.py MPAS-TOOLS-ARCHIVE CASE OUTPUT-DIRECTORY [--print]
 
 Builds MPAS-Tools' mesh_tools/hex_projection (project_hexes) unmodified from the pinned archive with its own Makefile, runs
-it for the case's spacing, then finishes the file (finish) and checks both files against ci/rgcpf/mesh.sha256. --print
+it for the case's spacing, then finishes the file (finish) and checks both files against ci/rgcpf/mesh.sha256. RGCPVL: cuts
+a circle out of the global mesh with MPAS-Limited-Area; MPAS-TOOLS-ARCHIVE is the directory of both archives. --print
 prints the checksums instead of checking them. Needs gfortran, make and netCDF-Fortran: the reference image has them.
 """
 import argparse
@@ -19,12 +21,19 @@ import tempfile
 # case: spacing in m. The extent keeps the same number of cells at every spacing: 46 x 53 spacings give 53 x 53 interior cells
 # (project_hexes adds the seven boundary rows outside), 4375 cells in all.
 SPACING = {"RGCPF10": 10000, "RGCPF08": 8000, "RGCPF06": 6000, "RGCPF05": 5000, "RGCPF03": 3000}
+# RGCPT*, RGLT*: the tool's file with its own meshDensity and nominalMinDc (ci/rgcpt/README.md). case: spacing in m, the
+# extent in spacings, the standard parallels in degrees north. The extents give 4442, 4316 and 4375 cells.
+TOOL_MESHES = {"RGCPT06": (6055, 46, 54, 17.0, 27.0), "RGCPT03": (3000, 45, 53, 30.0, 60.0),
+               "RGLT15": (15000, 46, 53, 17.0, 27.0)}
+# RGCPVL: the circle cut out of x5.30210 (NCAR's 240-48 km mesh): the archives, the points file
+CUT_ARCHIVES = ("mpas-limited-area-657d897.tar.gz", "x5.30210.tar.gz")
+CUT_POINTS = {"RGCPVL": "Name: rgcpf\nType: circle\nPoint: 10.0, 40.0\nradius: 2500000.0\n"}
 CENTRE = (17.0, 94.6)  # degrees north, degrees east: the Irrawaddy delta and the Arakan coast
 SPHERE_RADIUS = 6371229.0
 TOOL = "mesh_tools/hex_projection"
 GRID, GRAPH = "rgcpf.grid.nc", "rgcpf.graph.info"
 NAMELIST = """&mesh
-  cell_spacing_km = {km:.1f}
+  cell_spacing_km = {km}
   mesh_length_x_km = {x:.1f}
   mesh_length_y_km = {y:.1f}
   earth_radius_km = 6371.229
@@ -36,8 +45,8 @@ NAMELIST = """&mesh
   reference_longitude_degrees = {lon}
   standard_longitude_degrees = {lon}
   reference_latitude_degrees = {lat}
-  standard_parallel_1_degrees = {lat}
-  standard_parallel_2_degrees = {lat}
+  standard_parallel_1_degrees = {parallel1}
+  standard_parallel_2_degrees = {parallel2}
 /
 """
 
@@ -46,8 +55,8 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def finish(path, spacing):
-    """What project_hexes leaves open, set to defined values, and the uniform-mesh description."""
+def finish(path, spacing, uniform):
+    """What project_hexes leaves open, set to defined values, and with `uniform` the uniform-mesh description."""
     import netCDF4 as nc
     import numpy as np
 
@@ -77,6 +86,12 @@ def finish(path, spacing):
         # region, (m / max m)**4, as the density and the smallest dcEdge as nominalMinDc.
         density = data["meshDensity"][:]
         dc = data["dcEdge"][:] * SPHERE_RADIUS / spacing
+        if not uniform:
+            dx = float(data["nominalMinDc"][...]) * SPHERE_RADIUS / density**0.25
+            print(f"{path.name}: {edges.size} cells, dcEdge {dc.min() * spacing:.2f} to {dc.max() * spacing:.2f} m, density "
+                  f"{density.min():.6f} to {density.max():.6f}, nominalMinDc / density**0.25 {dx.min():.2f} to {dx.max():.2f} m, "
+                  f"bdyMaskCell {np.bincount(data['bdyMaskCell'][:]).tolist()}")
+            return
         if density.min() < 0.99 or dc.min() < 0.997 or dc.max() > 1.0001:
             raise ValueError(f"not a uniform mesh: density {density.min()}, dcEdge / spacing {dc.min()} {dc.max()}")
         data["meshDensity"][:] = 1.0
@@ -85,25 +100,33 @@ def finish(path, spacing):
               f"{density.min():.6f} to {density.max():.6f}, bdyMaskCell {np.bincount(data['bdyMaskCell'][:]).tolist()}")
 
 
-def make_mesh(archive, case, out, check=True):
-    """Write rgcpf.grid.nc and rgcpf.graph.info of `case` in `out` and return {name: SHA-256}."""
-    spacing = SPACING[case]
-    out = Path(out)
+def cut_mesh(archives, case, out):
+    """MPAS-Limited-Area's create_region, unmodified, on the global grid file."""
     with tempfile.TemporaryDirectory() as work:
         work = Path(work)
-        with tarfile.open(archive, "r:gz") as source:
+        with tarfile.open(archives / CUT_ARCHIVES[0], "r:gz") as source:
+            source.extractall(work / "tool", filter="data")
+        tool, = (work / "tool").iterdir()
+        grid = CUT_ARCHIVES[1].replace(".tar.gz", ".grid.nc")
+        with tarfile.open(archives / CUT_ARCHIVES[1], "r:gz") as source:
             for member in source.getmembers():
-                parts = Path(member.name).parts
-                if member.isfile() and "/".join(parts[1:-1]) == TOOL:
+                if member.isfile() and Path(member.name).name == grid:
                     with source.extractfile(member) as data:
-                        (work / parts[-1]).write_bytes(data.read())
-        subprocess.run(["make"], cwd=work, check=True, stdout=subprocess.DEVNULL)
-        (work / "namelist.projections").write_text(NAMELIST.format(
-            km=spacing / 1000, x=46 * spacing / 1000 + 0.5, y=53 * spacing / 1000 + 0.5, lat=CENTRE[0], lon=CENTRE[1]))
-        subprocess.run(["./project_hexes"], cwd=work, check=True, stdout=subprocess.DEVNULL)
-        finish(work / "mpas_hex_mesh.nc", spacing)
-        (out / GRID).write_bytes((work / "mpas_hex_mesh.nc").read_bytes())
-        (out / GRAPH).write_bytes((work / "graph.info").read_bytes())
+                        (work / grid).write_bytes(data.read())
+        (work / "region.pts").write_text(CUT_POINTS[case])
+        subprocess.run([sys.executable, tool / "create_region", "region.pts", grid], cwd=work, check=True,
+                       stdout=subprocess.DEVNULL)
+        for name in (GRID, GRAPH):
+            (out / name).write_bytes((work / name).read_bytes())
+
+
+def make_mesh(archive, case, out, check=True):
+    """Write rgcpf.grid.nc and rgcpf.graph.info of `case` in `out` and return {name: SHA-256}."""
+    out = Path(out)
+    if case in CUT_POINTS:
+        cut_mesh(Path(archive), case, out)
+    else:
+        project_mesh(archive, case, out)
     sums = {name: sha256(out / name) for name in (GRID, GRAPH)}
     if check:
         pinned = {}
@@ -116,10 +139,32 @@ def make_mesh(archive, case, out, check=True):
     return sums
 
 
+def project_mesh(archive, case, out):
+    """project_hexes for the case, finished (finish)."""
+    uniform = case in SPACING
+    spacing, x, y, parallel1, parallel2 = (SPACING[case], 46, 53, CENTRE[0], CENTRE[0]) if uniform else TOOL_MESHES[case]
+    with tempfile.TemporaryDirectory() as work:
+        work = Path(work)
+        with tarfile.open(archive, "r:gz") as source:
+            for member in source.getmembers():
+                parts = Path(member.name).parts
+                if member.isfile() and "/".join(parts[1:-1]) == TOOL:
+                    with source.extractfile(member) as data:
+                        (work / parts[-1]).write_bytes(data.read())
+        subprocess.run(["make"], cwd=work, check=True, stdout=subprocess.DEVNULL)
+        (work / "namelist.projections").write_text(NAMELIST.format(
+            km=spacing / 1000, x=x * spacing / 1000 + 0.5, y=y * spacing / 1000 + 0.5, lat=CENTRE[0], lon=CENTRE[1],
+            parallel1=parallel1, parallel2=parallel2))
+        subprocess.run(["./project_hexes"], cwd=work, check=True, stdout=subprocess.DEVNULL)
+        finish(work / "mpas_hex_mesh.nc", spacing, uniform)
+        (out / GRID).write_bytes((work / "mpas_hex_mesh.nc").read_bytes())
+        (out / GRAPH).write_bytes((work / "graph.info").read_bytes())
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("archive", type=Path)
-    parser.add_argument("case", choices=sorted(SPACING))
+    parser.add_argument("case", choices=sorted([*SPACING, *TOOL_MESHES, *CUT_POINTS]))
     parser.add_argument("out", type=Path)
     parser.add_argument("--print", action="store_true", dest="show")
     args = parser.parse_args()
