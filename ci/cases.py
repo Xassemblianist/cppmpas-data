@@ -1105,6 +1105,22 @@ LBC_CASES.update({case: (21600, LBC_CASES["RGL"][1][:forecast // 21600 + 1])
                   for case, (_, forecast, _, _) in FINE_CASES.items()})
 SWAP_GIB.update({case: SWAP_GIB["RGV48"] for case in FINE_CASES})
 
+# Kain-Fritsch on cells finer than RGKF's 240 km (ci/rgkf/README.md), where its closure time dx / wind leaves the 3600 s
+# it is cut to (module_cu_kfeta.F:1319-1325, 2247). RGKF120: RGKF's configuration on x1.40962 (RGDEF's package, the generated
+# namelist and streams), 24 h with a checkpoint at 12:00 and the restart phase to 24:00. RGKFV48: RGV48's package on x5.30210
+# (240-48 km: dx differs by cell) with the static phase, 9 h (24 h do not fit in a job twice), a checkpoint at 04:36 and the
+# restart phase to 09:00 (66 steps, output every 22).
+KF_MESH_CASES = {"RGKF120": "RGDEF", "RGKFV48": "RGV48"}
+CASES.update({case: CASES[base] for case, base in KF_MESH_CASES.items()})
+RG_CASES += tuple(KF_MESH_CASES)
+RG_PACKAGES.update({case: RG_PACKAGES[base] for case, base in KF_MESH_CASES.items()})
+OPTION_CASES.update({case: (("config_convection_scheme", "'cu_kain_fritsch'"),) for case in KF_MESH_CASES})
+STATIC_CASES += ("RGKFV48",)
+SWAP_GIB["RGKFV48"] = SWAP_GIB["RGV48"]
+LONG_CASES.update({"RGKF120": (86400, 6 * 3600), "RGKFV48": (9 * 3600, 3 * 3600)})
+FORECAST_RESTART_SECONDS.update({"RGKF120": 43200, "RGKFV48": 69 * 240})
+RESTART_CASES.update({"RGKF120": (43200, 3 * 3600, 43200), "RGKFV48": (66 * 240, 22 * 240, 66 * 240)})
+
 
 def drop_nml(text, key):
     """The namelist without the line that sets `key`."""

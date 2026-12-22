@@ -28,3 +28,20 @@ stream is `input_interval="none"` (as generated).
 Kain-Fritsch carries state across steps (`nca`, the convective time left in a column; `w0avg`, the running mean of
 the vertical velocity; `cubot`, `cutop` and the six tendencies, which stay applied while `nca` counts down), all of
 them in the restart stream. `continuity.txt` records the restart run against the forecast.
+
+## RGKF120 and RGKFV48: Kain-Fritsch on finer cells
+
+The closure time of a deep column is `dx / VCONV` (`VCONV`: the mean wind of the condensation level and of the level near half
+the surface pressure), cut to 1800-3600 s and rounded to time steps (`module_cu_kfeta.F:1317-1325`); where `dx / VCONV` is shorter than
+that, the tendencies last only `dx / VCONV` (`:2247`). At RGKF's 240 km it leaves 3600 s only above 66.7 m/s. These two cases run
+the scheme where ordinary winds are enough. `dx` is `config_len_disp / meshDensity**0.25` per cell (`mpas_atmphys_driver_convection.F:769`).
+
+- RGKF120: RGDEF's package (`ci/rgdef/README.md`, MPAS's generated namelist and streams on the 120-km x1.40962) with
+  `config_convection_scheme = 'cu_kain_fritsch'`. Steps 0-10, 24 h (history every 6 h, diagnostics every 3 h, checkpoints at 12:00 and
+  24:00), and the restart phase from 12:00 to 24:00 with history and diagnostics every 3 h, as RGKF.
+- RGKFV48: RGV48's package (`ci/rgv48/README.md`, the 240-48 km x5.30210, `config_len_disp = 48000.0`) with the same line. The static
+  phase, steps 0-10, 9 h with history and diagnostics every 3 h and a checkpoint at 04:36, and the restart phase from it to 09:00 (66
+  steps of 240 s, history and diagnostics every 22 steps, the checkpoint at the end).
+
+`nca` right after a call is the number of steps the tendencies last times `config_dt`, so an hourly or per-step output of it shows
+which of the values above a column took.
