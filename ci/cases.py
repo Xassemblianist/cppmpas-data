@@ -286,11 +286,14 @@ CASES.update({case: CASES[base] for case, (base, _) in PARALLEL_CASES.items()})
 # prepare_streams turns the base case's trial into the phases init, streams and restart
 STREAMS_CASES = {"RGSTR": "RGNMP", "RGSTRP4": "RGNMPP4"}
 STREAMS_PHASE = "streams"
-STREAMS_RUN, STREAMS_CHECKPOINT = 24 * 720, 12 * 720
+STREAMS_STEPS = 24  # of each run; the checkpoint at half of them
 # RGNMOA ... RGNMOH, RGNMOU: Noah-MP's output_noahmp in an output stream with RGNMA ... RGNMH's options and with
 # RGURB's urban land use (ci/rgnmo/README.md), the same two phases
 STREAMS_CASES.update({f"RGNMO{x}": f"RGNM{x}" for x in "ABCDEFGH"})
 STREAMS_CASES["RGNMOU"] = "RGURB"
+# RGPOC, RGPOT, RGPOR: the physics pools' fields outside the default streams with CAM's radiation, the aerosol-aware Thompson
+# scheme and config_microp_re (ci/rgpo/README.md); RGPOC without the restart phase
+STREAMS_CASES.update({"RGPOC": "RGCAM", "RGPOT": "RGCPTHA", "RGPOR": "RGRE"})
 CASES.update({case: CASES[base] for case, base in STREAMS_CASES.items()})
 RG_CASES = ("RG", "RG24", "RGR", "RGR24", "RGCP", "RGCP24", "RGCPR", "RG60", "RG60L", "RGVR", "RGVRL", "RG120", "RG120L", "RGV48", "RGV48L",
             "RGDEF", "RGDT", "RGL", "RGLR", "RGSST", "RGCP120", "RGOV", "RGOFF", "RGKF", "RGNMP",
@@ -1381,14 +1384,16 @@ def prepare(case, downloads, build, trial):
 def prepare_streams(case, trial):
     """The base case's trial with the phases init, streams (a cold start) and restart, both with ci/rgstr's streams."""
     forms = case.startswith("RGSTR")
-    source = Path(__file__).resolve().parent / ("rgstr" if forms else "rgnmo")
+    source = Path(__file__).resolve().parent / ("rgstr" if forms else case[:4].lower() if case.startswith("RGPO") else "rgnmo")
     plan = json.loads((trial / "plan.json").read_text())
     package = trial / "package"
     shutil.rmtree(trial / "forecast")
     (trial / "steps").rename(trial / STREAMS_PHASE)
     start = datetime.strptime(nml_value((package / "namelist.atmosphere").read_text(), "config_start_time"),
                               "%Y-%m-%d_%H:%M:%S")
-    checkpoint = start + timedelta(seconds=STREAMS_CHECKPOINT)
+    dt = int(plan["dt_seconds"])
+    run_seconds, checkpoint_seconds = STREAMS_STEPS * dt, STREAMS_STEPS // 2 * dt
+    checkpoint = start + timedelta(seconds=checkpoint_seconds)
     for path in (trial / RESTART_PHASE).glob("restart.*"):
         path.unlink()
     name = expand(plan["restart_template"], checkpoint)
@@ -1400,19 +1405,26 @@ def prepare_streams(case, trial):
     if not forms:
         for directory in (package, trial / STREAMS_PHASE, trial / RESTART_PHASE):
             path = directory / "streams.atmosphere"
-            path.write_text(path.read_text().replace("@INPUT@", plan["init_file"]))
+            text = path.read_text().replace("@INPUT@", plan["init_file"])
+            for key, seconds in (("@EVERY@", 4 * dt), ("@CHECKPOINT@", checkpoint_seconds)):
+                text = text.replace(key, duration(seconds))
+            path.write_text(text)
     for phase in (STREAMS_PHASE, RESTART_PHASE):
         nml = trial / phase / "namelist.atmosphere"
-        text = set_nml(nml.read_text(), "config_run_duration", f"'{duration(STREAMS_RUN)}'")
+        text = set_nml(nml.read_text(), "config_run_duration", f"'{duration(run_seconds)}'")
         if phase == RESTART_PHASE:
             text = set_nml(text, "config_start_time", f"'{stamp_of(checkpoint)}'")
         nml.write_text(text)
-    plan.update(case=case, base_case=STREAMS_CASES[case], phases=["init", STREAMS_PHASE, RESTART_PHASE],
+    plan.update(case=case, base_case=STREAMS_CASES[case],
+                phases=(["tables"] if plan.get("thompson_tables") else []) + ["init", STREAMS_PHASE] + (
+                    [RESTART_PHASE] if case != "RGPOC" else []),
                 allow_errors=[STREAMS_PHASE, RESTART_PHASE] if forms else [], input_restart=name,
-                steps_per_run=STREAMS_RUN // plan["dt_seconds"])
+                steps_per_run=STREAMS_STEPS)
     for key in ("restart_run", "bisection_steps", "bisection_template", "bisection_fields", "initdump_template",
                 "initdump_fields"):
         plan.pop(key, None)
+    if case == "RGPOC":
+        shutil.rmtree(trial / RESTART_PHASE)
     (trial / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
 
 
@@ -1422,6 +1434,14 @@ def validate_streams(trial):
     import numpy as np
 
     case = json.loads((trial / "plan.json").read_text())["case"]
+    if case.startswith("RGPO"):
+        for path in sorted(p for p in (trial / STREAMS_PHASE).glob("*.nc") if p.name.startswith(("pool.", "fin."))):
+            with nc.Dataset(path) as data:
+                data.set_auto_mask(False)
+                fields = [v for name, v in data.variables.items() if name != "xtime"]
+                print(case, path.name, len(fields), "fields; only 0:",
+                      *sorted(v.name for v in fields if not np.any(v[:])), flush=True)
+        return
     if not case.startswith("RGSTR"):
         constant = []
         for phase, stamp in ((STREAMS_PHASE, "00.00"), (RESTART_PHASE, "02.24")):

@@ -1,0 +1,89 @@
+<streams>
+<!-- RGPO* (ci/rgpo/README.md): the fields of the physics pools that MPAS's default streams leave out -->
+<stream name="pool"
+        type="output"
+        filename_template="pool.$Y-$M-$D_$h.$m.$s.nc"
+        filename_interval="none"
+        output_interval="@EVERY@" >
+	<var name="xtime"/>
+	<var_array name="aerosols"/>
+	<var name="cldfrac"/>
+	<var name="coszr"/>
+	<var name="exch_h"/>
+	<var name="kzh"/>
+	<var name="kzm"/>
+	<var name="kzq"/>
+	<var name="lwcf"/>
+	<var name="lwdnb"/>
+	<var name="lwdnbc"/>
+	<var name="lwdnt"/>
+	<var name="lwdntc"/>
+	<var name="lwupb"/>
+	<var name="lwupbc"/>
+	<var name="lwupt"/>
+	<var name="lwuptc"/>
+	<var name="m_hybi"/>
+	<var name="m_ps"/>
+	<var name="plrad"/>
+	<var name="refl10cm"/>
+	<var name="rre_cloud"/>
+	<var name="rre_ice"/>
+	<var name="rre_snow"/>
+	<var name="swcf"/>
+	<var name="swddif"/>
+	<var name="swddir"/>
+	<var name="swddni"/>
+	<var name="swdnb"/>
+	<var name="swdnbc"/>
+	<var name="swdnt"/>
+	<var name="swdntc"/>
+	<var name="swupb"/>
+	<var name="swupbc"/>
+	<var name="swupt"/>
+	<var name="swuptc"/>
+	<var name="taod5502d"/>
+	<var name="taod5503d"/>
+	<var name="dqke"/>
+	<var name="qbuoy"/>
+	<var name="qdiss"/>
+	<var name="qshear"/>
+	<var name="qwt"/>
+	<var name="rublten_Edge"/>
+	<var name="rucuten_Edge"/>
+	<var name="mp_top_level"/>
+</stream>
+
+<stream name="fin"
+        type="output"
+        filename_template="fin.$Y-$M-$D_$h.$m.$s.nc"
+        output_interval="final_only" >
+	<var name="xtime"/>
+	<var_struct name="diag_physics"/>
+</stream>
+
+<immutable_stream name="input"
+                  type="input"
+                  filename_template="@INPUT@"
+                  input_interval="initial_only" />
+
+<immutable_stream name="restart"
+                  type="input;output"
+                  filename_template="restart.$Y-$M-$D_$h.$m.$s.nc"
+                  input_interval="initial_only"
+                  output_interval="@CHECKPOINT@" />
+
+<stream name="output"
+        type="output"
+        filename_template="history.$Y-$M-$D_$h.$m.$s.nc"
+        output_interval="@CHECKPOINT@" >
+	<file name="stream_list.atmosphere.output"/>
+</stream>
+
+<stream name="diagnostics"
+        type="output"
+        filename_template="diag.$Y-$M-$D_$h.$m.$s.nc"
+        output_interval="@CHECKPOINT@" >
+	<file name="stream_list.atmosphere.diagnostics"/>
+</stream>
+
+</streams>
