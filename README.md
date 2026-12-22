@@ -1159,3 +1159,31 @@ repository between the two runs. Runs: dbl-rgcpdya 50941365982*, dbl-rgcpdyap4 5
 | `mpas842-sgl-rgdyl-002` | RGDYL | 50938087930 | AMD | 331963336 B | `b329e272ac6b406801c342f2e57ce606cba9146be405b6b5999d5b9cc5896163` |
 | `mpas842-sgl-rgcpdyap4-001` | RGCPDYAP4 | 50927829563 | Intel | 1332998923 B | `c42cd3e292e1ab16e6df056071126f155fc1ed0b2fcea6022315bc261aba19f3` |
 | `mpas842-sgl-rgcpdyap4-002` | RGCPDYAP4 | 50938102388 | AMD | 1332999086 B | `f9843289ba8ba8e0e364a548334fa13a7f71a3307be8fd37452acd5b9cf6d7e9` |
+
+## Fine uniform regional meshes with convection_permitting (ci/rgcpf)
+
+RGCPF10 and RGCPF03 (`FINE_CASES`, [ci/rgcpf](ci/rgcpf/README.md)): regular hexagons of 10 and 3 km (4375 cells, 2779 of
+them interior) centred at 17.0 N, 94.6 E, made by MPAS-Tools' project_hexes; 12 October 2026 00 UTC, steps 0-10, a 12 h (3 km: 6 h) forecast
+and the restart from its first checkpoint (05:00; 3 km: 02:30), equal to the forecast in every variable. Each run's two trials were identical. Intel -001 and AMD -002 have the
+same bytes in every case file: `refcompare` runs dbl-rgcpf10 50942180404, dbl-rgcpf03 50956389986*, sgl-rgcpf10 50963634439, sgl-rgcpf03 50963640086
+(* ends as failed: its only entries are `MISSING recipe/ci/...` for recipe files of other cases added between the two runs).
+
+Interior columns in which the schemes act (double precision). `config_mynn_edmf_output` is 0 in the references, so their edmf_* fields are zero;
+the plumes were counted in `mpasdebug` runs with it set to 1 (50941809122, 50947582259), which reproduce the reference's checkpoint fields:
+
+| | RGCPF10 | RGCPF03 |
+| --- | --- | --- |
+| MYNN plumes, largest hourly count | 2508 (625 with cloud water) | 1963 (1312 with cloud water) |
+| Grell-Freitas deep convection | 84 at 05:00, 588 at 10:00 | 109 at 05:00, 725 at 06:00 |
+| Boundary-layer clouds | 2252 at 05:00 | 2779 at 05:00 |
+
+| Tag | Case | Run | CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgcpf10-001` | RGCPF10 | 50922050671 | Intel | 1965097640 B | `fdd6722a8fb9b228943b4ddff5826f3fb2bdfc56d1194001aaf949773f5ff34d` |
+| `mpas842-dbl-rgcpf10-002` | RGCPF10 | 50922981421 | AMD | 1965097408 B | `7ee7ed3d6fd32950e11dbe9c79b4c720355eb560cb2ea8b788997d27818a9807` |
+| `mpas842-sgl-rgcpf10-001` | RGCPF10 | 50949931933 | Intel | 1020554717 B | `79a51f9fb4de18f4b302cdfb64ca7519c07a0a02358b70d353066d607cfe995c` |
+| `mpas842-sgl-rgcpf10-002` | RGCPF10 | 50947604529 | AMD | 1020554400 B | `28ef3bf7564095cbdd166839eabdd2a585add56f12c78c75bada3fe838100259` |
+| `mpas842-dbl-rgcpf03-001` | RGCPF03 | 50925687118 | Intel | 1631681772 B | `6a39997d9e9614c6b3e318852618036fc5376c969ca739013c8a3705729f68d9` |
+| `mpas842-dbl-rgcpf03-002` | RGCPF03 | 50923008512 | AMD | 1631678221 B | `50a559442ffdaa5fd7dba6f495670402a37173eebeb57573927bfdaa89bb8037` |
+| `mpas842-sgl-rgcpf03-001` | RGCPF03 | 50947609471 | Intel | 861925282 B | `6db8f5648948a348b081317be2b63e6e8e133ce7b67479913cddad2b03ad9441` |
+| `mpas842-sgl-rgcpf03-002` | RGCPF03 | 50947615031 | AMD | 861925685 B | `83f3a4cf585ba557cfdf9bfabfddf336161faa0884f2f14eadf2fe5ba583fcd4` |
