@@ -992,8 +992,9 @@ FINE_CASES = {"RGCPF10": (60, 12 * 3600, 5 * 3600, 3600), "RGCPF08": (45, 12 * 3
               "RGCPF03": (18, 6 * 3600, 9000, 1800),
               # the meshes with their tool's own meshDensity (ci/rgcpt/README.md); config_len_disp is left out
               "RGCPT06": (36, 12 * 3600, 5 * 3600, 3600), "RGCPT03": (15, 6 * 3600, 9000, 1800),
-              "RGLT15": (90, 12 * 3600, 5 * 3600, 3600), "RGCPVL": (240, 12 * 3600, 5 * 3600, 3600)}
-FINE_CP_CASES = tuple(case for case in FINE_CASES if case != "RGLT15")  # RGLT15: mesoscale_reference
+              "RGLT15": (90, 12 * 3600, 5 * 3600, 3600), "RGLT05": (30, 12 * 3600, 5 * 3600, 3600),
+              "RGCPVL": (240, 12 * 3600, 5 * 3600, 3600)}
+FINE_CP_CASES = tuple(case for case in FINE_CASES if not case.startswith("RGLT"))  # RGLT*: mesoscale_reference
 CASES.update({case: (7, "x5.30210.tar.gz" if case in make_mesh.CUT_POINTS else "mpas-tools-a722955.tar.gz", "rgcpf.grid.nc")
               for case in FINE_CASES})
 RG_CASES += tuple(FINE_CASES)

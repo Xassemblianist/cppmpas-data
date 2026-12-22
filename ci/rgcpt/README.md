@@ -1,4 +1,4 @@
-# RGCPT06, RGCPT03, RGLT15, RGCPVL: regional meshes whose `meshDensity` varies
+# RGCPT06, RGCPT03, RGLT15, RGLT05, RGCPVL: regional meshes whose `meshDensity` varies
 
 A user's regional mesh of MPAS-Atmosphere comes from one of NCAR's two tools, and both write a `meshDensity` that is not 1:
 
@@ -15,13 +15,16 @@ divided by `meshScalingRegionalCell` and `meshScalingRegionalEdge` other than 1,
 | RGCPT06 | `project_hexes`, 6.055 km, parallels 17 and 27 N | `convection_permitting` | 4442 (2832) | 0.978 to 1 | 6035 to 6069 m | 36 s |
 | RGCPT03 | `project_hexes`, 3 km, parallels 30 and 60 N | `convection_permitting` | 4316 (2727) | 0.950 to 1 | 2756 to 2791 m | 15 s |
 | RGLT15 | `project_hexes`, 15 km, parallels 17 and 27 N | `mesoscale_reference` | 4375 (2779) | 0.948 to 1 | 14854 to 15055 m | 90 s |
+| RGLT05 | `project_hexes`, 5 km, parallels 17 and 27 N | `mesoscale_reference` | 4316 (2727) | 0.982 to 1 | 4987 to 5009 m | 30 s |
 | RGCPVL | MPAS-Limited-Area, a circle of 2500 km around 10 N, 40 E out of x5.30210 | `convection_permitting` | 5743 (4340) | 0.0016 to 0.9964 | 48 to 240 km | 240 s |
 
 - RGCPT06 straddles two thresholds of Grell-Freitas: the cap of the updraft area at 0.7 below 6051 m, and the stop of saturated
   ascent where `(1 - frh)**2 < 0.091`, below 6059 m. 811 interior cells lie between the two, 1042 below, 979 above.
 - RGCPT03 is what a user who asks for 3 km gets with the parallels 30 and 60 N at 17 N.
 - RGLT15 straddles New Tiedtke's 15 km (its scale factor for finer cells); 1419 of the interior cells are below.
-- The cell counts have the remainders 2, 0, 3 and 3 modulo 4 (the vector loops' scalar ends).
+- RGLT05 straddles 5 km, where the revised MM5 surface layer's subgrid wind `0.32 * max(dx / 5000 - 1, 0)**0.33` ends; every cell takes
+  New Tiedtke's scale factor.
+- The cell counts have the remainders 2, 0, 3, 0 and 3 modulo 4 (the vector loops' scalar ends).
 
 `ci/rgcpf/make_mesh.py` makes the meshes in every trial from the pinned archives and checks them against `ci/rgcpf/mesh.sha256`.
 The files of `project_hexes` are the tool's but for the entries it never sets (the unused columns of the connectivity and the kite
@@ -29,5 +32,5 @@ areas of missing cells, `ci/rgcpf/README.md`), which become 0. RGCPVL's grid fil
 `x5.30210.grid.nc`, unchanged.
 
 Namelists, streams and phases are RGCPF's (`ci/rgcpf`), with `config_len_disp` left out as in MPAS's generated namelist, so that
-the model takes `nominalMinDc`, and `mesoscale_reference` (no `tables` phase) in RGLT15. Every forecast is 12 h (RGCPT03: 6 h) from
+the model takes `nominalMinDc`, and `mesoscale_reference` (no `tables` phase) in RGLT15 and RGLT05. Every forecast is 12 h (RGCPT03: 6 h) from
 2026-10-12 00 UTC with hourly output, and the restart run starts from the checkpoint at 05:00 (02:30).

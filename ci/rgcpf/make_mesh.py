@@ -22,9 +22,9 @@ import tempfile
 # (project_hexes adds the seven boundary rows outside), 4375 cells in all.
 SPACING = {"RGCPF10": 10000, "RGCPF08": 8000, "RGCPF06": 6000, "RGCPF05": 5000, "RGCPF03": 3000}
 # RGCPT*, RGLT*: the tool's file with its own meshDensity and nominalMinDc (ci/rgcpt/README.md). case: spacing in m, the
-# extent in spacings, the standard parallels in degrees north. The extents give 4442, 4316 and 4375 cells.
+# extent in spacings, the standard parallels in degrees north. The extents give 4442, 4316, 4375 and 4316 cells.
 TOOL_MESHES = {"RGCPT06": (6055, 46, 54, 17.0, 27.0), "RGCPT03": (3000, 45, 53, 30.0, 60.0),
-               "RGLT15": (15000, 46, 53, 17.0, 27.0)}
+               "RGLT15": (15000, 46, 53, 17.0, 27.0), "RGLT05": (5000, 45, 53, 17.0, 27.0)}
 # RGCPVL: the circle cut out of x5.30210 (NCAR's 240-48 km mesh): the archives, the points file
 CUT_ARCHIVES = ("mpas-limited-area-657d897.tar.gz", "x5.30210.tar.gz")
 CUT_POINTS = {"RGCPVL": "Name: rgcpf\nType: circle\nPoint: 10.0, 40.0\nradius: 2500000.0\n"}
