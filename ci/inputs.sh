@@ -33,6 +33,11 @@ case "$mode" in
                 RGLP4|RGLRP4|RGIAUP4) ids=(RG RGL) ;;
                 RGKFP4|RGNMPP4|RGCFTP4|RGSFCP4|RGTDKP4|RGTHAP4|RGREP4|RGCPREP4|RGCPRREP4|RGOVP4|RGOFFP4|RGCPOVP4|RGCPOFFP4|RGCPSNDP4) ids=(RG) ;;
                 RGSSTP4|RGCPSSTP4) ids=(RG RGSST) ;;
+                RGNP3|RGNP8|RGNP16|RGNP48|RGCPNP2|RGCPNP3|RGCPNP8|RGCPNP16|RGCPNP48) ids=(RG) ;;
+                RGLRP2|RGLP8|RGLRP8) ids=(RG RGL) ;;
+                MWP8|MWP100) ids=(MW) ;;
+                JWP16) ids=(JW) ;;
+                SCP16|SCP48) ids=(SC) ;;
                 *) ids=("$id") ;;
             esac
             for id in "${ids[@]}"; do

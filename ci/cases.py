@@ -896,6 +896,50 @@ PARALLEL_CASES.update(VR48_PARALLEL)
 CASES.update({case: CASES["RGV48"] for case in VR48_PARALLEL})
 SWAP_GIB.update({case: SWAP_GIB["RGV48"] for case in VR48_CASES + tuple(VR48_PARALLEL)})
 
+# Any number of ranks (ci/rgpn/README.md). RGN and RGCPN are RG24's and RGCP24's packages (RGCPN with its tables phase)
+# with steps 0-10, a 6 h forecast (history and diagnostics every 3 h, one restart one step after 3 h) and the restart
+# phase from the 03:10 checkpoint to 06:00 (17 steps: history, diagnostics and the checkpoint at the end, a time of the
+# forecast's history). Only their multi-rank cases are references. SIZED_PARTITIONS: the owned cells of each rank, in
+# rank order; graph_partition grows blocks of exactly these sizes over the mesh's cell graph.
+#   P3, P8          blocks of nearly equal size, with every remainder of the owned count by 4
+#   P16             41 .. 4007 owned cells
+#   P48, SCP48      one block of every size 1 .. 40 and eight large ones
+# SCP16, MWP8 and JWP16 read NCAR's own METIS partitions of the case archives.
+RANK_CASES = {"RGN": "RG24", "RGCPN": "RGCP24"}
+CASES.update({case: CASES[base] for case, base in RANK_CASES.items()})
+RG_CASES += tuple(RANK_CASES)
+CP_CASES += ("RGCPN",)
+THOMPSON_CASES += ("RGCPN",)
+LONG_CASES.update({case: (6 * 3600, 3 * 3600) for case in RANK_CASES})
+RESTART_CASES.update({case: (10200, 10200, 10200) for case in RANK_CASES})
+RG_PACKAGES.update({case: RG_PACKAGES[base] for case, base in RANK_CASES.items()})
+
+
+def every_size(cells):
+    """48 blocks for a mesh of `cells` cells: sizes 1 .. 40 and eight that share the rest, large ones on rank 0 and
+    between the small ones in rank order."""
+    base, extra = divmod(cells - 820, 8)
+    sizes = [*range(1, 41), *(base + (k < extra) for k in range(8))]
+    return tuple(sizes[(17 * rank + 40) % 48] for rank in range(48))
+
+
+_P3 = (3415, 3414, 3413)
+_P8 = (1300, 1267, 1281, 1275, 1289, 1278, 1290, 1262)
+_P16 = (333, 41, 2810, 44, 100, 59, 1501, 43, 64, 4007, 50, 190, 42, 750, 77, 131)
+SIZED_PARTITIONS = {
+    **{f"{case}P{len(sizes)}": sizes for case in RANK_CASES for sizes in (_P3, _P8, _P16, every_size(10242))},
+    "RGCPNP2": (5123, 5119),
+    "RGLRP2": (1811, 1810),
+    **{case: (700, 5, 43, 1201, 18, 333, 100, 1221) for case in ("RGLP8", "RGLRP8")},
+    "MWP100": (16,) * 100,
+    "SCP48": every_size(28080),
+}
+RANK_PARALLEL = {case: (case[:case.rindex("P")], len(sizes)) for case, sizes in SIZED_PARTITIONS.items()}
+RANK_PARALLEL.update({"MWP8": ("MW", 8), "SCP16": ("SC", 16), "JWP16": ("JW", 16)})
+PARALLEL_CASES.update(RANK_PARALLEL)
+CASES.update({case: CASES[base] for case, (base, _) in RANK_PARALLEL.items()})
+SWAP_GIB.update({case: 16 for case, (_, ranks) in RANK_PARALLEL.items() if ranks >= 16})
+
 # The dynamics coefficients and step counts (ci/rgdy/README.md): RG's package (RGL's for the limited-area case) with only
 # the namelist options below changed; every one of them is a user's tuning option of the dynamics. RGDYA, RGCPDYA and
 # RGDYL (also RGDYD, RGDYM) set every real coefficient to a value that is not a short binary fraction; RGDYB takes the
@@ -1362,6 +1406,55 @@ def rg_partition(mesh_path, ranks):
     return "".join(f"{b}\n" for b in block)
 
 
+def graph_partition(mesh_path, sizes):
+    """A partition of a mesh into connected-as-possible compact blocks with exactly sizes[rank] owned cells, in the
+    graph.info.part.N format. Deterministic and without METIS: the blocks are grown one after another, the smallest
+    first; each starts at the free cell with the most neighbours already in a block (the first by cell ID) and takes the
+    free neighbour cell with the most neighbours in the block itself (the first reached), or, when it has none left,
+    the next free start cell. The blocks have irregular edges, corners where several meet, and, where small ones lie
+    side by side, neighbours that only the second halo layer reaches."""
+    import heapq
+    import netCDF4 as nc
+
+    with nc.Dataset(mesh_path) as data:
+        data.set_auto_maskandscale(False)
+        counts = data.variables["nEdgesOnCell"][:].tolist()
+        rows = data.variables["cellsOnCell"][:].tolist()
+    neighbours = [[c - 1 for c in row[:n] if c > 0] for row, n in zip(rows, counts)]
+    if sum(sizes) != len(neighbours) or min(sizes) < 1:
+        raise ValueError(f"the block sizes sum to {sum(sizes)}, the mesh has {len(neighbours)} cells")
+    block = [-1] * len(neighbours)
+    taken = [0] * len(neighbours)  # neighbours already in a block
+    starts = [(0, i) for i in range(len(neighbours))]
+    for rank in sorted(range(len(sizes)), key=lambda r: (sizes[r], r)):
+        inside, reached, order, heap = {}, {}, 0, []
+        for _ in range(sizes[rank]):
+            cell = -1
+            while heap:
+                n, _, i = heapq.heappop(heap)
+                if block[i] < 0 and -n == inside[i]:
+                    cell = i
+                    break
+            while cell < 0:
+                n, i = heapq.heappop(starts)
+                if block[i] < 0 and -n == taken[i]:
+                    cell = i
+            block[cell] = rank
+            for i in neighbours[cell]:
+                if block[i] >= 0:
+                    continue
+                taken[i] += 1
+                heapq.heappush(starts, (-taken[i], i))
+                inside[i] = inside.get(i, 0) + 1
+                if i not in reached:
+                    reached[i] = order
+                    order += 1
+                heapq.heappush(heap, (-inside[i], reached[i], i))
+    if [block.count(rank) for rank in range(len(sizes))] != list(sizes):
+        raise ValueError("the partition does not have the block sizes asked for")
+    return "".join(f"{b}\n" for b in block)
+
+
 def prepare(case, downloads, build, trial):
     """Stage one trial of `case`; a multi-rank case (PARALLEL_CASES) is its one-rank case's trial plus the partition."""
     if case in STREAMS_CASES:
@@ -1384,7 +1477,9 @@ def prepare(case, downloads, build, trial):
         (package / directory).mkdir()
     else:
         partition = flat_name(f"{prefix}{ranks}")
-    if base in RG_CASES:
+    if case in SIZED_PARTITIONS:
+        (package / partition).write_text(graph_partition(package / plan["mesh"], SIZED_PARTITIONS[case]))
+    elif base in RG_CASES:
         (package / partition).write_text(rg_partition(package / plan["mesh"], ranks))
     else:
         with tarfile.open(downloads / CASES[base][1], "r:gz") as source:
