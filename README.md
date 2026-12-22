@@ -1160,6 +1160,21 @@ repository between the two runs. Runs: dbl-rgcpdya 50941365982*, dbl-rgcpdyap4 5
 | `mpas842-sgl-rgcpdyap4-001` | RGCPDYAP4 | 50927829563 | Intel | 1332998923 B | `c42cd3e292e1ab16e6df056071126f155fc1ed0b2fcea6022315bc261aba19f3` |
 | `mpas842-sgl-rgcpdyap4-002` | RGCPDYAP4 | 50938102388 | AMD | 1332999086 B | `f9843289ba8ba8e0e364a548334fa13a7f71a3307be8fd37452acd5b9cf6d7e9` |
 
+RGDYD (global, `config_dt` 400 s, 8 dynamics steps of 3 acoustic steps) and RGDYM (limited area, 720 s, 7 of 10), the largest step
+counts of these cases. Intel -001 and AMD -002 are identical (refcompare, 0 differences): dbl-rgdyd 51000949478, dbl-rgdym
+51001813466, sgl-rgdyd 51004346769, sgl-rgdym 51003500739.
+
+| release | case | run | CPU | archive | SHA-256 |
+|---|---|---|---|---|---|
+| `mpas842-dbl-rgdyd-001` | RGDYD | 50989127797 | Intel | 1987589619 B | `115b57b40d1e75c186fcab6bd48410ddf97ebd8048303110f65fb08dd00880dd` |
+| `mpas842-dbl-rgdyd-002` | RGDYD | 50994921413 | AMD | 1987589563 B | `ee25a5c5e8a2edc6f14e847873f9181a4c974c24a09828ed786165ea5e2736e0` |
+| `mpas842-dbl-rgdym-001` | RGDYM | 50989141539 | Intel | 695978668 B | `0e4898b4d9dfde43e6cb04f6729c0b2dc736d08dd1cdc9a1ce6a872a0687eae8` |
+| `mpas842-dbl-rgdym-002` | RGDYM | 50995723579 | AMD | 695978302 B | `83e6354afea07fe5968dba00be5575cb625eea1cb29407fe1db974d28f62775c` |
+| `mpas842-sgl-rgdyd-001` | RGDYD | 50989154643 | Intel | 1074625286 B | `bbec9271e16990ec5ffc305e48c088abc207ef1210ca423ea9c62e667656fd03` |
+| `mpas842-sgl-rgdyd-002` | RGDYD | 50996614763 | AMD | 1074634498 B | `84ec73ab2caee5acf173f548b5a5e0e3a343f7137ba65c56c5c5ad9964a86031` |
+| `mpas842-sgl-rgdym-001` | RGDYM | 50991633994 | Intel | 331906777 B | `cc92feec8ca22e4745f074dca18ea667f09c3330a523ebbc91a1030076efea91` |
+| `mpas842-sgl-rgdym-002` | RGDYM | 50999218527 | AMD | 331906824 B | `1ba453ee3dd2c1c2e08718f997c768ad9ec1b014e37f67a7efb6d56e7a78de38` |
+
 ## Fine uniform regional meshes with convection_permitting (ci/rgcpf)
 
 RGCPF10, RGCPF08, RGCPF06, RGCPF05 and RGCPF03 (`FINE_CASES`, [ci/rgcpf](ci/rgcpf/README.md)): regular hexagons of 10, 8, 6, 5 and 3 km (4375 cells, 2779 of
