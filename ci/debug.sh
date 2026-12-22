@@ -43,6 +43,10 @@ gh release download "$tag" --repo "$slug" --dir "$work/downloads"
     if cat "$tag".tar.zst.part* | zstd -q -dc | tar -tf - | grep "^\./$case_id/tables/MP_THOMPSON_" > /dev/null; then
         members+=("./$case_id/tables")
     fi
+    # the lateral boundary files of a case that makes them in a phase of its own
+    if cat "$tag".tar.zst.part* | zstd -q -dc | tar -tf - | grep "^\./$case_id/lbc/lbc\." > /dev/null; then
+        members+=("./$case_id/lbc")
+    fi
     cat "$tag".tar.zst.part* | zstd -q -dc | tar -xf - -C "$work/source" "${members[@]}"
 )
 rm -r "$work/downloads"
@@ -90,6 +94,8 @@ for path in sorted((src / phase).iterdir()):
         (run / path.name).write_text(path.read_text())
 for path in sorted((src / "init").glob("*.nc")):
     (run / path.name).symlink_to(Path("../source") / src.name / "init" / path.name)
+for path in sorted((src / "lbc").glob("lbc.*.nc")):
+    (run / path.name).symlink_to(Path("../source") / src.name / "lbc" / path.name)
 for path in sorted((src / "package").glob("*.graph.info*")):
     (run / path.name).symlink_to(Path("../source") / src.name / "package" / path.name)
 print((run / "namelist.atmosphere").read_text())
