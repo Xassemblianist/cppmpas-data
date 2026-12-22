@@ -1012,6 +1012,49 @@ LBC_REFERENCE_TIME += ("RGDYL", "RGDYM")
 PARALLEL_CASES["RGCPDYAP4"] = ("RGCPDYA", 4)
 CASES["RGCPDYAP4"] = CASES["RGCPDYA"]
 
+# The physics call intervals as users set them (ci/rgiv/README.md): RG's package (RGCPF10's for RGCPIVF) with only the
+# namelist options below changed. RG's config_dt is 600 s. No LW radiation step without an SW step (MPAS 8.4.2 stops there,
+# ci/rgcd/README.md). Steps 0-10, a 6 h forecast with history every 3 h and one checkpoint after 3 h, inside the
+# intervals, and the restart phase from it to 06:00. RGIVBP4: RGIVB with every model run on 4 ranks.
+INTERVAL_CASES = {
+    # equal radiation intervals that are not a whole number of steps
+    "RGIVA": (("config_radtlw_interval", "'00:15:00'"), ("config_radtsw_interval", "'00:15:00'")),
+    # dt 400 s: SW every step (interval = dt), LW 9 steps, convection 13.5 steps, buckets 7.5 steps, dt_pbl = 9 dt
+    "RGIVB": (("config_dt", "400.0"), ("config_radtlw_interval", "'01:00:00'"),
+              ("config_radtsw_interval", "'00:06:40'"), ("config_conv_interval", "'01:30:00'"),
+              ("config_pbl_interval", "'01:00:00'"), ("config_bucket_update", "'00:50:00'"),
+              ("config_bucket_radt", "1.234e6"), ("config_bucket_rainc", "1.3"), ("config_bucket_rainnc", "0.7")),
+    # every interval shorter than the step
+    "RGIVC": (("config_radtlw_interval", "'00:05:00'"), ("config_radtsw_interval", "'00:02:30'"),
+              ("config_conv_interval", "'00:04:00'"), ("config_pbl_interval", "'00:07:10'"),
+              ("config_bucket_update", "'00:03:20'"),
+              ("config_bucket_radt", "3.21e5"), ("config_bucket_rainc", "0.37"), ("config_bucket_rainnc", "0.53")),
+    # equal radiation intervals of 6 steps, convection 2.5 steps, buckets 3.5 steps
+    "RGCPIVA": (("config_radtlw_interval", "'01:00:00'"), ("config_radtsw_interval", "'01:00:00'"),
+                ("config_conv_interval", "'00:25:00'"), ("config_pbl_interval", "'01:00:00'"),
+                ("config_bucket_update", "'00:35:00'"),
+                ("config_bucket_radt", "1.234e6"), ("config_bucket_rainc", "0.37"), ("config_bucket_rainnc", "0.53")),
+    # SW 'none' (every step), LW no whole number of steps, the others shorter than the step; two buckets of size 0 (off)
+    "RGCPIVB": (("config_radtlw_interval", "'00:17:20'"), ("config_radtsw_interval", "'none'"),
+                ("config_conv_interval", "'00:05:00'"), ("config_pbl_interval", "'00:07:10'"),
+                ("config_bucket_update", "'01:00:00'"),
+                ("config_bucket_radt", "0.0"), ("config_bucket_rainc", "0.0"), ("config_bucket_rainnc", "0.41")),
+    # the 10 km regional mesh, dt 60 s: 15 and 5 steps (FINE_CASES has its other settings)
+    "RGCPIVF": (("config_radtlw_interval", "'00:15:00'"), ("config_radtsw_interval", "'00:15:00'"),
+                ("config_conv_interval", "'00:05:00'")),
+}
+INTERVAL_RG = tuple(case for case in INTERVAL_CASES if case != "RGCPIVF")
+CASES.update({case: CASES["RG"] for case in INTERVAL_RG})
+RG_CASES += INTERVAL_RG
+CP_CASES += ("RGCPIVA", "RGCPIVB")
+THOMPSON_CASES += ("RGCPIVA", "RGCPIVB")
+LONG_CASES.update({case: (6 * 3600, 3 * 3600) for case in INTERVAL_RG})
+RESTART_CASES.update({case: (10200, 10200, 10200) for case in INTERVAL_RG})  # 03:10 to 06:00, 17 steps of 600 s
+RESTART_CASES["RGIVB"] = (10400, 10400, 10400)  # 03:06:40 to 06:00, 26 steps of 400 s
+RG_PACKAGES.update({case: RG_PACKAGES["RG"] for case in INTERVAL_RG})
+PARALLEL_CASES["RGIVBP4"] = ("RGIVB", 4)
+CASES["RGIVBP4"] = CASES["RGIVB"]
+
 # The diagnostic fields outside MPAS's default streams (ci/rgdg/README.md): RG's package with the fields below added to
 # its history and diagnostics streams. history is hourly, diagnostics 3-hourly: only the diagnostics stream has
 # dtheta_dt_mp, whose writing makes MPAS run the PV budget (mpas_pv_diagnostics.F:123-125, 147-149), which sets
@@ -1042,7 +1085,9 @@ FINE_CASES = {"RGCPF10": (60, 12 * 3600, 5 * 3600, 3600), "RGCPF08": (45, 12 * 3
               # the meshes with their tool's own meshDensity (ci/rgcpt/README.md); config_len_disp is left out
               "RGCPT06": (36, 12 * 3600, 5 * 3600, 3600), "RGCPT03": (15, 6 * 3600, 9000, 1800),
               "RGLT15": (90, 12 * 3600, 5 * 3600, 3600), "RGLT05": (30, 12 * 3600, 5 * 3600, 3600),
-              "RGCPVL": (240, 12 * 3600, 5 * 3600, 3600)}
+              "RGCPVL": (240, 12 * 3600, 5 * 3600, 3600),
+              # RGCPF10's mesh with other call intervals (INTERVAL_CASES): 03:06 to 06:00 in 174 steps
+              "RGCPIVF": (60, 6 * 3600, 11160, 5220)}
 FINE_CP_CASES = tuple(case for case in FINE_CASES if not case.startswith("RGLT"))  # RGLT*: mesoscale_reference
 CASES.update({case: (7, "x5.30210.tar.gz" if case in make_mesh.CUT_POINTS else "mpas-tools-a722955.tar.gz", "rgcpf.grid.nc")
               for case in FINE_CASES})
@@ -1351,6 +1396,12 @@ def stage_rg(case, downloads, package):
         path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
         stop = datetime(2026, 10, 12) + timedelta(seconds=forecast)
         path.write_text(set_nml(path.read_text(), "config_stop_time", f"'{stamp_of(stop)}'"))
+    if case in INTERVAL_CASES:
+        path = package / "namelist.atmosphere"
+        text = path.read_text()
+        for key, value in INTERVAL_CASES[case]:
+            text = set_nml(text, key, value) if assignment(text, key) else add_nml(text, "config_bucket_update", key, value)
+        path.write_text(text)
     if case in CP_CASES:
         path = package / "namelist.atmosphere"
         text = path.read_text()

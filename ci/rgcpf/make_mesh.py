@@ -20,7 +20,8 @@ import tempfile
 
 # case: spacing in m. The extent keeps the same number of cells at every spacing: 46 x 53 spacings give 53 x 53 interior cells
 # (project_hexes adds the seven boundary rows outside), 4375 cells in all.
-SPACING = {"RGCPF10": 10000, "RGCPF08": 8000, "RGCPF06": 6000, "RGCPF05": 5000, "RGCPF03": 3000}
+SPACING = {"RGCPF10": 10000, "RGCPF08": 8000, "RGCPF06": 6000, "RGCPF05": 5000, "RGCPF03": 3000,
+           "RGCPIVF": 10000}  # RGCPIVF: RGCPF10's mesh (ci/rgiv/README.md)
 # RGCPT*, RGLT*: the tool's file with its own meshDensity and nominalMinDc (ci/rgcpt/README.md). case: spacing in m, the
 # extent in spacings, the standard parallels in degrees north. The extents give 4442, 4316, 4375 and 4316 cells.
 TOOL_MESHES = {"RGCPT06": (6055, 46, 54, 17.0, 27.0), "RGCPT03": (3000, 45, 53, 30.0, 60.0),
