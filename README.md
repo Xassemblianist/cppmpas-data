@@ -1125,3 +1125,37 @@ from 12:10 to 24:00 on 2 or 4 ranks (ci/rgpd/README.md). Each `-001` / `-002` pa
 | `mpas842-sgl-rgpdp4-002` | RGPDP4 | 50886520202 | AMD | 1433271966 B | `687c8d3c500d691b7f7999c0a76b361fa6f715f8fb1f6933906db98e5ca1b31b` |
 | `mpas842-sgl-rgcppdp4-001` | RGCPPDP4 | 50891261957 | Intel | 1700767856 B | `322fb6f8b9e28d35d4faf9bae5a0fd92ea31f013005086ea37760ee59ebef968` |
 | `mpas842-sgl-rgcppdp4-002` | RGCPPDP4 | 50885444874 | AMD | 1700767467 B | `c2c187386621a49fdcf98cc973c65c694c201731e4575a7bcc2814516ef9a860` |
+
+## The dynamics coefficients and step counts: RGDYA, RGDYB, RGDYC, RGCPDYA, RGDYL (and RGCPDYAP4 on 4 ranks)
+
+RGDY and RGCPDY (`DYN_CASES`, [ci/rgdy](ci/rgdy/README.md)): RG's package with only the dynamics options changed. Intel -001 and
+AMD -002 have the same bytes in every NetCDF, namelist, streams and table file (refcompare, no DATA-DIFF or FILE-DIFF). The runs
+marked * end as failed: the only entries are `MISSING recipe/ci/...` for recipe files of other cases that were added to this
+repository between the two runs. Runs: dbl-rgcpdya 50941365982*, dbl-rgcpdyap4 50939754759*, dbl-rgdya 50932967587*, dbl-rgdyb 50932121067*, dbl-rgdyc 50933863220*, dbl-rgdyl 50933868019*, sgl-rgcpdya 50944584619*, sgl-rgcpdyap4 50942969021, sgl-rgdya 50938119378*, sgl-rgdyb 50938124868*, sgl-rgdyc 50938936733*, sgl-rgdyl 50940551784*.
+
+| release | case | run | CPU | archive | SHA-256 |
+|---|---|---|---|---|---|
+| `mpas842-dbl-rgdya-001` | RGDYA | 50918321386 | Intel | 1989319285 B | `2dfef8c05038cabd8005b4edda98c10be55fd00d1a39c8833e86fe1ee1e6b5d9` |
+| `mpas842-dbl-rgdya-002` | RGDYA | 50927842587 | AMD | 1989328276 B | `a77a7549165d72364cd10398dedd9729ad3066fd826d77665cc4916f30cfe698` |
+| `mpas842-dbl-rgdyb-001` | RGDYB | 50918336038 | Intel | 1957656934 B | `c8860726944407a958d00f0a77c28b39a5e38549eaf3a26485dfb3f0f06fcbdc` |
+| `mpas842-dbl-rgdyb-002` | RGDYB | 50927857261 | AMD | 1957665197 B | `f16b925cd26e9fb3f41e8c3050ad38223246868af89311f0e22d2367a37743a8` |
+| `mpas842-dbl-rgdyc-001` | RGDYC | 50918350880 | Intel | 1983711175 B | `b4eefa14b83a789a6ba20c2d02f2045a988de037789857e045ae910687d43495` |
+| `mpas842-dbl-rgdyc-002` | RGDYC | 50928721575 | AMD | 1983719783 B | `b672a312a44582174c93e5dc9211644ddefb75251f2a22e1f689566ff338d08c` |
+| `mpas842-dbl-rgcpdya-001` | RGCPDYA | 50918365960 | Intel | 2280470853 B | `7454db365ce9c20bb48d06dbce473c1581cd471bbb5c8aa585ccdca41403ce2b` |
+| `mpas842-dbl-rgcpdya-002` | RGCPDYA | 50930377358 | AMD | 2280479603 B | `db1c57bf3ccbd0cbd98070f88288b44481b62d2f6f2d9791083d394647e9a2a9` |
+| `mpas842-dbl-rgdyl-001` | RGDYL | 50918380998 | Intel | 696084211 B | `efdad2121a5b48f1912e7f6ac9e2f566a50525d0db13996063dbb7570675cdf1` |
+| `mpas842-dbl-rgdyl-002` | RGDYL | 50930390207 | AMD | 696094158 B | `a9aaa6cd797da96720de40b586dbfe0b66b52b5601eba9196a24584e5699d4ab` |
+| `mpas842-dbl-rgcpdyap4-001` | RGCPDYAP4 | 50918395515 | Intel | 2280462542 B | `dbbc7970eda9943f2384abacad2970dd94e4486d833e1ea1ad60a71e1d28282a` |
+| `mpas842-dbl-rgcpdyap4-002` | RGCPDYAP4 | 50932107128 | AMD | 2280410772 B | `bfeabbe7b6ca4ad6474d88ba2b006d10d749eaeb1fd7ed7086969b74f97b99a4` |
+| `mpas842-sgl-rgdya-001` | RGDYA | 50919303988 | Intel | 1076637670 B | `37bef153241293dbf04975f2e156aaf9111c1f487f275b1012f40a047a29f800` |
+| `mpas842-sgl-rgdya-002` | RGDYA | 50933836706 | AMD | 1076646776 B | `d7cc354e32c3c65b3a3e65b1c72a7b238456132822f839d7ed0ff85a4d49ad1e` |
+| `mpas842-sgl-rgdyb-001` | RGDYB | 50924257043 | Intel | 1061939784 B | `790fd4102e7c44dcbcf7694e2351972e114cc165bd27fa14fb7789f6c1033090` |
+| `mpas842-sgl-rgdyb-002` | RGDYB | 50933850428 | AMD | 1061944710 B | `149e23388f983ba7d5bee476a603a04f4362a962fe35588765568796230414d9` |
+| `mpas842-sgl-rgdyc-001` | RGDYC | 50924271512 | Intel | 1074774793 B | `3a2b9130af3568f5ab6643b15118ddf9003c9c6fdc44fa1c142439a982aa4aa9` |
+| `mpas842-sgl-rgdyc-002` | RGDYC | 50936418266 | AMD | 1074779686 B | `76654bdaaeff75ba53f4a5ab6bcc6a2ab719ba550240cd1b1e7c7c80bb9eaebc` |
+| `mpas842-sgl-rgcpdya-001` | RGCPDYA | 50924286383 | Intel | 1333108146 B | `a6ae668329e165f85892239a6c2f39749cbfa0296e5470991a1855de7fa470a9` |
+| `mpas842-sgl-rgcpdya-002` | RGCPDYA | 50938072727 | AMD | 1333111980 B | `db330794ed978fe5fdd078ac120abd56f9bad8f494b52c542fe5d7afbf736760` |
+| `mpas842-sgl-rgdyl-001` | RGDYL | 50924300214 | Intel | 331959896 B | `39d45baf1ad29db03b559eda27168f314b96f77e9c77f24e64e572073c268937` |
+| `mpas842-sgl-rgdyl-002` | RGDYL | 50938087930 | AMD | 331963336 B | `b329e272ac6b406801c342f2e57ce606cba9146be405b6b5999d5b9cc5896163` |
+| `mpas842-sgl-rgcpdyap4-001` | RGCPDYAP4 | 50927829563 | Intel | 1332998923 B | `c42cd3e292e1ab16e6df056071126f155fc1ed0b2fcea6022315bc261aba19f3` |
+| `mpas842-sgl-rgcpdyap4-002` | RGCPDYAP4 | 50938102388 | AMD | 1332999086 B | `f9843289ba8ba8e0e364a548334fa13a7f71a3307be8fd37452acd5b9cf6d7e9` |
