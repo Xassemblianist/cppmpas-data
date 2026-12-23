@@ -1073,6 +1073,17 @@ RG_PACKAGES.update({case: RG_PACKAGES["RG"] for case in DIAG_CASES})
 PARALLEL_CASES["RGDGP4"] = ("RGDG", 4)
 CASES["RGDGP4"] = CASES["RGDG"]
 
+# RGPO?P4: the fields outside MPAS's default streams (ci/rgpo's and ci/rgdg's) written on 4 ranks with each scheme that
+# computes them (ci/rgpop4/README.md); STREAMS_COLD: the cold start only
+PARALLEL_CASES.update({"RGCPTHAP4": ("RGCPTHA", 4), "RGCPNP4": ("RGCPN", 4)})
+CASES.update({case: CASES[PARALLEL_CASES[case][0]] for case in ("RGCPTHAP4", "RGCPNP4")})
+POOL_RANK_CASES = {"RGPOCP4": "RGCAMP4", "RGPORP4": "RGREP4", "RGPOKP4": "RGKFP4", "RGPODP4": "RGTDKP4",
+                   "RGPOFP4": "RGCFTP4", "RGPOXP4": "RGOFFP4", "RGPOHP4": "RGTHAP4", "RGPOTP4": "RGCPTHAP4",
+                   "RGPOPP4": "RGCPNP4", "RGPOQP4": "RGCPREP4", "RGPOYP4": "RGCPOFFP4"}
+STREAMS_CASES.update(POOL_RANK_CASES)
+CASES.update({case: CASES[base] for case, base in POOL_RANK_CASES.items()})
+STREAMS_COLD = ("RGPOC", "RGPOCP4", "RGPOQP4")
+
 # RGCPF10 ... RGCPF03: convection_permitting on uniform regional meshes of 10, 8, 6, 5 and 3 km (ci/rgcpf/README.md), the
 # spacings of the fine-grid branches of Grell-Freitas, MYNN and the surface layer. ci/rgcpf/make_mesh.py makes each trial's
 # grid from the pinned MPAS-Tools archive and checks it against ci/rgcpf/mesh.sha256. Phases: tables, static, init, lbc,
@@ -1651,11 +1662,14 @@ def prepare(case, downloads, build, trial):
 def prepare_streams(case, trial):
     """The base case's trial with the phases init, streams (a cold start) and restart, both with ci/rgstr's streams."""
     forms = case.startswith("RGSTR")
-    source = Path(__file__).resolve().parent / ("rgstr" if forms else case[:4].lower() if case.startswith("RGPO") else "rgnmo")
+    source = Path(__file__).resolve().parent / (
+        "rgstr" if forms else "rgpop4" if case in POOL_RANK_CASES else "rgpo" if case.startswith("RGPO") else "rgnmo")
     plan = json.loads((trial / "plan.json").read_text())
     package = trial / "package"
     shutil.rmtree(trial / "forecast")
     (trial / "steps").rename(trial / STREAMS_PHASE)
+    if case in STREAMS_COLD and not (trial / RESTART_PHASE).exists():
+        shutil.copytree(trial / STREAMS_PHASE, trial / RESTART_PHASE, symlinks=True)  # removed again below
     start = datetime.strptime(nml_value((package / "namelist.atmosphere").read_text(), "config_start_time"),
                               "%Y-%m-%d_%H:%M:%S")
     dt = int(plan["dt_seconds"])
@@ -1673,7 +1687,7 @@ def prepare_streams(case, trial):
         for directory in (package, trial / STREAMS_PHASE, trial / RESTART_PHASE):
             path = directory / "streams.atmosphere"
             text = path.read_text().replace("@INPUT@", plan["init_file"])
-            for key, seconds in (("@EVERY@", 4 * dt), ("@CHECKPOINT@", checkpoint_seconds)):
+            for key, seconds in (("@EVERY@", 4 * dt), ("@BUDGET@", 8 * dt), ("@CHECKPOINT@", checkpoint_seconds)):
                 text = text.replace(key, duration(seconds))
             path.write_text(text)
     for phase in (STREAMS_PHASE, RESTART_PHASE):
@@ -1684,13 +1698,13 @@ def prepare_streams(case, trial):
         nml.write_text(text)
     plan.update(case=case, base_case=STREAMS_CASES[case],
                 phases=(["tables"] if plan.get("thompson_tables") else []) + ["init", STREAMS_PHASE] + (
-                    [RESTART_PHASE] if case != "RGPOC" else []),
+                    [RESTART_PHASE] if case not in STREAMS_COLD else []),
                 allow_errors=[STREAMS_PHASE, RESTART_PHASE] if forms else [], input_restart=name,
                 steps_per_run=STREAMS_STEPS)
     for key in ("restart_run", "bisection_steps", "bisection_template", "bisection_fields", "initdump_template",
                 "initdump_fields"):
         plan.pop(key, None)
-    if case == "RGPOC":
+    if case in STREAMS_COLD:
         shutil.rmtree(trial / RESTART_PHASE)
     (trial / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
 
@@ -1702,12 +1716,26 @@ def validate_streams(trial):
 
     case = json.loads((trial / "plan.json").read_text())["case"]
     if case.startswith("RGPO"):
-        for path in sorted(p for p in (trial / STREAMS_PHASE).glob("*.nc") if p.name.startswith(("pool.", "fin."))):
+        for path in sorted(p for p in (trial / STREAMS_PHASE).glob("*.nc") if p.name.startswith(("pool.", "pv.", "fin."))):
             with nc.Dataset(path) as data:
                 data.set_auto_mask(False)
                 fields = [v for name, v in data.variables.items() if name != "xtime"]
                 print(case, path.name, len(fields), "fields; only 0:",
                       *sorted(v.name for v in fields if not np.any(v[:])), flush=True)
+        if case in POOL_RANK_CASES:  # the totals of each run's directory, and the fields with a value that is not finite
+            for phase in (STREAMS_PHASE, RESTART_PHASE):
+                files = [p for p in sorted((trial / phase).glob("*.nc")) if not p.is_symlink()]
+                variables = times = 0
+                for path in files:
+                    with nc.Dataset(path) as data:
+                        data.set_auto_mask(False)
+                        variables, times = variables + len(data.variables), times + len(data.dimensions["Time"])
+                        if path.name.startswith(("pool.", "pv.", "fin.")):
+                            bad = [n for n, v in data.variables.items() if v.dtype.kind == "f" and not np.isfinite(v[:]).all()]
+                            if bad:
+                                print(case, phase, path.name, "NOT FINITE:", *bad, flush=True)
+                if files:
+                    print(case, phase, len(files), "files", variables, "variables", times, "records", flush=True)
         return
     if not case.startswith("RGSTR"):
         constant = []
