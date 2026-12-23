@@ -52,10 +52,13 @@ What the columns take, from `nca` written at every step in debug runs of the pub
 | --- | --- | --- | --- | --- | --- |
 | RGKF120, 0-6 h | 51218513613 | 18636 | 18618 | 18 | 0 |
 | RGKFV48, 0-4 h | 51229396885 | 9187 | 9187 | 0 | 0 |
+| RGKFR48, 0-4 h | 51265342329 | 7905 | 4473 | 1483 | 1949 |
 
 In RGKFV48 the 48 km cells lie on the equator, where the wind of the deep columns stays below 14 m/s, so it does not test the closure
 time; only its first run (`mpas842-dbl-rgkfv48-001`) was made. RGKFR48 replaces it: with RGKF120's winds, the storm track around
 45 S, 115 W has the most deep columns with `dx / VCONV` below 1800 s.
+In RGKFR48's first 4 h, 1483 deep columns (`dx` 48-60 km) lie between the cuts, 594 at the 8 steps of 1800 s and 1355 last 5 to 7
+steps, `dx / VCONV` itself (`:2247`; `dx` 48.0-48.6 km). None lasts fewer than 5 steps.
 
 `nca` right after a call is the number of steps the tendencies last times `config_dt`, so an hourly or per-step output of it shows
 which of the values above a column took.
