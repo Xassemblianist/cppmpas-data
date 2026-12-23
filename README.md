@@ -1284,3 +1284,21 @@ sgl-rgcpt06 51144041396, sgl-rgcpt03 51168786875, sgl-rglt15 51142888231, sgl-rg
 | `mpas842-dbl-rgcpvl-002` | RGCPVL | 51093066038 | AMD | 2891032143 B | `363cec375fffbefe0ed972105ef314b5af3f7a4b4f7633e595ea8da1b5864e3a` |
 | `mpas842-sgl-rgcpvl-001` | RGCPVL | 51052410575 | Intel | 1492699139 B | `3c4ed67b84dd37eee2d67697e376e46380def2cef27cd838d630c1d72b163622` |
 | `mpas842-sgl-rgcpvl-002` | RGCPVL | 51140696663 | AMD | 1492699261 B | `2cdf1ff0f1b0408aa5fed45387893111bd9a6bfcb31f401612e2b4bb15dca2a6` |
+
+## RGKF120 and RGKFR48 (Kain-Fritsch on finer cells, FP64 and FP32)
+
+RGKF120 (x1.40962, 120 km) and RGKFR48 (x5.30210 turned, 48 to 240 km) run Kain-Fritsch where its closure time leaves 3600 s
+([ci/rgkf](ci/rgkf/README.md)): steps 0-10, a 24 h (RGKFR48: 9 h) forecast and the restart run from 12:00 (04:36). The Intel and AMD
+runs are identical in every file: `refcompare` runs dbl-rgkf120 51276937666, sgl-rgkf120 51312821379 (452 files, 38 NetCDF each),
+dbl-rgkfr48 51319620104, sgl-rgkfr48 51314750284 (448 files, 30 NetCDF each), 0 differences each.
+
+| Tag | Case | Run | Runner CPU | Archive | SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgkf120-001` | RGKF120 | 51181655931 | Intel | 10036028610 B | `ab22ea84e16d03fcede9706743d5fbdf879e090af84fbe16a81d1cbf709c4df6` |
+| `mpas842-dbl-rgkf120-002` | RGKF120 | 51222620399 | AMD | 10036028442 B | `3133ab96a195c576a2fe57b3f327ca3b11fd225b52dc8372888e0b563cc4c32c` |
+| `mpas842-sgl-rgkf120-001` | RGKF120 | 51265347967 | Intel | 4719053181 B | `e1a7982c28aed91af4b66f360a3d78df6ec5a7d1502cbbc2834d244f130241fd` |
+| `mpas842-sgl-rgkf120-002` | RGKF120 | 51276931872 | AMD | 4719053219 B | `52786796d134617bdb578e049fb8dede647470fb297f294ac5363b7c49073f42` |
+| `mpas842-dbl-rgkfr48-001` | RGKFR48 | 51234316436 | Intel | 7027943043 B | `e2754df07e45d7d5e69dbe8976b943802135276455d71bca11279329d85e7900` |
+| `mpas842-dbl-rgkfr48-002` | RGKFR48 | 51270433913 | AMD | 7027943153 B | `522ba0d4523f4d46a278370dcdc8aa6bf504b92d484ab887e1dfab90136be730` |
+| `mpas842-sgl-rgkfr48-001` | RGKFR48 | 51277814695 | Intel | 3436691557 B | `90bea553188f9b064f601b6f5950995f2aeef26fcaa13b949b7dcaa2b8a5c8e1` |
+| `mpas842-sgl-rgkfr48-002` | RGKFR48 | 51276926479 | AMD | 3436691637 B | `15b604367f3eff332d950e28ef308e2416137625af06b23e3e984b6d643a2b1f` |
