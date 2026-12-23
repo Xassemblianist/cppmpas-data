@@ -1149,6 +1149,26 @@ CASES.update({case: CASES["SC"] for case in SC_LEVEL_CASES})
 SUPERCELL_CASES += tuple(SC_LEVEL_CASES)
 
 
+# convection_permitting on limited-area meshes on several ranks (ci/rgcplp/README.md): RGCPL, RGCPLR and RGCPF10, 06 and 03
+# with every model run on N ranks. METIS_PARTITIONS: METIS 5.1.0's blocks of the mesh's own graph file (every RGCPF* mesh has
+# the same graph), kept as files because they depend on the METIS version. ZONED_PARTITIONS: the bdyMaskCell range each
+# block of SIZED_PARTITIONS stays in: blocks of the specified zone only, of the relaxation zone only and of the interior
+# only, down to one cell.
+_ZONES8 = ((0, 0), (7, 7), None, (1, 5), (6, 7), (1, 5), None, (6, 7))
+SIZED_PARTITIONS.update({**{case: (301, 1, 1475, 58, 7, 2, 1755, 22) for case in ("RGCPLP8", "RGCPLRP8")},
+                         "RGCPF03P8": (415, 1, 1980, 58, 7, 2, 1890, 22)})
+ZONED_PARTITIONS = {case: _ZONES8 for case in ("RGCPLP8", "RGCPLRP8", "RGCPF03P8")}
+METIS_DIR = Path(__file__).resolve().parent / "rgcplp"
+METIS_PARTITIONS = {**{f"{base}P4": METIS_DIR / "rgl.graph.info.part.4" for base in ("RGCPL", "RGCPLR")},
+                    **{f"RGCPF{case}": METIS_DIR / f"rgcpf.graph.info.part.{case[3:]}"
+                       for case in ("10P4", "06P4", "03P4", "06P3", "06P16")}}
+LBC_CP_PARALLEL = {case: (case[:case.rindex("P")], int(case[case.rindex("P") + 1:]))
+                   for case in (*ZONED_PARTITIONS, *METIS_PARTITIONS)}
+PARALLEL_CASES.update(LBC_CP_PARALLEL)
+CASES.update({case: CASES[base] for case, (base, _) in LBC_CP_PARALLEL.items()})
+SWAP_GIB.update({case: 16 for case in LBC_CP_PARALLEL})
+
+
 def drop_nml(text, key):
     """The namelist without the line that sets `key`."""
     match = assignment(text, key)
@@ -1517,13 +1537,15 @@ def rg_partition(mesh_path, ranks):
     return "".join(f"{b}\n" for b in block)
 
 
-def graph_partition(mesh_path, sizes):
+def graph_partition(mesh_path, sizes, zones=()):
     """A partition of a mesh into connected-as-possible compact blocks with exactly sizes[rank] owned cells, in the
     graph.info.part.N format. Deterministic and without METIS: the blocks are grown one after another, the smallest
     first; each starts at the free cell with the most neighbours already in a block (the first by cell ID) and takes the
     free neighbour cell with the most neighbours in the block itself (the first reached), or, when it has none left,
     the next free start cell. The blocks have irregular edges, corners where several meet, and, where small ones lie
-    side by side, neighbours that only the second halo layer reaches."""
+    side by side, neighbours that only the second halo layer reaches. zones[rank] = (low, high): a block of cells with
+    low <= bdyMaskCell <= high only (a limited-area mesh: 0 interior, 1-5 relaxation zone, 6-7 specified zone); None or
+    no entry: any cell."""
     import heapq
     import netCDF4 as nc
 
@@ -1531,6 +1553,7 @@ def graph_partition(mesh_path, sizes):
         data.set_auto_maskandscale(False)
         counts = data.variables["nEdgesOnCell"][:].tolist()
         rows = data.variables["cellsOnCell"][:].tolist()
+        mask = data.variables["bdyMaskCell"][:].tolist() if zones else ()
     neighbours = [[c - 1 for c in row[:n] if c > 0] for row, n in zip(rows, counts)]
     if sum(sizes) != len(neighbours) or min(sizes) < 1:
         raise ValueError(f"the block sizes sum to {sum(sizes)}, the mesh has {len(neighbours)} cells")
@@ -1539,6 +1562,8 @@ def graph_partition(mesh_path, sizes):
     starts = [(0, i) for i in range(len(neighbours))]
     for rank in sorted(range(len(sizes)), key=lambda r: (sizes[r], r)):
         inside, reached, order, heap = {}, {}, 0, []
+        low, high = (zones[rank] if zones else None) or (None, None)
+        outside = []  # start cells that are not in the block's zone
         for _ in range(sizes[rank]):
             cell = -1
             while heap:
@@ -1549,18 +1574,25 @@ def graph_partition(mesh_path, sizes):
             while cell < 0:
                 n, i = heapq.heappop(starts)
                 if block[i] < 0 and -n == taken[i]:
-                    cell = i
+                    if low is None or low <= mask[i] <= high:
+                        cell = i
+                    else:
+                        outside.append((n, i))
             block[cell] = rank
             for i in neighbours[cell]:
                 if block[i] >= 0:
                     continue
                 taken[i] += 1
                 heapq.heappush(starts, (-taken[i], i))
+                if low is not None and not low <= mask[i] <= high:
+                    continue
                 inside[i] = inside.get(i, 0) + 1
                 if i not in reached:
                     reached[i] = order
                     order += 1
                 heapq.heappush(heap, (-inside[i], reached[i], i))
+        for start in outside:
+            heapq.heappush(starts, start)
     if [block.count(rank) for rank in range(len(sizes))] != list(sizes):
         raise ValueError("the partition does not have the block sizes asked for")
     return "".join(f"{b}\n" for b in block)
@@ -1589,7 +1621,10 @@ def prepare(case, downloads, build, trial):
     else:
         partition = flat_name(f"{prefix}{ranks}")
     if case in SIZED_PARTITIONS:
-        (package / partition).write_text(graph_partition(package / plan["mesh"], SIZED_PARTITIONS[case]))
+        (package / partition).write_text(graph_partition(package / plan["mesh"], SIZED_PARTITIONS[case],
+                                                         ZONED_PARTITIONS.get(case, ())))
+    elif case in METIS_PARTITIONS:
+        shutil.copyfile(METIS_PARTITIONS[case], package / partition)
     elif base in RG_CASES:
         (package / partition).write_text(rg_partition(package / plan["mesh"], ranks))
     else:
