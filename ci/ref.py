@@ -319,6 +319,9 @@ def main():
             receipt["cases"][case]["region_tool_sha256"] = {
                 name: sha256(downloads / name)
                 for name in ((cases.CASES[base][1],) if base in cases.FINE_CASES and base not in cases.make_mesh.CUT_POINTS else ("mpas-limited-area-657d897.tar.gz",))}
+        if base in cases.make_mesh.ROTATED:
+            tool = cases.make_mesh.TOOLS_ARCHIVE
+            receipt["cases"][case]["region_tool_sha256"] = {tool: sha256(downloads / tool)}
         if base in cases.SFC_CASES:
             receipt["cases"][case]["sfc_first_guess_sha256"] = {
                 release_name: sha256(downloads / release_name) for release_name, _ in cases.SFC_CASES[base][1]}

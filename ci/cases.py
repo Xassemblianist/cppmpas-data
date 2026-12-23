@@ -1109,17 +1109,19 @@ SWAP_GIB.update({case: SWAP_GIB["RGV48"] for case in FINE_CASES})
 # it is cut to (module_cu_kfeta.F:1319-1325, 2247). RGKF120: RGKF's configuration on x1.40962 (RGDEF's package, the generated
 # namelist and streams), 24 h with a checkpoint at 12:00 and the restart phase to 24:00. RGKFV48: RGV48's package on x5.30210
 # (240-48 km: dx differs by cell) with the static phase, 9 h (24 h do not fit in a job twice), a checkpoint at 04:36 and the
-# restart phase to 09:00 (66 steps, output every 22).
-KF_MESH_CASES = {"RGKF120": "RGDEF", "RGKFV48": "RGV48"}
+# restart phase to 09:00 (66 steps, output every 22). There the closure time stays at 3600 s: NCAR's refinement lies on the
+# equator, in light winds. RGKFR48: RGKFV48 with the refinement turned to 45 S, 115 W (make_mesh.ROTATED), below the jet.
+KF_MESH_CASES = {"RGKF120": "RGDEF", "RGKFV48": "RGV48", "RGKFR48": "RGV48"}
+KF_V48_CASES = ("RGKFV48", "RGKFR48")
 CASES.update({case: CASES[base] for case, base in KF_MESH_CASES.items()})
 RG_CASES += tuple(KF_MESH_CASES)
 RG_PACKAGES.update({case: RG_PACKAGES[base] for case, base in KF_MESH_CASES.items()})
 OPTION_CASES.update({case: (("config_convection_scheme", "'cu_kain_fritsch'"),) for case in KF_MESH_CASES})
-STATIC_CASES += ("RGKFV48",)
-SWAP_GIB["RGKFV48"] = SWAP_GIB["RGV48"]
-LONG_CASES.update({"RGKF120": (86400, 6 * 3600), "RGKFV48": (9 * 3600, 3 * 3600)})
-FORECAST_RESTART_SECONDS.update({"RGKF120": 43200, "RGKFV48": 69 * 240})
-RESTART_CASES.update({"RGKF120": (43200, 3 * 3600, 43200), "RGKFV48": (66 * 240, 22 * 240, 66 * 240)})
+STATIC_CASES += KF_V48_CASES
+SWAP_GIB.update({case: SWAP_GIB["RGV48"] for case in KF_V48_CASES})
+LONG_CASES.update({"RGKF120": (86400, 6 * 3600), **{case: (9 * 3600, 3 * 3600) for case in KF_V48_CASES}})
+FORECAST_RESTART_SECONDS.update({"RGKF120": 43200, **{case: 69 * 240 for case in KF_V48_CASES}})
+RESTART_CASES.update({"RGKF120": (43200, 3 * 3600, 43200), **{case: (66 * 240, 22 * 240, 66 * 240) for case in KF_V48_CASES}})
 
 
 def drop_nml(text, key):
@@ -1289,6 +1291,8 @@ def stage_rg(case, downloads, package):
                 if member.isfile() and name in {mesh, graph}:
                     with source.extractfile(member) as data, (package / flat_name(name)).open("xb") as out:
                         shutil.copyfileobj(data, out)
+    if case in make_mesh.ROTATED:
+        make_mesh.rotate_mesh(downloads / make_mesh.TOOLS_ARCHIVE, case, package / mesh)
     if not (package / mesh).is_file():
         raise ValueError(f"{archive} lacks the static file {mesh}")
     shutil.copyfile(downloads / RG_MET[0], package / flat_name(met_name(case)))

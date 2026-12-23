@@ -29,11 +29,11 @@ Kain-Fritsch carries state across steps (`nca`, the convective time left in a co
 the vertical velocity; `cubot`, `cutop` and the six tendencies, which stay applied while `nca` counts down), all of
 them in the restart stream. `continuity.txt` records the restart run against the forecast.
 
-## RGKF120 and RGKFV48: Kain-Fritsch on finer cells
+## RGKF120, RGKFV48 and RGKFR48: Kain-Fritsch on finer cells
 
 The closure time of a deep column is `dx / VCONV` (`VCONV`: the mean wind of the condensation level and of the level near half
 the surface pressure), cut to 1800-3600 s and rounded to time steps (`module_cu_kfeta.F:1317-1325`); where `dx / VCONV` is shorter than
-that, the tendencies last only `dx / VCONV` (`:2247`). At RGKF's 240 km it leaves 3600 s only above 66.7 m/s. These two cases run
+that, the tendencies last only `dx / VCONV` (`:2247`). At RGKF's 240 km it leaves 3600 s only above 66.7 m/s. These cases run
 the scheme where ordinary winds are enough. `dx` is `config_len_disp / meshDensity**0.25` per cell (`mpas_atmphys_driver_convection.F:769`).
 
 - RGKF120: RGDEF's package (`ci/rgdef/README.md`, MPAS's generated namelist and streams on the 120-km x1.40962) with
@@ -42,6 +42,20 @@ the scheme where ordinary winds are enough. `dx` is `config_len_disp / meshDensi
 - RGKFV48: RGV48's package (`ci/rgv48/README.md`, the 240-48 km x5.30210, `config_len_disp = 48000.0`) with the same line. The static
   phase, steps 0-10, 9 h with history and diagnostics every 3 h and a checkpoint at 04:36, and the restart phase from it to 09:00 (66
   steps of 240 s, history and diagnostics every 22 steps, the checkpoint at the end).
+- RGKFR48: RGKFV48 with the mesh turned by MPAS-Tools' `grid_rotate` (`mesh_tools/grid_rotate`, unmodified, from the pinned archive of
+  `ci/rgcpf`; `rotate_mesh` in `ci/rgcpf/make_mesh.py`, the result pinned in `ci/rgcpf/mesh.sha256`): NCAR's refinement, centred on
+  0 N, 0 E, moves to 45 S, 115 W. Everything else is RGKFV48's.
+
+What the columns take, from `nca` written at every step in debug runs of the published forecasts (`mpasdebug`):
+
+| Case | Run | Deep triggers | at 3600 s (rounded) | between the cuts | 1800 s or shorter |
+| --- | --- | --- | --- | --- | --- |
+| RGKF120, 0-6 h | 51218513613 | 18636 | 18618 | 18 | 0 |
+| RGKFV48, 0-4 h | 51229396885 | 9187 | 9187 | 0 | 0 |
+
+In RGKFV48 the 48 km cells lie on the equator, where the wind of the deep columns stays below 14 m/s, so it does not test the closure
+time; only its first run (`mpas842-dbl-rgkfv48-001`) was made. RGKFR48 replaces it: with RGKF120's winds, the storm track around
+45 S, 115 W has the most deep columns with `dx / VCONV` below 1800 s.
 
 `nca` right after a call is the number of steps the tendencies last times `config_dt`, so an hourly or per-step output of it shows
 which of the values above a column took.

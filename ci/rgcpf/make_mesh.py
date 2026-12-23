@@ -29,6 +29,18 @@ TOOL_MESHES = {"RGCPT06": (6055, 46, 54, 17.0, 27.0), "RGCPT03": (3000, 45, 53, 
 # RGCPVL: the circle cut out of x5.30210 (NCAR's 240-48 km mesh): the archives, the points file
 CUT_ARCHIVES = ("mpas-limited-area-657d897.tar.gz", "x5.30210.tar.gz")
 CUT_POINTS = {"RGCPVL": "Name: rgcpf\nType: circle\nPoint: 10.0, 40.0\nradius: 2500000.0\n"}
+# RGKFR48 (ci/rgkf/README.md): x5.30210 turned by MPAS-Tools' grid_rotate, its refinement from 0 N, 0 E to 45 S, 115 W
+ROTATED = {"RGKFR48": (-45.0, -115.0)}
+TOOLS_ARCHIVE = "mpas-tools-a722955.tar.gz"
+ROTATE_NAMELIST = """&input
+   config_original_latitude_degrees = 0
+   config_original_longitude_degrees = 0
+
+   config_new_latitude_degrees = {lat}
+   config_new_longitude_degrees = {lon}
+   config_birdseye_rotation_counter_clockwise_degrees = 0
+/
+"""
 CENTRE = (17.0, 94.6)  # degrees north, degrees east: the Irrawaddy delta and the Arakan coast
 SPHERE_RADIUS = 6371229.0
 TOOL = "mesh_tools/hex_projection"
@@ -119,6 +131,33 @@ def cut_mesh(archives, case, out):
                        stdout=subprocess.DEVNULL)
         for name in (GRID, GRAPH):
             (out / name).write_bytes((work / name).read_bytes())
+
+
+def rotate_mesh(archive, case, path, check=True):
+    """Turn the global grid file `path` in place with MPAS-Tools' mesh_tools/grid_rotate, built unmodified from the pinned
+    archive, check it against ci/rgcpf/mesh.sha256 and return its SHA-256."""
+    path = Path(path)
+    lat, lon = ROTATED[case]
+    with tempfile.TemporaryDirectory() as work:
+        work = Path(work)
+        with tarfile.open(archive, "r:gz") as source:
+            for member in source.getmembers():
+                parts = Path(member.name).parts
+                if member.isfile() and "/".join(parts[1:-1]) == "mesh_tools/grid_rotate":
+                    with source.extractfile(member) as data:
+                        (work / parts[-1]).write_bytes(data.read())
+        subprocess.run(["make"], cwd=work, check=True, stdout=subprocess.DEVNULL)
+        (work / "namelist.input").write_text(ROTATE_NAMELIST.format(lat=lat, lon=lon))
+        (work / "in.nc").write_bytes(path.read_bytes())
+        subprocess.run(["./grid_rotate", "in.nc", "out.nc"], cwd=work, check=True, stdout=subprocess.DEVNULL)
+        if (work / "out.nc").read_bytes() == (work / "in.nc").read_bytes():
+            raise ValueError("grid_rotate left the mesh as it was")
+        path.write_bytes((work / "out.nc").read_bytes())
+    digest = sha256(path)
+    name = f"{case}/{path.name}"
+    if check and f"{digest}  {name}" not in (Path(__file__).parent / "mesh.sha256").read_text().splitlines():
+        raise ValueError(f"{name} has SHA-256 {digest}, not the one in mesh.sha256")
+    return digest
 
 
 def make_mesh(archive, case, out, check=True):
