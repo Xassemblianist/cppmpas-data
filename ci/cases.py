@@ -1141,6 +1141,10 @@ RESTART_CASES.update({"RGKF120": (43200, 3 * 3600, 43200), **{case: (66 * 240, 2
 LEVELS = {26: None, 41: 25000, 54: None, 55: 25000, 80: 40000, 100: None}
 LEVEL_CASES = {f"{prefix}{levels}": (levels, top) for prefix in ("RGNL", "RGCPNL") for levels, top in LEVELS.items()}
 LEVEL_CASES.update({"RGNL41T30": (41, None), "RGCPNL41T30": (41, None)})  # 41 levels under MPAS's default top
+# RGNL41M120, RGCPNL41M120: the same 41 levels on the 120-km x1.40962, RG120's and RGCP120's package (config_dt = 720 s): a 6 h
+# forecast with history and diagnostics every 3 h and the checkpoint at 03:00, and the restart phase to 06:00, output every hour.
+LEVEL_CASES_120 = {"RGNL41M120": "RG120", "RGCPNL41M120": "RGCP120"}
+LEVEL_CASES.update({case: (41, None) for case in LEVEL_CASES_120})
 LEVEL_CP = tuple(case for case in LEVEL_CASES if case.startswith("RGCP"))
 CASES.update({case: CASES["RG24"] for case in LEVEL_CASES})
 RG_CASES += tuple(LEVEL_CASES)
@@ -1150,6 +1154,11 @@ RG_PACKAGES.update({case: RG_PACKAGES["RG24"] for case in LEVEL_CASES})
 LONG_CASES.update({case: (86400, 3 * 3600) for case in LEVEL_CASES})
 FORECAST_RESTART_SECONDS.update({case: 43200 for case in LEVEL_CASES})
 RESTART_CASES.update({case: (43200, 3 * 3600, 43200) for case in LEVEL_CASES})
+CASES.update({case: CASES[base] for case, base in LEVEL_CASES_120.items()})
+RG_PACKAGES.update({case: RG_PACKAGES[base] for case, base in LEVEL_CASES_120.items()})
+LONG_CASES.update({case: (6 * 3600, 3 * 3600) for case in LEVEL_CASES_120})
+FORECAST_RESTART_SECONDS.update({case: 3 * 3600 for case in LEVEL_CASES_120})
+RESTART_CASES.update({case: (3 * 3600, 3600, 3 * 3600) for case in LEVEL_CASES_120})
 LEVEL_PARALLEL = {f"{case}P48": (case, 48) for case in ("RGNL41", "RGCPNL41")}
 SIZED_PARTITIONS.update({case: every_size(10242) for case in LEVEL_PARALLEL})
 SWAP_GIB.update({case: 16 for case in LEVEL_PARALLEL})

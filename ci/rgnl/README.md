@@ -22,6 +22,11 @@ Runs: steps 0-10 with the bisection and initdump streams, a 24 h forecast with h
 checkpoint at 12:00, and the restart phase from it to 24:00. `RGNL41P48` and `RGCPNL41P48` make every model run on
 RGNP48's 48 blocks (one of every size from 1 to 40 cells, eight of 1177 or 1178; `ci/rgpn/README.md`).
 
+`RGNL41M120` and `RGCPNL41M120` are the 41 levels to 30 km on NCAR's 120-km quasi-uniform mesh x1.40962: RG120's and RGCP120's
+package (`ci/rg120/README.md`, `config_dt` = 720 s, `config_len_disp` = 120000 m) with `config_nvertlevels` = 41. Steps 0-10, a 6 h
+forecast with history and diagnostics every 3 h and the checkpoint at 03:00, and the restart phase from it to 06:00 with
+output every hour. RGNL41T30 and RGCPNL41T30 differ from them in the mesh and what follows from it (time step, diffusion length).
+
 ## SCNL26, SCNL45, SCNL63: Kessler
 
 SC's package (the supercell, Kessler, no physics suite, 40 levels) with `config_nvertlevels` = 26, 45 and 63, the remainders
