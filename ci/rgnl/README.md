@@ -8,6 +8,7 @@ guess and `config_dt` = 600 s are RG24's.
 | --- | --- | --- | --- |
 | 26 | 30 km | 0 / 2 | init_atmosphere's default count; below 33, the count from which the single build vectorises the Exner loop of `atm_init_coupled_diagnostics` |
 | 41 | 25 km | 1 / 1 | the count MPAS's 41-level vertical grid was made for; a lower top, so more layers above it in the longwave radiation |
+| 41 (`RGNL41T30`, `RGCPNL41T30`) | 30 km | 1 / 1 | the same count under the default top |
 | 54 | 30 km | 0 / 2 | the remainder 2 above 33 levels; below 55, MPAS's 41-level grid coefficients |
 | 55 | 25 km | 1 / 3 | RG24's count with the lower top alone |
 | 80 | 40 km | 0 / 0 | the remainder 0; a higher top, so fewer layers above it |

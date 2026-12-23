@@ -1129,6 +1129,7 @@ RESTART_CASES.update({"RGKF120": (43200, 3 * 3600, 43200), **{case: (66 * 240, 2
 # The P48 cases run every model run on RGNP48's 48 ranks: one block of every size from 1 to 40 cells and eight large ones.
 LEVELS = {26: None, 41: 25000, 54: None, 55: 25000, 80: 40000, 100: None}
 LEVEL_CASES = {f"{prefix}{levels}": (levels, top) for prefix in ("RGNL", "RGCPNL") for levels, top in LEVELS.items()}
+LEVEL_CASES.update({"RGNL41T30": (41, None), "RGCPNL41T30": (41, None)})  # 41 levels under MPAS's default top
 LEVEL_CP = tuple(case for case in LEVEL_CASES if case.startswith("RGCP"))
 CASES.update({case: CASES["RG24"] for case in LEVEL_CASES})
 RG_CASES += tuple(LEVEL_CASES)
