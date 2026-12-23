@@ -17,8 +17,8 @@ takes other stretching coefficients from 55 levels up (`mpas_init_atm_cases.F:31
 set to the model top, as in RG.
 
 Runs: steps 0-10 with the bisection and initdump streams, a 24 h forecast with history and diagnostics every 3 h and the
-checkpoint at 12:00, and the restart phase from it to 24:00. `RGNL41P4` and `RGCPNL41P4` make every model run on 4 ranks
-(RGP4's longitude sectors, 2560 and 2561 cells).
+checkpoint at 12:00, and the restart phase from it to 24:00. `RGNL41P48` and `RGCPNL41P48` make every model run on
+RGNP48's 48 blocks (one of every size from 1 to 40 cells, eight of 1177 or 1178; `ci/rgpn/README.md`).
 
 ## SCNL26, SCNL45, SCNL63: Kessler
 

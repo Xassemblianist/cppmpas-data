@@ -1126,7 +1126,7 @@ RESTART_CASES.update({"RGKF120": (43200, 3 * 3600, 43200), **{case: (66 * 240, 2
 # Vertical level counts other than 55 (ci/rgnl/README.md): RG24's and RGCP24's packages with config_nvertlevels and, for
 # two of them, the model top changed in namelist.init_atmosphere: (levels, top in m or None for RG's 30 km). Steps 0-10, a
 # 24 h forecast with history and diagnostics every 3 h and the checkpoint at 12:00, and the restart phase from it to 24:00.
-# The P4 cases run every model run on 4 ranks (the longitude sectors of RGP4).
+# The P48 cases run every model run on RGNP48's 48 ranks: one block of every size from 1 to 40 cells and eight large ones.
 LEVELS = {26: None, 41: 25000, 54: None, 80: 40000, 100: None}
 LEVEL_CASES = {f"{prefix}{levels}": (levels, top) for prefix in ("RGNL", "RGCPNL") for levels, top in LEVELS.items()}
 LEVEL_CP = tuple(case for case in LEVEL_CASES if case.startswith("RGCP"))
@@ -1138,7 +1138,9 @@ RG_PACKAGES.update({case: RG_PACKAGES["RG24"] for case in LEVEL_CASES})
 LONG_CASES.update({case: (86400, 3 * 3600) for case in LEVEL_CASES})
 FORECAST_RESTART_SECONDS.update({case: 43200 for case in LEVEL_CASES})
 RESTART_CASES.update({case: (43200, 3 * 3600, 43200) for case in LEVEL_CASES})
-LEVEL_PARALLEL = {f"{case}P4": (case, 4) for case in ("RGNL41", "RGCPNL41")}
+LEVEL_PARALLEL = {f"{case}P48": (case, 48) for case in ("RGNL41", "RGCPNL41")}
+SIZED_PARTITIONS.update({case: every_size(10242) for case in LEVEL_PARALLEL})
+SWAP_GIB.update({case: 16 for case in LEVEL_PARALLEL})
 PARALLEL_CASES.update(LEVEL_PARALLEL)
 CASES.update({case: CASES[base] for case, (base, _) in LEVEL_PARALLEL.items()})
 # SC (Kessler, 40 levels) with other counts: only config_nvertlevels of its namelist.init_atmosphere changes.
