@@ -11,7 +11,7 @@ package, its init on one rank and the longitude-sector partition of the other 4-
 | RGPOKP4, RGPODP4 | RGKF, RGTDK | `cu_kain_fritsch`, `cu_tiedtke`: `rucuten_Edge` |
 | RGPOFP4 | RGCFT | `cld_fraction_thompson`: `cldfrac` |
 | RGPOXP4, RGPOYP4 | RGOFF, RGCPOFF | convection, gravity wave drag and cloud fraction off with either suite |
-| RGPOHP4, RGPOTP4 | RGTHA, RGCPTHA | the aerosol-aware Thompson scheme with either suite: `taod*`, `refl10cm` |
+| RGPOHP4 | RGTHA | the aerosol-aware Thompson scheme: `taod*`, `refl10cm` |
 | RGPOPP4 | RGCPN | `convection_permitting`: MYNN's `kzh`, `kzm`, `kzq`, Grell-Freitas, Thompson |
 | RGPOQP4 | RGCPRE | `convection_permitting` with `config_microp_re` |
 

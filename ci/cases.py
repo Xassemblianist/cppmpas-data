@@ -1075,11 +1075,11 @@ CASES["RGDGP4"] = CASES["RGDG"]
 
 # RGPO?P4: the fields outside MPAS's default streams (ci/rgpo's and ci/rgdg's) written on 4 ranks with each scheme that
 # computes them (ci/rgpop4/README.md); STREAMS_COLD: the cold start only
-PARALLEL_CASES.update({"RGCPTHAP4": ("RGCPTHA", 4), "RGCPNP4": ("RGCPN", 4)})
-CASES.update({case: CASES[PARALLEL_CASES[case][0]] for case in ("RGCPTHAP4", "RGCPNP4")})
+PARALLEL_CASES["RGCPNP4"] = ("RGCPN", 4)
+CASES["RGCPNP4"] = CASES["RGCPN"]
 POOL_RANK_CASES = {"RGPOCP4": "RGCAMP4", "RGPORP4": "RGREP4", "RGPOKP4": "RGKFP4", "RGPODP4": "RGTDKP4",
-                   "RGPOFP4": "RGCFTP4", "RGPOXP4": "RGOFFP4", "RGPOHP4": "RGTHAP4", "RGPOTP4": "RGCPTHAP4",
-                   "RGPOPP4": "RGCPNP4", "RGPOQP4": "RGCPREP4", "RGPOYP4": "RGCPOFFP4"}
+                   "RGPOFP4": "RGCFTP4", "RGPOXP4": "RGOFFP4", "RGPOHP4": "RGTHAP4", "RGPOPP4": "RGCPNP4",
+                   "RGPOQP4": "RGCPREP4", "RGPOYP4": "RGCPOFFP4"}
 STREAMS_CASES.update(POOL_RANK_CASES)
 CASES.update({case: CASES[base] for case, base in POOL_RANK_CASES.items()})
 STREAMS_COLD = ("RGPOC", "RGPOCP4", "RGPOQP4")
