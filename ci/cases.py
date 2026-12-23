@@ -1124,10 +1124,10 @@ FORECAST_RESTART_SECONDS.update({"RGKF120": 43200, **{case: 69 * 240 for case in
 RESTART_CASES.update({"RGKF120": (43200, 3 * 3600, 43200), **{case: (66 * 240, 22 * 240, 66 * 240) for case in KF_V48_CASES}})
 
 # Vertical level counts other than 55 (ci/rgnl/README.md): RG24's and RGCP24's packages with config_nvertlevels and, for
-# two of them, the model top changed in namelist.init_atmosphere: (levels, top in m or None for RG's 30 km). Steps 0-10, a
+# three of them (RGNL55: the top alone), the model top changed in namelist.init_atmosphere: (levels, top in m or None for RG's 30 km). Steps 0-10, a
 # 24 h forecast with history and diagnostics every 3 h and the checkpoint at 12:00, and the restart phase from it to 24:00.
 # The P48 cases run every model run on RGNP48's 48 ranks: one block of every size from 1 to 40 cells and eight large ones.
-LEVELS = {26: None, 41: 25000, 54: None, 80: 40000, 100: None}
+LEVELS = {26: None, 41: 25000, 54: None, 55: 25000, 80: 40000, 100: None}
 LEVEL_CASES = {f"{prefix}{levels}": (levels, top) for prefix in ("RGNL", "RGCPNL") for levels, top in LEVELS.items()}
 LEVEL_CP = tuple(case for case in LEVEL_CASES if case.startswith("RGCP"))
 CASES.update({case: CASES["RG24"] for case in LEVEL_CASES})
