@@ -1189,6 +1189,18 @@ PARALLEL_CASES.update(LBC_CP_PARALLEL)
 CASES.update({case: CASES[base] for case, (base, _) in LBC_CP_PARALLEL.items()})
 SWAP_GIB.update({case: 16 for case in LBC_CP_PARALLEL})
 
+# The single scheme changes of convection_permitting on 4 ranks (ci/rgsp4/README.md): the one-rank case's package with every
+# model run on 4 ranks. _P4: blocks of nearly equal size with every remainder of the owned count by 4, land, sea ice and
+# tropics on each. RGCPYSOP4: a block of 43 cells whose largest areaCell is not the other blocks'
+# (mpas_atmphys_driver_sfclayer.F:883 takes the maximum over a rank's own block).
+_P4 = (2563, 2561, 2560, 2558)
+SINGLE_PARALLEL = {f"{base}P4": (base, 4) for base in ("RGCPNMP", "RGCPKF", "RGCPTHA", "RGCPTHAG", "RGCPYSU", "RGCPYSO",
+                                                       "RGCPTDK", "RGCPNTK", "RGCPCFT", "RGCPCAM")}
+SIZED_PARTITIONS.update({case: _P4 for case in SINGLE_PARALLEL})
+SIZED_PARTITIONS["RGCPYSOP4"] = (3401, 3400, 3398, 43)
+PARALLEL_CASES.update(SINGLE_PARALLEL)
+CASES.update({case: CASES[base] for case, (base, _) in SINGLE_PARALLEL.items()})
+
 
 def drop_nml(text, key):
     """The namelist without the line that sets `key`."""
