@@ -1123,6 +1123,29 @@ LONG_CASES.update({"RGKF120": (86400, 6 * 3600), **{case: (9 * 3600, 3 * 3600) f
 FORECAST_RESTART_SECONDS.update({"RGKF120": 43200, **{case: 69 * 240 for case in KF_V48_CASES}})
 RESTART_CASES.update({"RGKF120": (43200, 3 * 3600, 43200), **{case: (66 * 240, 22 * 240, 66 * 240) for case in KF_V48_CASES}})
 
+# Vertical level counts other than 55 (ci/rgnl/README.md): RG24's and RGCP24's packages with config_nvertlevels and, for
+# two of them, the model top changed in namelist.init_atmosphere: (levels, top in m or None for RG's 30 km). Steps 0-10, a
+# 24 h forecast with history and diagnostics every 3 h and the checkpoint at 12:00, and the restart phase from it to 24:00.
+# The P4 cases run every model run on 4 ranks (the longitude sectors of RGP4).
+LEVELS = {26: None, 41: 25000, 54: None, 80: 40000, 100: None}
+LEVEL_CASES = {f"{prefix}{levels}": (levels, top) for prefix in ("RGNL", "RGCPNL") for levels, top in LEVELS.items()}
+LEVEL_CP = tuple(case for case in LEVEL_CASES if case.startswith("RGCP"))
+CASES.update({case: CASES["RG24"] for case in LEVEL_CASES})
+RG_CASES += tuple(LEVEL_CASES)
+CP_CASES += LEVEL_CP
+THOMPSON_CASES += LEVEL_CP
+RG_PACKAGES.update({case: RG_PACKAGES["RG24"] for case in LEVEL_CASES})
+LONG_CASES.update({case: (86400, 3 * 3600) for case in LEVEL_CASES})
+FORECAST_RESTART_SECONDS.update({case: 43200 for case in LEVEL_CASES})
+RESTART_CASES.update({case: (43200, 3 * 3600, 43200) for case in LEVEL_CASES})
+LEVEL_PARALLEL = {f"{case}P4": (case, 4) for case in ("RGNL41", "RGCPNL41")}
+PARALLEL_CASES.update(LEVEL_PARALLEL)
+CASES.update({case: CASES[base] for case, (base, _) in LEVEL_PARALLEL.items()})
+# SC (Kessler, 40 levels) with other counts: only config_nvertlevels of its namelist.init_atmosphere changes.
+SC_LEVEL_CASES = {f"SCNL{levels}": levels for levels in (26, 45, 63)}
+CASES.update({case: CASES["SC"] for case in SC_LEVEL_CASES})
+SUPERCELL_CASES += tuple(SC_LEVEL_CASES)
+
 
 def drop_nml(text, key):
     """The namelist without the line that sets `key`."""
@@ -1422,6 +1445,13 @@ def stage_rg(case, downloads, package):
         for key, value in INTERVAL_CASES[case]:
             text = set_nml(text, key, value) if assignment(text, key) else add_nml(text, "config_bucket_update", key, value)
         path.write_text(text)
+    if case in LEVEL_CASES:
+        levels, top = LEVEL_CASES[case]
+        path = package / "namelist.init_atmosphere"
+        text = set_nml(path.read_text(), "config_nvertlevels", str(levels))
+        if top is not None:
+            text = set_nml(set_nml(text, "config_ztop", f"{top:.1f}"), "config_hybrid_top_z", f"{top:.1f}")
+        path.write_text(text)
     if case in CP_CASES:
         path = package / "namelist.atmosphere"
         text = path.read_text()
@@ -1458,6 +1488,9 @@ def stage_package(case, downloads, package):
         for key, value in reversed(LES_CASES[case]):
             text = add_nml(text, "config_horiz_mixing", key, value)
         path.write_text(text)
+    if case in SC_LEVEL_CASES:
+        path = package / "namelist.init_atmosphere"
+        path.write_text(set_nml(path.read_text(), "config_nvertlevels", str(SC_LEVEL_CASES[case])))
 
 
 def rg_partition(mesh_path, ranks):

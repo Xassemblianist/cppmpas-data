@@ -1,0 +1,26 @@
+# RGNL*, RGCPNL*: vertical level counts other than 55
+
+RG24's (`RGNL<levels>`, `mesoscale_reference`) and RGCP24's (`RGCPNL<levels>`, `convection_permitting`) packages with another
+`config_nvertlevels` in `namelist.init_atmosphere`. `namelist.atmosphere`, the streams, the mesh (x1.10242), the first
+guess and `config_dt` = 600 s are RG24's.
+
+| Levels | Model top | Remainder by 2 / by 4 | Why |
+| --- | --- | --- | --- |
+| 26 | 30 km | 0 / 2 | init_atmosphere's default count; below 33, the count from which the single build vectorises the Exner loop of `atm_init_coupled_diagnostics` |
+| 41 | 25 km | 1 / 1 | the count MPAS's 41-level vertical grid was made for; a lower top, so more layers above it in the longwave radiation |
+| 54 | 30 km | 0 / 2 | the remainder 2 above 33 levels; below 55, MPAS's 41-level grid coefficients |
+| 80 | 40 km | 0 / 0 | the remainder 0; a higher top, so fewer layers above it |
+| 100 | 30 km | 0 / 0 | the most levels CPPMPAS's column work arrays hold for both suites |
+
+RG24 and RGCP24 themselves (55 levels, 30 km) have the remainder 1 by 2 and 3 by 4. With `config_tc_vertical_grid` MPAS
+takes other stretching coefficients from 55 levels up (`mpas_init_atm_cases.F:3124-3132`). `config_hybrid_top_z` is
+set to the model top, as in RG.
+
+Runs: steps 0-10 with the bisection and initdump streams, a 24 h forecast with history and diagnostics every 3 h and the
+checkpoint at 12:00, and the restart phase from it to 24:00. `RGNL41P4` and `RGCPNL41P4` make every model run on 4 ranks
+(RGP4's longitude sectors, 2560 and 2561 cells).
+
+## SCNL26, SCNL45, SCNL63: Kessler
+
+SC's package (the supercell, Kessler, no physics suite, 40 levels) with `config_nvertlevels` = 26, 45 and 63, the remainders
+2, 1 and 3 by 4 (SC's 40: 0); 26 is below the 33 levels of the single build's Exner loop. Steps and forecast are SC's.
