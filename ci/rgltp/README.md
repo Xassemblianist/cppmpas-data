@@ -26,7 +26,7 @@ METIS's blocks happen to end in cells where both `pow` agree. So the other parti
 | `rgcpvl.part.4` | METIS | 1426, 1448, 1452, 1417 |
 | `rgcpvl.part.8` | one zone only on six ranks | 430 (interior), 1 (ring 7), 2304, 157 (relaxation zone), 7 (rings 6 and 7), 30 (relaxation zone), 2792, 22 (rings 6 and 7) |
 | `rglt15.part.3` | grown (`graph_partition`) | 1518, 1474, 1383 |
-| `rglt15.part.4` | ranges of cell IDs | 1198, 419, 1665, 1093 |
+| `rglt15.part.4` | ranges of cell IDs, but for four cells of rank 2's that rank 3 has | 1198, 419, 1661, 1097 |
 | `rglt15.part.16` | grown | 7, 18, 3, 465, 6, 5, 753, 2, 1, 553, 801, 43, 781, 99, 827, 11 |
 | `rgltvl.part.4` | METIS, 176 cells moved | 1602, 1379, 1369, 1393 |
 
@@ -45,3 +45,11 @@ Cells left over where the two `pow` give another scale factor of New Tiedtke, wi
 In double precision both `pow` agree in every cell of the meshes of `project_hexes` (densities of 0.95 to 1). In RGCPVLP8 the last cells of
 two blocks of the relaxation zone, 5681 (double) and 4238, 4239 (single), have a `meshScalingRegionalCell` whose relaxation
 coefficients differ between the two: a scalar end at the owned cells instead of the halo's would show there.
+
+## Partitions on which MPAS aborts
+
+With the pure ID ranges (1198, 419, 1665, 1093) MPAS 8.4.2 stops in the first time step with `MPI_ERR_TRUNCATE` in `MPI_Waitany` (runs
+51491963896, 51491985498). `mpas_halo_exch_group_full_halo_exch` returns when a rank has no neighbour to send to (`mpas_halo.F:625-628`), also when it
+has one to receive from. An edge belongs to the rank of its first cell, the one with the lower ID, so the rank with the highest IDs owned
+no edge that rank 2 needs in the group `dynamics:tend_u` (halo layer 1 only), but needed 446 edges of rank 2. The message
+stayed unread and the next receive took it. The four cells give rank 3 edges to send.
