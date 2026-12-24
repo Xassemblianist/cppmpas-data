@@ -1140,7 +1140,7 @@ RESTART_CASES.update({"RGKF120": (43200, 3 * 3600, 43200), **{case: (66 * 240, 2
 # The P48 cases run every model run on RGNP48's 48 ranks: one block of every size from 1 to 40 cells and eight large ones.
 LEVELS = {26: None, 41: 25000, 54: None, 55: 25000, 80: 40000, 100: None}
 LEVEL_CASES = {f"{prefix}{levels}": (levels, top) for prefix in ("RGNL", "RGCPNL") for levels, top in LEVELS.items()}
-LEVEL_CASES.update({"RGNL41T30": (41, None), "RGCPNL41T30": (41, None)})  # 41 levels under MPAS's default top
+LEVEL_CASES.update({f"{prefix}{levels}T30": (levels, None) for prefix in ("RGNL", "RGCPNL") for levels in (41, 80)})  # 41 levels under MPAS's default top
 # RGNL41M120, RGCPNL41M120: the same 41 levels on the 120-km x1.40962, RG120's and RGCP120's package (config_dt = 720 s): a 6 h
 # forecast with history and diagnostics every 3 h and the checkpoint at 03:00, and the restart phase to 06:00, output every hour.
 LEVEL_CASES_120 = {"RGNL41M120": "RG120", "RGCPNL41M120": "RGCP120"}
@@ -1162,6 +1162,8 @@ RESTART_CASES.update({case: (3 * 3600, 3600, 3 * 3600) for case in LEVEL_CASES_1
 LEVEL_PARALLEL = {f"{case}P48": (case, 48) for case in ("RGNL41", "RGCPNL41")}
 SIZED_PARTITIONS.update({case: every_size(10242) for case in LEVEL_PARALLEL})
 SWAP_GIB.update({case: 16 for case in LEVEL_PARALLEL})
+# 41 and 80 levels to 30 km on 4 ranks, RGP4's partition
+LEVEL_PARALLEL.update({f"{prefix}{levels}T30P4": (f"{prefix}{levels}T30", 4) for prefix in ("RGNL", "RGCPNL") for levels in (41, 80)})
 PARALLEL_CASES.update(LEVEL_PARALLEL)
 CASES.update({case: CASES[base] for case, (base, _) in LEVEL_PARALLEL.items()})
 # SC (Kessler, 40 levels) with other counts: only config_nvertlevels of its namelist.init_atmosphere changes.

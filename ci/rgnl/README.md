@@ -27,6 +27,9 @@ package (`ci/rg120/README.md`, `config_dt` = 720 s, `config_len_disp` = 120000 m
 forecast with history and diagnostics every 3 h and the checkpoint at 03:00, and the restart phase from it to 06:00 with
 output every hour. RGNL41T30 and RGCPNL41T30 differ from them in the mesh and what follows from it (time step, diffusion length).
 
+`RGNL41T30P4`, `RGNL80T30P4`, `RGCPNL41T30P4` and `RGCPNL80T30P4` are 41 and 80 levels to 30 km with every model run on RGP4's four
+ranks. (`RGNL80T30` and `RGCPNL80T30`, the same on one rank, are their base.)
+
 ## SCNL26, SCNL45, SCNL63: Kessler
 
 SC's package (the supercell, Kessler, no physics suite, 40 levels) with `config_nvertlevels` = 26, 45 and 63, the remainders
