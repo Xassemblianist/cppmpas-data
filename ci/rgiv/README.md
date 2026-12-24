@@ -46,9 +46,10 @@ NCAR's tutorial runs x1.10242 with `config_dt` 1200 s and both radiation interva
 | RGIVP8 | mesoscale_reference | 1200 | 8, RGNP8's blocks | |
 | RGIVP16 | mesoscale_reference | 1200 | 16, RGNP16's blocks (41 to 4007 cells) | |
 | RGCPIVP8 | convection_permitting | 600 | 8, RGCPNP8's blocks | |
+| RGCPIVP16 | convection_permitting | 600 | 16, RGCPNP16's blocks (41 to 4007 cells) | |
 | RGIVDY | mesoscale_reference | 600 | 1 | RGDYA's dynamics coefficients |
 | RGCPIVDY | convection_permitting | 600 | 1 | RGCPDYA's dynamics coefficients and step counts |
 
-Steps 0-10 (RGIVP8, RGIVP16: 03:20, the radiation at steps 0, 3, 6 and 9). RGIVP8, RGIVP16 and RGCPIVP8: a 24 h forecast with history and
+Steps 0-10 (RGIVP8, RGIVP16: 03:20, the radiation at steps 0, 3, 6 and 9). The cases on several ranks: a 24 h forecast with history and
 diagnostics every 3 h and the checkpoint at 12:00, and the restart run from it to 24:00. RGIVDY and RGCPIVDY: 6 h, the checkpoint at 03:10, inside
-the interval, and the restart run from it to 06:00. Releases as above: `rgivp8`, `rgivp16`, `rgcpivp8`, `rgivdy`, `rgcpivdy`.
+the interval, and the restart run from it to 06:00. Releases as above: `rgivp8`, `rgivp16`, `rgcpivp8`, `rgcpivp16`, `rgivdy`, `rgcpivdy`.

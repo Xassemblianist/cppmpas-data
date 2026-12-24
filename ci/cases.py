@@ -1057,7 +1057,8 @@ RG_PACKAGES.update({case: RG_PACKAGES["RG"] for case in INTERVAL_RG})
 PARALLEL_CASES["RGIVBP4"] = ("RGIVB", 4)
 CASES["RGIVBP4"] = CASES["RGIVB"]
 # The hourly radiation of NCAR's tutorial (both intervals 01:00:00). RGIVP8, RGIVP16: mesoscale_reference at config_dt = 1200 s
-# (3 steps an hour) on RGNP8's and RGNP16's partitions, RGCPIVP8: convection_permitting at RG's 600 s on RGCPNP8's: steps 0-10
+# (3 steps an hour) on RGNP8's and RGNP16's partitions, RGCPIVP8: convection_permitting at RG's 600 s on
+# RGCPNP8's (RGCPIVP16: RGCPNP16's): steps 0-10
 # (10 steps of 1200 s: 03:20, the alarms of the first 3 hours; 600 s: 01:40), a 24 h forecast with history and diagnostics every 3 h and the checkpoint
 # at 12:00, and the restart phase from it to 24:00. Their one-rank configurations RGIV and RGCPIV are no references.
 _HOURLY = (("config_radtlw_interval", "'01:00:00'"), ("config_radtsw_interval", "'01:00:00'"))
@@ -1071,11 +1072,12 @@ RG_PACKAGES.update({case: RG_PACKAGES["RG"] for case in HOURLY_CASES})
 LONG_CASES.update({case: (86400, 3 * 3600) for case in HOURLY_CASES})
 FORECAST_RESTART_SECONDS.update({case: 43200 for case in HOURLY_CASES})
 RESTART_CASES.update({case: (43200, 3 * 3600, 43200) for case in HOURLY_CASES})
-HOURLY_PARALLEL = {"RGIVP8": ("RGIV", _P8), "RGIVP16": ("RGIV", _P16), "RGCPIVP8": ("RGCPIV", _P8)}
+HOURLY_PARALLEL = {"RGIVP8": ("RGIV", _P8), "RGIVP16": ("RGIV", _P16), "RGCPIVP8": ("RGCPIV", _P8),
+                   "RGCPIVP16": ("RGCPIV", _P16)}
 SIZED_PARTITIONS.update({case: sizes for case, (_, sizes) in HOURLY_PARALLEL.items()})
 PARALLEL_CASES.update({case: (base, len(sizes)) for case, (base, sizes) in HOURLY_PARALLEL.items()})
 CASES.update({case: CASES[base] for case, (base, _) in HOURLY_PARALLEL.items()})
-SWAP_GIB["RGIVP16"] = 16
+SWAP_GIB.update({"RGIVP16": 16, "RGCPIVP16": 16})
 # The hourly radiation together with dynamics options at 600 s: RGIVDY has RGDYA's coefficients, RGCPIVDY RGCPDYA's coefficients
 # and step counts (DYN_CASES, whose phases they run: 6 h, the restart from 03:10, inside the interval)
 INTERVAL_CASES.update({"RGIVDY": _HOURLY, "RGCPIVDY": _HOURLY})
