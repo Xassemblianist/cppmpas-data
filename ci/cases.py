@@ -1194,6 +1194,11 @@ SWAP_GIB.update({case: 16 for case in LEVEL_PARALLEL})
 LEVEL_PARALLEL.update({f"{prefix}{levels}T30P4": (f"{prefix}{levels}T30", 4) for prefix in ("RGNL", "RGCPNL") for levels in (41, 80)})
 PARALLEL_CASES.update(LEVEL_PARALLEL)
 CASES.update({case: CASES[base] for case, (base, _) in LEVEL_PARALLEL.items()})
+# RG*F: the fields outside MPAS's default streams (ci/rgpop4's) with other call intervals, dynamics options and levels
+# (ci/rgf/README.md)
+FIELD_CASES = {f"{base}F": base for base in ("RGIVB", "RGCPIVA", "RGDYA", "RGCPDYA", "RGNL41", "RGCPNL41", "RGNL54", "RGCPNL54")}
+STREAMS_CASES.update(FIELD_CASES)
+CASES.update({case: CASES[base] for case, base in FIELD_CASES.items()})
 # SC (Kessler, 40 levels) with other counts: only config_nvertlevels of its namelist.init_atmosphere changes.
 SC_LEVEL_CASES = {f"SCNL{levels}": levels for levels in (26, 45, 63)}
 CASES.update({case: CASES["SC"] for case in SC_LEVEL_CASES})
@@ -1742,7 +1747,7 @@ def prepare_streams(case, trial):
     """The base case's trial with the phases init, streams (a cold start) and restart, both with ci/rgstr's streams."""
     forms = case.startswith("RGSTR")
     source = Path(__file__).resolve().parent / (
-        "rgstr" if forms else "rgpop4" if case in POOL_RANK_CASES else "rgpo" if case.startswith("RGPO") else "rgnmo")
+        "rgstr" if forms else "rgf" if case in FIELD_CASES else "rgpop4" if case in POOL_RANK_CASES else "rgpo" if case.startswith("RGPO") else "rgnmo")
     plan = json.loads((trial / "plan.json").read_text())
     package = trial / "package"
     shutil.rmtree(trial / "forecast")
@@ -1766,8 +1771,12 @@ def prepare_streams(case, trial):
         for directory in (package, trial / STREAMS_PHASE, trial / RESTART_PHASE):
             path = directory / "streams.atmosphere"
             text = path.read_text().replace("@INPUT@", plan["init_file"])
-            for key, seconds in (("@EVERY@", 4 * dt), ("@BUDGET@", 8 * dt), ("@CHECKPOINT@", checkpoint_seconds)):
+            for key, seconds in (("@EVERY@", 4 * dt), ("@BUDGET@", (7 if case in FIELD_CASES else 8) * dt), ("@CHECKPOINT@", checkpoint_seconds)):
                 text = text.replace(key, duration(seconds))
+            if case == "RGCPDYAF":  # the budget at the start and at the end only
+                text, removed = re.subn(r'<stream name="pv".*?</stream>\n\n', "", text, flags=re.S)
+                if removed != 1:
+                    raise ValueError(f"{case}: {removed} streams pv")
             path.write_text(text)
     for phase in (STREAMS_PHASE, RESTART_PHASE):
         nml = trial / phase / "namelist.atmosphere"
@@ -1794,14 +1803,14 @@ def validate_streams(trial):
     import numpy as np
 
     case = json.loads((trial / "plan.json").read_text())["case"]
-    if case.startswith("RGPO"):
-        for path in sorted(p for p in (trial / STREAMS_PHASE).glob("*.nc") if p.name.startswith(("pool.", "pv.", "fin."))):
+    if case.startswith("RGPO") or case in FIELD_CASES:
+        for path in sorted(p for p in (trial / STREAMS_PHASE).glob("*.nc") if p.name.startswith(("pool.", "pv.", "fin.", "bini.", "bfin."))):
             with nc.Dataset(path) as data:
                 data.set_auto_mask(False)
                 fields = [v for name, v in data.variables.items() if name != "xtime"]
                 print(case, path.name, len(fields), "fields; only 0:",
                       *sorted(v.name for v in fields if not np.any(v[:])), flush=True)
-        if case in POOL_RANK_CASES:  # the totals of each run's directory, and the fields with a value that is not finite
+        if case in POOL_RANK_CASES or case in FIELD_CASES:  # the totals of each run's directory, and the fields with a value that is not finite
             for phase in (STREAMS_PHASE, RESTART_PHASE):
                 files = [p for p in sorted((trial / phase).glob("*.nc")) if not p.is_symlink()]
                 variables = times = 0
@@ -1809,7 +1818,7 @@ def validate_streams(trial):
                     with nc.Dataset(path) as data:
                         data.set_auto_mask(False)
                         variables, times = variables + len(data.variables), times + len(data.dimensions["Time"])
-                        if path.name.startswith(("pool.", "pv.", "fin.")):
+                        if path.name.startswith(("pool.", "pv.", "fin.", "bini.", "bfin.")):
                             bad = [n for n, v in data.variables.items() if v.dtype.kind == "f" and not np.isfinite(v[:]).all()]
                             if bad:
                                 print(case, phase, path.name, "NOT FINITE:", *bad, flush=True)
