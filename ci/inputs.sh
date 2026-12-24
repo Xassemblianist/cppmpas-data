@@ -43,6 +43,7 @@ case "$mode" in
                 RGTHAGP3) ids=(RG GOCART) ;;
                 RGCPNMPP4|RGCPKFP4|RGCPTHAP4|RGCPYSUP4|RGCPYSOP4|RGCPTDKP4|RGCPNTKP4|RGCPCFTP4|RGCPCAMP4) ids=(RG) ;;
                 RGCPTHAGP4) ids=(RG GOCART) ;;
+                RGMYNNP4|RGMY[LPMBCT2]P4|RGOS*P4|RGCPOS*P4) ids=(RG) ;;
                 RGLRP2|RGLP8|RGLRP8|RGIAUP3) ids=(RG RGL) ;;
                 MWP8|MWP100) ids=(MW) ;;
                 JWP16|JWIDR2) ids=(JW) ;;
