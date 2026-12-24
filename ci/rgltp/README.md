@@ -1,9 +1,9 @@
-# RGCPT06P4, RGCPT03P4, RGCPVLP4, RGCPVLP8, RGLT15P3, RGLT15P4, RGLT15P16, RGLTVLP4
+# RGCPT06P4, RGCPT03P4, RGCPVLP4, RGCPVLP8, RGLT15P3, RGLT15P4, RGLT15P16, RGLTVLP4, RGLTVLP3
 
 The regional meshes with their tool's own `meshDensity` (`ci/rgcpt/README.md`) on several MPI ranks. Each case is its one-rank
 case (the same package, inputs, init, lbc and tables phases, all on one rank) with every `atmosphere_model` run (steps,
 forecast, restart) on the number of ranks after the P. Only the partition file is new. RGLTVL is RGCPVL's mesh, boundaries and
-`config_dt` with `mesoscale_reference`; only its 4-rank case is a reference.
+`config_dt` with `mesoscale_reference`; only its cases on several ranks are references.
 
 ## What depends on the ranks
 
@@ -29,6 +29,7 @@ METIS's blocks happen to end in cells where both `pow` agree. So the other parti
 | `rglt15.part.4` | ranges of cell IDs, but for four cells of rank 2's that rank 3 has | 1198, 419, 1661, 1097 |
 | `rglt15.part.16` | grown | 7, 18, 3, 465, 6, 5, 753, 2, 1, 553, 801, 43, 781, 99, 827, 11 |
 | `rgltvl.part.4` | METIS, 176 cells moved | 1602, 1379, 1369, 1393 |
+| `rgltvl.part.3` | METIS, 137 cells moved | 2105, 1887, 1751 |
 
 METIS: `METIS_PartGraphKway` of METIS 5.1.0 (64-bit indices), default options, on the mesh's own `rgcpf.graph.info`.
 
@@ -41,6 +42,10 @@ Cells left over where the two `pow` give another scale factor of New Tiedtke, wi
 | RGLT15P4 | none | 1198, 1617, 3282 |
 | RGLT15P16 | none | 2, 4236 |
 | RGLTVLP4 | 5510, 5695 | 5459, 5461 |
+| RGLTVLP3 | 5497, 5639 | none |
+
+RGLTVLP4's two cells of the double column turned out to have next to no convection with `mesoscale_reference` (0.000 and 0.048 mm by 10:00), so in double
+precision it does not tell the two `pow` apart. RGLTVLP3's were chosen from its forecast: 7.00 and 9.36 mm.
 
 In double precision both `pow` agree in every cell of the meshes of `project_hexes` (densities of 0.95 to 1). In RGCPVLP8 the last cells of
 two blocks of the relaxation zone, 5681 (double) and 4238, 4239 (single), have a `meshScalingRegionalCell` whose relaxation

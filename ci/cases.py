@@ -1193,7 +1193,7 @@ SWAP_GIB.update({case: 16 for case in LBC_CP_PARALLEL})
 # and RGLTVL (RGCPVL's mesh with mesoscale_reference, on several ranks only) with every model run on N ranks. The partitions
 # are files: METIS's, and blocks chosen so that a rank's last cells are ones whose scalar and vector pow(meshDensity, 0.25) differ.
 TOOL_PARALLEL = {"RGCPT06P4": 4, "RGCPT03P4": 4, "RGCPVLP4": 4, "RGCPVLP8": 8, "RGLT15P3": 3, "RGLT15P4": 4, "RGLT15P16": 16,
-                 "RGLTVLP4": 4}
+                 "RGLTVLP4": 4, "RGLTVLP3": 3}
 METIS_PARTITIONS.update({case: Path(__file__).resolve().parent / "rgltp" / f"{case[:case.rindex('P')].lower()}.part.{ranks}"
                          for case, ranks in TOOL_PARALLEL.items()})
 PARALLEL_CASES.update({case: (case[:case.rindex("P")], ranks) for case, ranks in TOOL_PARALLEL.items()})
