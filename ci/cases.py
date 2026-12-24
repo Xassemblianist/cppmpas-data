@@ -1091,7 +1091,7 @@ STREAMS_COLD = ("RGPOC", "RGPOCP4", "RGPOQP4")
 # forecast's start as RGCPLR's. FINE_CASES: (config_dt, forecast seconds, first checkpoint, output interval of the
 # restart run); the forecast writes history and diagnostics every hour.
 FINE_CASES = {"RGCPF10": (60, 12 * 3600, 5 * 3600, 3600), "RGCPF08": (45, 12 * 3600, 5 * 3600, 3600),
-              "RGCPF06": (36, 12 * 3600, 5 * 3600, 3600), "RGCPF05": (30, 12 * 3600, 5 * 3600, 3600),
+              "RGCPF06": (36, 12 * 3600, 5 * 3600, 3600), "RGCPF06L80": (36, 12 * 3600, 5 * 3600, 3600), "RGCPF05": (30, 12 * 3600, 5 * 3600, 3600),
               "RGCPF03": (18, 6 * 3600, 9000, 1800),
               # the meshes with their tool's own meshDensity (ci/rgcpt/README.md); config_len_disp is left out
               "RGCPT06": (36, 12 * 3600, 5 * 3600, 3600), "RGCPT03": (15, 6 * 3600, 9000, 1800),
@@ -1099,6 +1099,7 @@ FINE_CASES = {"RGCPF10": (60, 12 * 3600, 5 * 3600, 3600), "RGCPF08": (45, 12 * 3
               "RGCPVL": (240, 12 * 3600, 5 * 3600, 3600), "RGLTVL": (240, 12 * 3600, 5 * 3600, 3600),
               # RGCPF10's mesh with other call intervals (INTERVAL_CASES): 03:06 to 06:00 in 174 steps
               "RGCPIVF": (60, 6 * 3600, 11160, 5220)}
+FINE_LEVELS = {"RGCPF06L80": 80}  # RGCPF06 with other vertical levels to its 30 km (ci/rgnl/README.md)
 FINE_CP_CASES = tuple(case for case in FINE_CASES if not case.startswith("RGLT"))  # RGLT*: mesoscale_reference
 CASES.update({case: (7, "x5.30210.tar.gz" if case in make_mesh.CUT_POINTS else "mpas-tools-a722955.tar.gz", "rgcpf.grid.nc")
               for case in FINE_CASES})
@@ -1516,6 +1517,9 @@ def stage_rg(case, downloads, package):
         path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
         stop = datetime(2026, 10, 12) + timedelta(seconds=forecast)
         path.write_text(set_nml(path.read_text(), "config_stop_time", f"'{stamp_of(stop)}'"))
+    if case in FINE_LEVELS:  # every init_atmosphere: the static fields, the initial state and the boundaries
+        for path in sorted(package.glob("namelist.init_atmosphere*")):
+            path.write_text(set_nml(path.read_text(), "config_nvertlevels", str(FINE_LEVELS[case])))
     if case in INTERVAL_CASES:
         path = package / "namelist.atmosphere"
         text = path.read_text()

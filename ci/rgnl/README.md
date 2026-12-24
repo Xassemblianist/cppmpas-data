@@ -30,6 +30,9 @@ output every hour. RGNL41T30 and RGCPNL41T30 differ from them in the mesh and wh
 `RGNL41T30P4`, `RGNL80T30P4`, `RGCPNL41T30P4` and `RGCPNL80T30P4` are 41 and 80 levels to 30 km with every model run on RGP4's four
 ranks. (`RGNL80T30` and `RGCPNL80T30`, the same on one rank, are their base.)
 
+`RGCPF06L80` is RGCPF06 (`convection_permitting` on a limited area of 6 km cells, `ci/rgcpf/README.md`) with 80 levels to its 30 km, in
+the initial state and in the boundary files: steps 0-10, a 12 h forecast with the checkpoint at 05:00 and the restart phase from it.
+
 ## SCNL26, SCNL45, SCNL63: Kessler
 
 SC's package (the supercell, Kessler, no physics suite, 40 levels) with `config_nvertlevels` = 26, 45 and 63, the remainders
