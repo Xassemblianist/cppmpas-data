@@ -1096,7 +1096,7 @@ FINE_CASES = {"RGCPF10": (60, 12 * 3600, 5 * 3600, 3600), "RGCPF08": (45, 12 * 3
               # the meshes with their tool's own meshDensity (ci/rgcpt/README.md); config_len_disp is left out
               "RGCPT06": (36, 12 * 3600, 5 * 3600, 3600), "RGCPT03": (15, 6 * 3600, 9000, 1800),
               "RGLT15": (90, 12 * 3600, 5 * 3600, 3600), "RGLT05": (30, 12 * 3600, 5 * 3600, 3600),
-              "RGCPVL": (240, 12 * 3600, 5 * 3600, 3600),
+              "RGCPVL": (240, 12 * 3600, 5 * 3600, 3600), "RGLTVL": (240, 12 * 3600, 5 * 3600, 3600),
               # RGCPF10's mesh with other call intervals (INTERVAL_CASES): 03:06 to 06:00 in 174 steps
               "RGCPIVF": (60, 6 * 3600, 11160, 5220)}
 FINE_CP_CASES = tuple(case for case in FINE_CASES if not case.startswith("RGLT"))  # RGLT*: mesoscale_reference
@@ -1188,6 +1188,17 @@ LBC_CP_PARALLEL = {case: (case[:case.rindex("P")], int(case[case.rindex("P") + 1
 PARALLEL_CASES.update(LBC_CP_PARALLEL)
 CASES.update({case: CASES[base] for case, (base, _) in LBC_CP_PARALLEL.items()})
 SWAP_GIB.update({case: 16 for case in LBC_CP_PARALLEL})
+
+# The regional meshes with their tool's own meshDensity on several ranks (ci/rgltp/README.md): RGCPT06, RGCPT03, RGCPVL, RGLT15
+# and RGLTVL (RGCPVL's mesh with mesoscale_reference, on several ranks only) with every model run on N ranks. The partitions
+# are files: METIS's, and blocks chosen so that a rank's last cells are ones whose scalar and vector pow(meshDensity, 0.25) differ.
+TOOL_PARALLEL = {"RGCPT06P4": 4, "RGCPT03P4": 4, "RGCPVLP4": 4, "RGCPVLP8": 8, "RGLT15P3": 3, "RGLT15P4": 4, "RGLT15P16": 16,
+                 "RGLTVLP4": 4}
+METIS_PARTITIONS.update({case: Path(__file__).resolve().parent / "rgltp" / f"{case[:case.rindex('P')].lower()}.part.{ranks}"
+                         for case, ranks in TOOL_PARALLEL.items()})
+PARALLEL_CASES.update({case: (case[:case.rindex("P")], ranks) for case, ranks in TOOL_PARALLEL.items()})
+CASES.update({case: CASES[PARALLEL_CASES[case][0]] for case in TOOL_PARALLEL})
+SWAP_GIB.update({case: 16 for case in TOOL_PARALLEL})
 
 # The single scheme changes of convection_permitting on 4 ranks (ci/rgsp4/README.md): the one-rank case's package with every
 # model run on 4 ranks. _P4: blocks of nearly equal size with every remainder of the owned count by 4, land, sea ice and

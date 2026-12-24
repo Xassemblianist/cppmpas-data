@@ -1,0 +1,47 @@
+# RGCPT06P4, RGCPT03P4, RGCPVLP4, RGCPVLP8, RGLT15P3, RGLT15P4, RGLT15P16, RGLTVLP4
+
+The regional meshes with their tool's own `meshDensity` (`ci/rgcpt/README.md`) on several MPI ranks. Each case is its one-rank
+case (the same package, inputs, init, lbc and tables phases, all on one rank) with every `atmosphere_model` run (steps,
+forecast, restart) on the number of ranks after the P. Only the partition file is new. RGLTVL is RGCPVL's mesh, boundaries and
+`config_dt` with `mesoscale_reference`; only its 4-rank case is a reference.
+
+## What depends on the ranks
+
+MPAS computes two things from `meshDensity` in loops that gfortran vectorises, with libmvec's `pow` in the lanes and glibc's in the
+cells left over at the end; the two differ in the last bit for some densities:
+
+- `dx_p = config_len_disp / meshDensity**0.25` of New Tiedtke (`mpas_atmphys_driver_convection.F:838-841`), over a rank's owned
+  cells in ascending order. The cells left over (`n % 2` in double, `n % 4` in single precision) are the owned ones with the largest IDs.
+- `meshScalingRegionalCell` (`mpas_atm_core.F:1176-1178`), over a rank's owned and halo cells. The cells left over lie in the outer
+  halo layer, and the relaxation zone reads owned cells only.
+
+METIS's blocks happen to end in cells where both `pow` agree. So the other partitions were chosen by where a rank ends.
+
+## The partitions
+
+| File | Blocks | Owned cells by rank |
+| --- | --- | --- |
+| `rgcpt06.part.4` | METIS | 1127, 1111, 1088, 1116 |
+| `rgcpt03.part.4` | METIS | 1101, 1082, 1065, 1068 |
+| `rgcpvl.part.4` | METIS | 1426, 1448, 1452, 1417 |
+| `rgcpvl.part.8` | one zone only on six ranks | 430 (interior), 1 (ring 7), 2304, 157 (relaxation zone), 7 (rings 6 and 7), 30 (relaxation zone), 2792, 22 (rings 6 and 7) |
+| `rglt15.part.3` | grown (`graph_partition`) | 1518, 1474, 1383 |
+| `rglt15.part.4` | ranges of cell IDs | 1198, 419, 1665, 1093 |
+| `rglt15.part.16` | grown | 7, 18, 3, 465, 6, 5, 753, 2, 1, 553, 801, 43, 781, 99, 827, 11 |
+| `rgltvl.part.4` | METIS, 176 cells moved | 1602, 1379, 1369, 1393 |
+
+METIS: `METIS_PartGraphKway` of METIS 5.1.0 (64-bit indices), default options, on the mesh's own `rgcpf.graph.info`.
+
+Cells left over where the two `pow` give another scale factor of New Tiedtke, with convective rain in the one-rank reference
+(`rainc` at 10:00 of RGLT15; of RGCPVL for RGLTVL):
+
+| Case | Double | Single |
+| --- | --- | --- |
+| RGLT15P3 | none | 4226 |
+| RGLT15P4 | none | 1198, 1617, 3282 |
+| RGLT15P16 | none | 2, 4236 |
+| RGLTVLP4 | 5510, 5695 | 5459, 5461 |
+
+In double precision both `pow` agree in every cell of the meshes of `project_hexes` (densities of 0.95 to 1). In RGCPVLP8 the last cells of
+two blocks of the relaxation zone, 5681 (double) and 4238, 4239 (single), have a `meshScalingRegionalCell` whose relaxation
+coefficients differ between the two: a scalar end at the owned cells instead of the halo's would show there.

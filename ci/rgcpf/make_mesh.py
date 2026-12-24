@@ -29,6 +29,7 @@ TOOL_MESHES = {"RGCPT06": (6055, 46, 54, 17.0, 27.0), "RGCPT03": (3000, 45, 53, 
 # RGCPVL: the circle cut out of x5.30210 (NCAR's 240-48 km mesh): the archives, the points file
 CUT_ARCHIVES = ("mpas-limited-area-657d897.tar.gz", "x5.30210.tar.gz")
 CUT_POINTS = {"RGCPVL": "Name: rgcpf\nType: circle\nPoint: 10.0, 40.0\nradius: 2500000.0\n"}
+CUT_POINTS["RGLTVL"] = CUT_POINTS["RGCPVL"]  # the same mesh with mesoscale_reference (ci/rgltp/README.md)
 # RGKFR48 (ci/rgkf/README.md): x5.30210 turned by MPAS-Tools' grid_rotate, its refinement from 0 N, 0 E to 45 S, 115 W
 ROTATED = {"RGKFR48": (-45.0, -115.0)}
 TOOLS_ARCHIVE = "mpas-tools-a722955.tar.gz"
