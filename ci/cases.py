@@ -998,10 +998,12 @@ DYN_CASES = {
               ("config_epssm_minimum", "0.1085"), ("config_epssm_maximum", "0.5175"),
               ("config_epssm_transition_bottom_z", "14567.8"), ("config_epssm_transition_top_z", "26789.1")),
 }
+# the same coefficients together with hourly radiation (INTERVAL_CASES)
+DYN_CASES.update({"RGIVDY": DYN_CASES["RGDYA"], "RGCPIVDY": DYN_CASES["RGCPDYA"]})
 CASES.update({case: CASES["RGL" if case in ("RGDYL", "RGDYM") else "RG"] for case in DYN_CASES})
 RG_CASES += tuple(DYN_CASES)
-CP_CASES += ("RGCPDYA",)
-THOMPSON_CASES += ("RGCPDYA",)
+CP_CASES += ("RGCPDYA", "RGCPIVDY")
+THOMPSON_CASES += ("RGCPDYA", "RGCPIVDY")
 LONG_CASES.update({case: (6 * 3600, 3 * 3600) for case in DYN_CASES})
 RESTART_CASES.update({case: (10200, 10200, 10200) for case in DYN_CASES})  # 03:10 to 06:00, 17 steps of 600 s
 RESTART_CASES["RGDYD"] = (10400, 10400, 10400)  # 03:06:40 to 06:00, 26 steps of 400 s
@@ -1054,6 +1056,29 @@ RESTART_CASES["RGIVB"] = (10400, 10400, 10400)  # 03:06:40 to 06:00, 26 steps of
 RG_PACKAGES.update({case: RG_PACKAGES["RG"] for case in INTERVAL_RG})
 PARALLEL_CASES["RGIVBP4"] = ("RGIVB", 4)
 CASES["RGIVBP4"] = CASES["RGIVB"]
+# The hourly radiation of NCAR's tutorial (both intervals 01:00:00). RGIVP8, RGIVP16: mesoscale_reference at config_dt = 1200 s
+# (3 steps an hour) on RGNP8's and RGNP16's partitions, RGCPIVP8: convection_permitting at RG's 600 s on RGCPNP8's: steps 0-10
+# (10 steps of 1200 s: 03:20, the alarms of the first 3 hours; 600 s: 01:40), a 24 h forecast with history and diagnostics every 3 h and the checkpoint
+# at 12:00, and the restart phase from it to 24:00. Their one-rank configurations RGIV and RGCPIV are no references.
+_HOURLY = (("config_radtlw_interval", "'01:00:00'"), ("config_radtsw_interval", "'01:00:00'"))
+HOURLY_CASES = {"RGIV": (("config_dt", "1200.0"),) + _HOURLY, "RGCPIV": _HOURLY}
+INTERVAL_CASES.update(HOURLY_CASES)
+CASES.update({case: CASES["RG"] for case in HOURLY_CASES})
+RG_CASES += tuple(HOURLY_CASES)
+CP_CASES += ("RGCPIV",)
+THOMPSON_CASES += ("RGCPIV",)
+RG_PACKAGES.update({case: RG_PACKAGES["RG"] for case in HOURLY_CASES})
+LONG_CASES.update({case: (86400, 3 * 3600) for case in HOURLY_CASES})
+FORECAST_RESTART_SECONDS.update({case: 43200 for case in HOURLY_CASES})
+RESTART_CASES.update({case: (43200, 3 * 3600, 43200) for case in HOURLY_CASES})
+HOURLY_PARALLEL = {"RGIVP8": ("RGIV", _P8), "RGIVP16": ("RGIV", _P16), "RGCPIVP8": ("RGCPIV", _P8)}
+SIZED_PARTITIONS.update({case: sizes for case, (_, sizes) in HOURLY_PARALLEL.items()})
+PARALLEL_CASES.update({case: (base, len(sizes)) for case, (base, sizes) in HOURLY_PARALLEL.items()})
+CASES.update({case: CASES[base] for case, (base, _) in HOURLY_PARALLEL.items()})
+SWAP_GIB["RGIVP16"] = 16
+# The hourly radiation together with dynamics options at 600 s: RGIVDY has RGDYA's coefficients, RGCPIVDY RGCPDYA's coefficients
+# and step counts (DYN_CASES, whose phases they run: 6 h, the restart from 03:10, inside the interval)
+INTERVAL_CASES.update({"RGIVDY": _HOURLY, "RGCPIVDY": _HOURLY})
 
 # The diagnostic fields outside MPAS's default streams (ci/rgdg/README.md): RG's package with the fields below added to
 # its history and diagnostics streams. history is hourly, diagnostics 3-hourly: only the diagnostics stream has
