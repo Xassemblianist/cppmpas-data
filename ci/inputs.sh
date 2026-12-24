@@ -45,7 +45,7 @@ case "$mode" in
                 RGCPTHAGP4) ids=(RG GOCART) ;;
                 RGLRP2|RGLP8|RGLRP8|RGIAUP3) ids=(RG RGL) ;;
                 MWP8|MWP100) ids=(MW) ;;
-                JWP16) ids=(JW) ;;
+                JWP16|JWIDR2) ids=(JW) ;;
                 SCP16|SCP48) ids=(SC) ;;
                 *) ids=("$id") ;;
             esac

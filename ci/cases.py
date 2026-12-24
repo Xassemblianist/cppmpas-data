@@ -1200,6 +1200,12 @@ PARALLEL_CASES.update({case: (case[:case.rindex("P")], ranks) for case, ranks in
 CASES.update({case: CASES[PARALLEL_CASES[case][0]] for case in TOOL_PARALLEL})
 SWAP_GIB.update({case: 16 for case in TOOL_PARALLEL})
 
+# JWIDR2: JW on 2 ranks with the cells cut into two ranges of their IDs. MPAS 8.4.2 aborts on it, so it has no reference
+# (ci/rgltp/README.md, "Partitions on which MPAS aborts"); a dispatch of mpasref shows the abort.
+RANGE_PARTITIONS = {"JWIDR2": 2}
+PARALLEL_CASES["JWIDR2"] = ("JW", 2)
+CASES["JWIDR2"] = CASES["JW"]
+
 # The single scheme changes of convection_permitting on 4 ranks (ci/rgsp4/README.md): the one-rank case's package with every
 # model run on 4 ranks. _P4: blocks of nearly equal size with every remainder of the owned count by 4, land, sea ice and
 # tropics on each. RGCPYSOP4: a block of 43 cells whose largest areaCell is not the other blocks'
@@ -1667,6 +1673,11 @@ def prepare(case, downloads, build, trial):
     if case in SIZED_PARTITIONS:
         (package / partition).write_text(graph_partition(package / plan["mesh"], SIZED_PARTITIONS[case],
                                                          ZONED_PARTITIONS.get(case, ())))
+    elif case in RANGE_PARTITIONS:
+        import netCDF4 as nc
+        with nc.Dataset(package / plan["mesh"]) as data:
+            cells = data.dimensions["nCells"].size
+        (package / partition).write_text("".join(f"{i * ranks // cells}\n" for i in range(cells)))
     elif case in METIS_PARTITIONS:
         shutil.copyfile(METIS_PARTITIONS[case], package / partition)
     elif base in RG_CASES:

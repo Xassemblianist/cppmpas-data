@@ -53,3 +53,4 @@ With the pure ID ranges (1198, 419, 1665, 1093) MPAS 8.4.2 stops in the first ti
 has one to receive from. An edge belongs to the rank of its first cell, the one with the lower ID, so the rank with the highest IDs owned
 no edge that rank 2 needs in the group `dynamics:tend_u` (halo layer 1 only), but needed 446 edges of rank 2. The message
 stayed unread and the next receive took it. The four cells give rank 3 edges to send.
+JWIDR2 shows the same abort without physics, on NCAR's Jablonowski-Williamson archive: its 40,962 cells in two ranges of IDs.
