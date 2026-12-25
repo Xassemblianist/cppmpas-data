@@ -1248,9 +1248,10 @@ CASES["JWIDR2"] = CASES["JW"]
 _P4 = (2563, 2561, 2560, 2558)
 SINGLE_PARALLEL = {f"{base}P4": (base, 4) for base in ("RGCPNMP", "RGCPKF", "RGCPTHA", "RGCPTHAG", "RGCPYSU", "RGCPYSO",
                                                        "RGCPTDK", "RGCPNTK", "RGCPCFT", "RGCPCAM")}
-# The PBL pair of mesoscale_reference, the config_mynn_* sets and RGOFF's switches one at a time, the same way
+# The PBL pair of mesoscale_reference, the config_mynn_* sets, RGOFF's switches one at a time and RGSST's surface updates one
+# or two at a time, the same way
 SINGLE_PARALLEL.update({f"{base}P4": (base, 4) for base in ("RGMYNN", "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYT", "RGMY2",
-                                                            *SWITCH_CASES)})
+                                                            *SWITCH_CASES, *SURFACE_CASES)})
 SIZED_PARTITIONS.update({case: _P4 for case in SINGLE_PARALLEL})
 SIZED_PARTITIONS["RGCPYSOP4"] = (3401, 3400, 3398, 43)
 PARALLEL_CASES.update(SINGLE_PARALLEL)
