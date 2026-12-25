@@ -53,3 +53,17 @@ NCAR's tutorial runs x1.10242 with `config_dt` 1200 s and both radiation interva
 Steps 0-10 (RGIVP8, RGIVP16: 03:20, the radiation at steps 0, 3, 6 and 9). The cases on several ranks: a 24 h forecast with history and
 diagnostics every 3 h and the checkpoint at 12:00, and the restart run from it to 24:00. RGIVDY and RGCPIVDY: 6 h, the checkpoint at 03:10, inside
 the interval, and the restart run from it to 06:00. Releases as above: `rgivp8`, `rgivp16`, `rgcpivp8`, `rgcpivp16`, `rgivdy`, `rgcpivdy`.
+
+## The longest step: RGIVN, RGCPDT20, RGKFDT20
+
+RG's package with `config_dt` 1200 s on one rank (`LONG_STEP_CASES`), steps 0-10, a 6 h forecast with one checkpoint at 03:20 and the restart
+from it to 06:00.
+
+| Case | Suite | Other changes |
+| --- | --- | --- |
+| RGIVN | mesoscale_reference | SW `none` (every step), LW at the default `00:30:00` (1.5 steps), `config_bucket_update` `01:00:00` with the default bucket sizes |
+| RGCPDT20 | convection_permitting | |
+| RGKFDT20 | mesoscale_reference | `config_convection_scheme` `cu_kain_fritsch`: its closure time of 1800 to 3600 s is 2 or 3 steps |
+
+Releases, one case each: `mpas842-dbl-` and `mpas842-sgl-` `rgivn`, `rgcpdt20`, `rgkfdt20`, `-001` made on an Intel and `-002` on an AMD
+runner, compared with `refcompare`.

@@ -1003,17 +1003,20 @@ DYN_CASES = {
 }
 # the same coefficients together with hourly radiation (INTERVAL_CASES)
 DYN_CASES.update({"RGIVDY": DYN_CASES["RGDYA"], "RGCPIVDY": DYN_CASES["RGCPDYA"]})
-CASES.update({case: CASES["RGL" if case in ("RGDYL", "RGDYM") else "RG"] for case in DYN_CASES})
+# RGDYO: RGDYL with an odd number of acoustic steps, so that rk steps 1 and 2 (n / 2 = 2 steps of dts / 5) read the lateral
+# boundaries at times that are no half of the dynamics step
+DYN_CASES["RGDYO"] = tuple((key, "5" if key == "config_number_of_sub_steps" else value) for key, value in DYN_CASES["RGDYL"])
+CASES.update({case: CASES["RGL" if case in ("RGDYL", "RGDYM", "RGDYO") else "RG"] for case in DYN_CASES})
 RG_CASES += tuple(DYN_CASES)
 CP_CASES += ("RGCPDYA", "RGCPIVDY")
 THOMPSON_CASES += ("RGCPDYA", "RGCPIVDY")
 LONG_CASES.update({case: (6 * 3600, 3 * 3600) for case in DYN_CASES})
 RESTART_CASES.update({case: (10200, 10200, 10200) for case in DYN_CASES})  # 03:10 to 06:00, 17 steps of 600 s
 RESTART_CASES["RGDYD"] = (10400, 10400, 10400)  # 03:06:40 to 06:00, 26 steps of 400 s
-RESTART_CASES.update({case: (10080, 5040, 10080) for case in ("RGDYL", "RGDYM")})  # 03:12 to 06:00, 14 steps of 720 s
-RG_PACKAGES.update({case: RG_PACKAGES["RGL" if case in ("RGDYL", "RGDYM") else "RG"] for case in DYN_CASES})
-LBC_CASES["RGDYL"] = LBC_CASES["RGDYM"] = (21600, LBC_CASES["RGL"][1][:2])  # the boundaries at 00 and 06 UTC
-LBC_REFERENCE_TIME += ("RGDYL", "RGDYM")
+RESTART_CASES.update({case: (10080, 5040, 10080) for case in ("RGDYL", "RGDYM", "RGDYO")})  # 03:12 to 06:00, 14 steps of 720 s
+RG_PACKAGES.update({case: RG_PACKAGES["RGL" if case in ("RGDYL", "RGDYM", "RGDYO") else "RG"] for case in DYN_CASES})
+LBC_CASES["RGDYL"] = LBC_CASES["RGDYM"] = LBC_CASES["RGDYO"] = (21600, LBC_CASES["RGL"][1][:2])  # the boundaries at 00 and 06 UTC
+LBC_REFERENCE_TIME += ("RGDYL", "RGDYM", "RGDYO")
 PARALLEL_CASES["RGCPDYAP4"] = ("RGCPDYA", 4)
 CASES["RGCPDYAP4"] = CASES["RGCPDYA"]
 
@@ -1080,6 +1083,23 @@ HOURLY_PARALLEL = {"RGIVP8": ("RGIV", _P8), "RGIVP16": ("RGIV", _P16), "RGCPIVP8
 SIZED_PARTITIONS.update({case: sizes for case, (_, sizes) in HOURLY_PARALLEL.items()})
 PARALLEL_CASES.update({case: (base, len(sizes)) for case, (base, sizes) in HOURLY_PARALLEL.items()})
 CASES.update({case: CASES[base] for case, (base, _) in HOURLY_PARALLEL.items()})
+# The longest step, config_dt = 1200 s, on one rank: RGIVN: SW 'none' (every step) with mesoscale_reference, LW at its default
+# 00:30:00 (1.5 steps), the buckets every hour with their default sizes; RGCPDT20: convection_permitting; RGKFDT20: RGKF's
+# Kain-Fritsch, whose closure time is then 3 or 2 steps (module_cu_kfeta.F:1319-1325). 6 h, one checkpoint at 03:20
+LONG_STEP_CASES = {
+    "RGIVN": (("config_dt", "1200.0"), ("config_radtsw_interval", "'none'"), ("config_bucket_update", "'01:00:00'")),
+    "RGCPDT20": (("config_dt", "1200.0"),),
+    "RGKFDT20": (("config_dt", "1200.0"),),
+}
+INTERVAL_CASES.update(LONG_STEP_CASES)
+CASES.update({case: CASES["RG"] for case in LONG_STEP_CASES})
+RG_CASES += tuple(LONG_STEP_CASES)
+CP_CASES += ("RGCPDT20",)
+THOMPSON_CASES += ("RGCPDT20",)
+OPTION_CASES["RGKFDT20"] = (("config_convection_scheme", "'cu_kain_fritsch'"),)
+RG_PACKAGES.update({case: RG_PACKAGES["RG"] for case in LONG_STEP_CASES})
+LONG_CASES.update({case: (6 * 3600, 3 * 3600) for case in LONG_STEP_CASES})
+RESTART_CASES.update({case: (9600, 9600, 9600) for case in LONG_STEP_CASES})  # 03:20 to 06:00, 8 steps of 1200 s
 SWAP_GIB.update({"RGIVP16": 16, "RGCPIVP16": 16})
 # The hourly radiation together with dynamics options at 600 s: RGIVDY has RGDYA's coefficients, RGCPIVDY RGCPDYA's coefficients
 # and step counts (DYN_CASES, whose phases they run: 6 h, the restart from 03:10, inside the interval)

@@ -44,3 +44,6 @@ output at the end, RGDYL and RGDYM every 84 min).
 
 Releases, one case each: `mpas842-dbl-` and `mpas842-sgl-` `rgdya`, `rgdyb`, `rgdyc`, `rgcpdya`, `rgdyl`, `rgdyd`, `rgdym` and `rgcpdyap4`,
 `-001` made on an Intel and `-002` on an AMD runner, compared with `refcompare`.
+
+RGDYO is RGDYL with 5 acoustic steps (`config_number_of_sub_steps`): rk steps 1 and 2 then take 5 / 2 = 2 of them, and the boundary times they
+read are two fifths of the dynamics step, not a half. Phases and releases (`rgdyo`) as RGDYL's.
