@@ -1243,6 +1243,30 @@ success. Runs: dbl-rgivp8 51693151145, dbl-rgivp16 51693829708, dbl-rgcpivp8 516
 | `mpas842-sgl-rgcpivdy-001` | RGCPIVDY | 51671336097 | Intel | 1333040594 B | `e82095f551e07b8518206ee1fec42a7635703d230e342cd7ddf60265062c599c` |
 | `mpas842-sgl-rgcpivdy-002` | RGCPIVDY | 51689846715 | AMD | 1333041767 B | `8d18ec022f4bf8a4f5742aaf4b985ac1b07677b173fb43f28527e5a856bbf7da` |
 
+## The variable-resolution mesh on 8 ranks and the year end on 4: RGV48RP8, RGCPV48P8, RGYEP4, RGCPYEP4
+
+x5.30210 on NCAR's METIS partition ([ci/rgv48](ci/rgv48/README.md)) and RGYE and RGCPYE on 4 ranks ([ci/rgye](ci/rgye/README.md)).
+Intel -001 and AMD -002 compared by refcompare, every run a success. Runs: dbl-rgv48rp8 51771558519, dbl-rgcpv48p8 51773394812, dbl-rgyep4 51775931466, dbl-rgcpyep4 51777203460, sgl-rgv48rp8 51772792388, sgl-rgcpv48p8 51774627257, sgl-rgyep4 51776568160, sgl-rgcpyep4 51777818530.
+
+| release | case | run | CPU | archive | SHA-256 |
+|---|---|---|---|---|---|
+| `mpas842-dbl-rgv48rp8-001` | RGV48RP8 | 51714616637 | Intel | 7215067693 B | `658da910461c7c96c7b46b62e5590848cbf93a4ad7ae277e85f721bccf48b0aa` |
+| `mpas842-dbl-rgv48rp8-002` | RGV48RP8 | 51735010853 | AMD | 7215067766 B | `f0f005c14a25f995e1c80615519aa304a582389d9e09a98f3b9bda71252e318c` |
+| `mpas842-dbl-rgcpv48p8-001` | RGCPV48P8 | 51714642459 | Intel | 7622402906 B | `a4e7ad8dc4882fc7d419a02466d52a420ca9cad0534cadd7a03d67e78ada02e5` |
+| `mpas842-dbl-rgcpv48p8-002` | RGCPV48P8 | 51745518358 | AMD | 7622402798 B | `941f1d2e49b2f8c2d0b58122fbf12bacee48c20810c730a04ba684340ee6ccb6` |
+| `mpas842-dbl-rgyep4-001` | RGYEP4 | 51714666884 | Intel | 2548977047 B | `e4aa2c9c4224b333941e401a78981831f806a6b58bb4fa126c48ac5b54df844f` |
+| `mpas842-dbl-rgyep4-002` | RGYEP4 | 51746893667 | AMD | 2548977152 B | `f178c6706f714ddc339a81b515db4edba8824ccad8d2160ed48be0d3d32a061f` |
+| `mpas842-dbl-rgcpyep4-001` | RGCPYEP4 | 51732457845 | Intel | 2852669401 B | `2e68a2344fc5e33978e7e4219362641f832e56b223c283b54997d98e85cde76d` |
+| `mpas842-dbl-rgcpyep4-002` | RGCPYEP4 | 51760033384 | AMD | 2852669491 B | `10e7a3ef715e05e52d8bbfa4319012838dbbde6329c44b6ceb948ddfa5e48753` |
+| `mpas842-sgl-rgv48rp8-001` | RGV48RP8 | 51714629512 | Intel | 3515078275 B | `811cf717b9be5a4fa960ec7899aa48b964f0f62151a540c58152ac3f283a44f4` |
+| `mpas842-sgl-rgv48rp8-002` | RGV48RP8 | 51741557206 | AMD | 3515078283 B | `16982be55e413e6dd4b64d09aac17249ef8f57aa6c45422482780e6cf52857d7` |
+| `mpas842-sgl-rgcpv48p8-001` | RGCPV48P8 | 51714654219 | Intel | 3823368592 B | `644ad1d525a1e298b035af77e63e66258bae56b16b4a3869b1b3c50e2197fc1c` |
+| `mpas842-sgl-rgcpv48p8-002` | RGCPV48P8 | 51746880074 | AMD | 3823368486 B | `1d9bfcc274bdc07630ca5c36f66e46b47e315aeb1b137c057099e71761814e01` |
+| `mpas842-sgl-rgyep4-001` | RGYEP4 | 51714679898 | Intel | 1340151609 B | `a639773cf974e32cfc9fa2038307ada53fc7c9a2dc52ddaef5c192e54d591565` |
+| `mpas842-sgl-rgyep4-002` | RGYEP4 | 51746908383 | AMD | 1340151493 B | `daf0f7dc5217cc5dca5c4f5069a583542e6233446723bef561624d4c90866609` |
+| `mpas842-sgl-rgcpyep4-001` | RGCPYEP4 | 51733741461 | Intel | 1605519139 B | `a16b34891f4ff25bcc8dff834462bfd92ec8a00af89704da2ddbd631201bfb26` |
+| `mpas842-sgl-rgcpyep4-002` | RGCPYEP4 | 51770926364 | AMD | 1605519159 B | `ebc73cff72935e531747c8c11f6b6b17c8bf2a10d4c0d7f6630988a25ed70dbf` |
+
 ## Fine uniform regional meshes with convection_permitting (ci/rgcpf)
 
 RGCPF10, RGCPF08, RGCPF06, RGCPF05 and RGCPF03 (`FINE_CASES`, [ci/rgcpf](ci/rgcpf/README.md)): regular hexagons of 10, 8, 6, 5 and 3 km (4375 cells, 2779 of
