@@ -1203,6 +1203,14 @@ CASES.update({case: CASES[base] for case, base in FIELD_CASES.items()})
 SC_LEVEL_CASES = {f"SCNL{levels}": levels for levels in (26, 45, 63)}
 CASES.update({case: CASES["SC"] for case in SC_LEVEL_CASES})
 SUPERCELL_CASES += tuple(SC_LEVEL_CASES)
+# SCSED (ci/rgnl/README.md): SC on its mesh made RAIN_SCALE times larger, with a time step and a diffusion length as many times
+# SC's, and rain in the initial state (make_rain), so that rain falls more than 0.75 of a layer in a step and Kessler splits
+# its sedimentation (module_mp_kessler.F:125-193); SCSED<n>: with n levels. SC's rain never falls that far in its 3 s.
+RAIN_SCALE = 30
+RAIN_CASES = {"SCSED": None, "SCSED26": 26, "SCSED45": 45, "SCSED63": 63}
+CASES.update({case: CASES["SC"] for case in RAIN_CASES})
+SUPERCELL_CASES += tuple(RAIN_CASES)
+SC_LEVEL_CASES.update({case: levels for case, levels in RAIN_CASES.items() if levels})
 
 
 # convection_permitting on limited-area meshes on several ranks (ci/rgcplp/README.md): RGCPL, RGCPLR and RGCPF10, 06 and 03
@@ -1605,6 +1613,50 @@ def stage_package(case, downloads, package):
     if case in SC_LEVEL_CASES:
         path = package / "namelist.init_atmosphere"
         path.write_text(set_nml(path.read_text(), "config_nvertlevels", str(SC_LEVEL_CASES[case])))
+    if case in RAIN_CASES:
+        scale_plane(package / mesh, RAIN_SCALE)
+        path = package / "namelist.atmosphere"
+        text = path.read_text()
+        for key in ("config_dt", "config_len_disp"):
+            text = set_nml(text, key, str(float(Decimal(nml_value(text, key)) * RAIN_SCALE)))
+        path.write_text(text)
+
+
+def scale_plane(path, factor):
+    """Multiply every distance of a planar periodic mesh file by `factor`, its areas by the square."""
+    import netCDF4 as nc
+
+    with nc.Dataset(path, "r+") as data:
+        data.set_auto_maskandscale(False)
+        if data.on_a_sphere.strip() != "NO":
+            raise ValueError(f"{path} is not a planar mesh")
+        for name in ("x_period", "y_period"):
+            if name in data.ncattrs():
+                data.setncattr(name, data.getncattr(name) * factor)
+        for name in [a + b for b in ("Cell", "Edge", "Vertex") for a in "xyz"] + ["dcEdge", "dvEdge", "nominalMinDc"]:
+            if name in data.variables:
+                data.variables[name][...] = data.variables[name][...] * factor
+        for name in ("areaCell", "areaTriangle", "kiteAreasOnVertex"):
+            data.variables[name][...] = data.variables[name][...] * factor**2
+
+
+def make_rain(path):
+    """Write rain into the initial state: 15 g/kg up to 12 km, less above, 1 g/kg at 20 km, times cos(pi/2 r / R)**2 inside
+    R = 300 km around the mean of the cell centres."""
+    import netCDF4 as nc
+    import numpy as np
+
+    with nc.Dataset(path, "r+") as data:
+        data.set_auto_maskandscale(False)
+        x, y = (np.asarray(data.variables[name][:], "f8") for name in ("xCell", "yCell"))
+        z = np.asarray(data.variables["zgrid"][:], "f8")
+        z = 0.5 * (z[:, 1:] + z[:, :-1])
+        r = np.minimum(np.hypot(x - x.mean(), y - y.mean()) / 300.0e3, 1.0)
+        rain = np.interp(z, (0.0, 12.0e3, 20.0e3), (0.015, 0.015, 0.001)) * (np.cos(0.5 * np.pi * r) ** 2 * (r < 1.0))[:, None]
+        qr = data.variables["qr"]
+        if qr[:].any():
+            raise ValueError(f"{path} has rain already")
+        qr[0] = rain.astype(qr.dtype)
 
 
 def rg_partition(mesh_path, ranks):
@@ -2285,6 +2337,8 @@ def before_phase(trial, phase):
     phases = plan_phases(plan)
     if plan.get("iau") and IAU_PHASE in phases and phases.index(phase) == phases.index(IAU_PHASE) + 1:
         make_increments(trial)  # after the iau phase's init, before the first model run
+    if plan["case"] in RAIN_CASES and phases.index(phase) == phases.index("init") + 1:
+        make_rain(trial / "init" / plan["init_file"])
     if phase == RESTART_PHASE and plan["case"] in ("RGSTR", "RGSTRP4"):
         # the restart run in a directory that holds every file of the first run
         for path in sorted((trial / STREAMS_PHASE).iterdir()):
