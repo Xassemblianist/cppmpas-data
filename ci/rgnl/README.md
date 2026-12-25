@@ -43,4 +43,5 @@ SC's package (the supercell, Kessler, no physics suite, 40 levels) with `config_
 SC's rain falls at most a small part of a layer in its 3 s step, so Kessler never splits its sedimentation there. SCSED is SC with
 every distance of its mesh times 20 (11 km cells, `scale_plane`), `config_dt` = 60 s and `config_len_disp` times 20, and rain in the initial
 state: 15 g/kg up to 12 km, 1 g/kg at 20 km, falling to nothing 300 km from the centre (`make_rain`, applied to init_atmosphere's
-output before the first model run). MPAS itself is unchanged. SCSED26, SCSED45 and SCSED63 are the same with other level counts.
+output before the first model run). MPAS itself is unchanged. The forecast ends after 15 minutes (history
+every 5, checkpoint at 00:08): later the updraft is too fast for the step (over 20 m/s after 25 minutes) and MPAS crashes. SCSED26, SCSED45 and SCSED63 are the same with other level counts.

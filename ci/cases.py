@@ -1210,6 +1210,9 @@ RAIN_SCALE = 20  # with 30 (90 s) MPAS ends in NaN after half an hour: gravity w
 RAIN_CASES = {"SCSED": None, "SCSED26": 26, "SCSED45": 45, "SCSED63": 63}
 CASES.update({case: CASES["SC"] for case in RAIN_CASES})
 SUPERCELL_CASES += tuple(RAIN_CASES)
+# 15 minutes with history every 5 and the checkpoint at 00:08: the storm's updraft passes 20 m/s after 25 minutes, more than a layer
+# in a step, and MPAS ends in NaN
+LONG_CASES.update({case: (900, 300) for case in RAIN_CASES})
 SC_LEVEL_CASES.update({case: levels for case, levels in RAIN_CASES.items() if levels})
 
 
