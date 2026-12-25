@@ -1278,6 +1278,37 @@ SIZED_PARTITIONS["RGCPYSOP4"] = (3401, 3400, 3398, 43)
 PARALLEL_CASES.update(SINGLE_PARALLEL)
 CASES.update({case: CASES[base] for case, (base, _) in SINGLE_PARALLEL.items()})
 
+# Soundings on a limited area and the edge tendencies there (ci/rglsnd/README.md). RGLSND and RGCPLSND: RGL's and RGCPL's
+# package with RGSND's interval and the stations of ci/rglsnd/sounding_locations.txt, a 6 h forecast (two boundary times)
+# with history every 3 h, no steps phase; RGLSNDP4 on rg_partition's sectors, RGCPLSNDP4 on METIS's blocks.
+# SOUNDINGS_UNWRITTEN: stations no rank writes (the walk of the rank that owns the nearest cell ends in its own halo).
+# RGLED and RGCPLED: RGLR's and RGCPLR's runs with rublten_Edge and rucuten_Edge added to the history stream.
+LBC_SOUNDING_CASES = {"RGLSND": "RGL", "RGCPLSND": "RGCPL"}
+LBC_EDGE_CASES = {"RGLED": "RGLR", "RGCPLED": "RGCPLR"}
+LBC_EDGE_FIELDS = ("rublten_Edge", "rucuten_Edge")
+_LBC_NEW = {**LBC_SOUNDING_CASES, **LBC_EDGE_CASES}
+CASES.update({case: CASES[base] for case, base in _LBC_NEW.items()})
+RG_CASES += tuple(_LBC_NEW)
+CP_CASES += ("RGCPLSND", "RGCPLED")
+THOMPSON_CASES += ("RGCPLSND", "RGCPLED")
+RG_PACKAGES.update({case: RG_PACKAGES[base] for case, base in _LBC_NEW.items()})
+LBC_CASES.update({case: LBC_CASES[base] for case, base in LBC_EDGE_CASES.items()})
+LBC_CASES.update({case: (21600, LBC_CASES["RGL"][1][:2]) for case in LBC_SOUNDING_CASES})
+LONG_CASES.update({case: (6 * 3600, 3 * 3600) for case in LBC_SOUNDING_CASES})
+LONG_CASES.update({case: LONG_CASES[base] for case, base in LBC_EDGE_CASES.items()})
+DEFAULT_STREAM_CASES += tuple(LBC_EDGE_CASES)
+NO_STEPS_CASES += tuple(_LBC_NEW)
+RESTART_CASES.update({case: RESTART_CASES[base] for case, base in LBC_EDGE_CASES.items()})
+LBC_REFERENCE_TIME += tuple(LBC_EDGE_CASES)
+SOUNDING_CASES.update({case: ("'01:00:00'", ("CENTRE", "EDGE", "LONDON", "BORDER", "RELAX", "RIM", "EAST", "BOULDER"))
+                       for case in LBC_SOUNDING_CASES})
+SOUNDING_DIRS.update({case: "rglsnd" for case in LBC_SOUNDING_CASES})
+SOUNDINGS_UNWRITTEN = {"RGLSNDP4": ("EAST",)}
+PARALLEL_CASES.update({"RGLSNDP4": ("RGLSND", 4), "RGCPLSNDP4": ("RGCPLSND", 4)})
+CASES.update({"RGLSNDP4": CASES["RGL"], "RGCPLSNDP4": CASES["RGCPL"]})
+METIS_PARTITIONS["RGCPLSNDP4"] = METIS_DIR / "rgl.graph.info.part.4"
+SWAP_GIB["RGCPLSNDP4"] = 16
+
 
 def drop_nml(text, key):
     """The namelist without the line that sets `key`."""
@@ -1526,6 +1557,15 @@ def stage_rg(case, downloads, package):
         if case in LBC_CASES:  # the lbc phase to the end of the 6 h forecast
             path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
             path.write_text(set_nml(path.read_text(), "config_stop_time", "'2026-10-12_06:00:00'"))
+    if case in LBC_SOUNDING_CASES:  # the lbc phase to the end of the 6 h forecast
+        path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
+        path.write_text(set_nml(path.read_text(), "config_stop_time", "'2026-10-12_06:00:00'"))
+    if case in LBC_EDGE_CASES:
+        path = package / "stream_list.atmosphere.output"
+        names = path.read_text().split()
+        if set(names) & set(LBC_EDGE_FIELDS):
+            raise ValueError(f"{case}: the history stream list already has the added fields")
+        path.write_text("".join(f"{field}\n" for field in names + list(LBC_EDGE_FIELDS)))
     if case in DIAG_CASES:
         for name, fields in (("output", DIAG_HISTORY_FIELDS), ("diagnostics", DIAG_DIAGNOSTICS_FIELDS)):
             path = package / f"stream_list.atmosphere.{name}"
@@ -1806,6 +1846,8 @@ def prepare(case, downloads, build, trial):
             link.symlink_to(os.path.relpath(package / partition, link.parent))
     plan.update(case=case, base_case=base, mpi_ranks=ranks, partition_file=partition,
                 partition_cells=len(blocks))
+    if case in SOUNDINGS_UNWRITTEN:
+        plan["soundings"]["stations"] = [name for name in plan["soundings"]["stations"] if name not in SOUNDINGS_UNWRITTEN[case]]
     (trial / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
 
 
