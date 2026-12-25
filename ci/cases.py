@@ -891,7 +891,10 @@ STATIC_CASES += VR48_CASES
 LONG_CASES.update({case: (6 * 3600, 3 * 3600) for case in VR48_CASES})
 RESTART_CASES.update({case: (44 * 240, 11 * 240, 44 * 240) for case in VR48_CASES})
 RG_PACKAGES.update({case: RG_PACKAGES["RGV48"] for case in VR48_CASES})
-VR48_PARALLEL = {f"{case}P{ranks}": (case, ranks) for case in VR48_CASES for ranks in (2, 4)}
+# RGV48RP8 and RGCPV48P8: 8 ranks with NCAR's own METIS partition from the mesh archive (x5.30210.graph.info.part.8:
+# 3762 to 3781 cells, every remainder by 4).
+VR48_PARALLEL = {f"{case}P{ranks}": (case, ranks) for case in VR48_CASES for ranks in (2, 4, 8)}
+ARCHIVE_PARTITIONS = tuple(f"{case}P8" for case in VR48_CASES)
 PARALLEL_CASES.update(VR48_PARALLEL)
 CASES.update({case: CASES["RGV48"] for case in VR48_PARALLEL})
 SWAP_GIB.update({case: SWAP_GIB["RGV48"] for case in VR48_CASES + tuple(VR48_PARALLEL)})
@@ -1081,6 +1084,13 @@ SWAP_GIB.update({"RGIVP16": 16, "RGCPIVP16": 16})
 # The hourly radiation together with dynamics options at 600 s: RGIVDY has RGDYA's coefficients, RGCPIVDY RGCPDYA's coefficients
 # and step counts (DYN_CASES, whose phases they run: 6 h, the restart from 03:10, inside the interval)
 INTERVAL_CASES.update({"RGIVDY": _HOURLY, "RGCPIVDY": _HOURLY})
+
+# The year end on 4 ranks (ci/rgye/README.md): RGYE and RGCPYE with every model run on graph_partition's blocks of 41, 2562,
+# 3631 and 4008 cells: a small block, and every remainder by 4
+YE_PARALLEL = {f"{case}P4": case for case in ("RGYE", "RGCPYE")}
+SIZED_PARTITIONS.update({case: (41, 2562, 3631, 4008) for case in YE_PARALLEL})
+PARALLEL_CASES.update({case: (base, 4) for case, base in YE_PARALLEL.items()})
+CASES.update({case: CASES[base] for case, base in YE_PARALLEL.items()})
 
 # The diagnostic fields outside MPAS's default streams (ci/rgdg/README.md): RG's package with the fields below added to
 # its history and diagnostics streams. history is hourly, diagnostics 3-hourly: only the diagnostics stream has
@@ -1777,7 +1787,7 @@ def prepare(case, downloads, build, trial):
         (package / partition).write_text("".join(f"{i * ranks // cells}\n" for i in range(cells)))
     elif case in METIS_PARTITIONS:
         shutil.copyfile(METIS_PARTITIONS[case], package / partition)
-    elif base in RG_CASES:
+    elif base in RG_CASES and case not in ARCHIVE_PARTITIONS:
         (package / partition).write_text(rg_partition(package / plan["mesh"], ranks))
     else:
         with tarfile.open(downloads / CASES[base][1], "r:gz") as source:

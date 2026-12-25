@@ -39,3 +39,10 @@ RGCPNMPYE RGCPNMP's (RGCPYE with `config_lsm_scheme = 'sf_noahmp'`), RGCAMYE RGC
   January in both hemispheres (`PhenologyMainMod.F90:70-91`).
 - RGCAMYE: the CAM ozone and aerosol climatologies' year wrap, the CO2 interpolation into the next year
   (`module_ra_cam.F:450-460`), and the absorptivities zeroed again when `xtime_s` is 0 at 24:00 and 48:00.
+
+## RGYEP4 and RGCPYEP4: the year end on 4 ranks
+
+RGYE and RGCPYE with every model run (steps, forecast, restart) on 4 ranks; `tables` and `init` stay on one. The partition is
+`graph_partition`'s with blocks of 41, 2562, 3631 and 4008 cells (`SIZED_PARTITIONS`): a small block and every remainder by 4,
+the lanes of the single-precision loops over a rank's own cells. Releases: `mpas842-dbl-` and `mpas842-sgl-` `rgyep4` and
+`rgcpyep4`, `-001` made on an Intel and `-002` on an AMD runner, compared with `refcompare`.

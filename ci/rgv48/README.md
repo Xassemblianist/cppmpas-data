@@ -79,5 +79,9 @@ and `init` stay on one). The partition is `rg_partition`'s, as for the other rea
 nearly equal cell counts. The first cut is at longitude 0, through the centre of the refinement, so ranks hold cells
 of very different spacing and exchange halos across it.
 
-Releases: `mpas842-dbl-` and `mpas842-sgl-` `rgv48r`, `rgcpv48`, `rgv48rp2`, `rgv48rp4`, `rgcpv48p2` and `rgcpv48p4`, `-001`
+RGV48RP8 and RGCPV48P8 are the same on 8 ranks with the partition a user of this mesh has: NCAR's own METIS file
+`x5.30210.graph.info.part.8` from the mesh archive (`ARCHIVE_PARTITIONS`). Its blocks have 3762, 3778, 3780, 3781, 3775, 3776,
+3778 and 3780 cells: every remainder by 4.
+
+Releases: `mpas842-dbl-` and `mpas842-sgl-` `rgv48r`, `rgcpv48`, `rgv48rp2`, `rgv48rp4`, `rgcpv48p2`, `rgcpv48p4`, `rgv48rp8` and `rgcpv48p8`, `-001`
 made on an Intel and `-002` on an AMD runner, compared with `refcompare`.
