@@ -1206,7 +1206,7 @@ SUPERCELL_CASES += tuple(SC_LEVEL_CASES)
 # SCSED (ci/rgnl/README.md): SC on its mesh made RAIN_SCALE times larger, with a time step and a diffusion length as many times
 # SC's, and rain in the initial state (make_rain), so that rain falls more than 0.75 of a layer in a step and Kessler splits
 # its sedimentation (module_mp_kessler.F:125-193); SCSED<n>: with n levels. SC's rain never falls that far in its 3 s.
-RAIN_SCALE = 30
+RAIN_SCALE = 20  # with 30 (90 s) MPAS ends in NaN after half an hour: gravity waves above 12 km, N dt about 1.8
 RAIN_CASES = {"SCSED": None, "SCSED26": 26, "SCSED45": 45, "SCSED63": 63}
 CASES.update({case: CASES["SC"] for case in RAIN_CASES})
 SUPERCELL_CASES += tuple(RAIN_CASES)
