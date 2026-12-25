@@ -1211,6 +1211,38 @@ success. Runs: dbl-rgiva 51113634201, dbl-rgivb 51111300940, dbl-rgivc 511136270
 | `mpas842-sgl-rgivbp4-001` | RGIVBP4 | 51067982870 | Intel | 1080805307 B | `bdb0b4cac3552e68f4c2b0a33c77b4c40e8167693e5bc272648d4bf1279ba41a` |
 | `mpas842-sgl-rgivbp4-002` | RGIVBP4 | 51107776524 | AMD | 1080818483 B | `e4621875afd4b4e0713e10b1924c164a942057fc98eab3f7fa8bc6c9b2c641c5` |
 
+## Hourly radiation on 8 and 16 ranks, and with dynamics options: RGIVP8, RGIVP16, RGCPIVP8, RGCPIVP16, RGIVDY, RGCPIVDY
+
+Both radiation intervals 01:00:00 ([ci/rgiv](ci/rgiv/README.md)). Intel -001 and AMD -002 compared by refcompare, every run a
+success. Runs: dbl-rgivp8 51693151145, dbl-rgivp16 51693829708, dbl-rgcpivp8 51694509432, dbl-rgcpivp16 51699827286, dbl-rgivdy 51694535001, dbl-rgcpivdy 51695223190, sgl-rgivp8 51693164470, sgl-rgivp16 51693842217, sgl-rgcpivp8 51694522524, sgl-rgcpivp16 51700510499, sgl-rgivdy 51695209631, sgl-rgcpivdy 51695237131.
+
+| release | case | run | CPU | archive | SHA-256 |
+|---|---|---|---|---|---|
+| `mpas842-dbl-rgivp8-001` | RGIVP8 | 51663701109 | Intel | 3093397864 B | `3f45062e2690c72f024e30bd5dc7c68e9a8bb87f72870959b594e5b0ba0ca90c` |
+| `mpas842-dbl-rgivp8-002` | RGIVP8 | 51677729550 | AMD | 3093397760 B | `ff8bea4423610e51659c15f19f67e1e2c9c8bc6ba4f30e5ab96dc150811e3a24` |
+| `mpas842-dbl-rgivp16-001` | RGIVP16 | 51663730810 | Intel | 3093573025 B | `57f604b0162aa2abf12c5d92b056f6c86741f2d158dda8b31e8b6436842b9f21` |
+| `mpas842-dbl-rgivp16-002` | RGIVP16 | 51681119854 | AMD | 3093573170 B | `9a08ba9f69e1ac2f9d8db458bb10495d245783d0e41dde269f7da631af584b73` |
+| `mpas842-dbl-rgcpivp8-001` | RGCPIVP8 | 51663760796 | Intel | 3433978599 B | `2405762becf4046b42605f124a6fd2bd482e3eed7b9352e0557d468c6cf07bf1` |
+| `mpas842-dbl-rgcpivp8-002` | RGCPIVP8 | 51681147787 | AMD | 3433978495 B | `648bd9b6cbf72051e78d4d5faa2e77da7a48a155b3e72ea2556c1d8caf0c3fab` |
+| `mpas842-dbl-rgcpivp16-001` | RGCPIVP16 | 51672772685 | Intel | 3433749778 B | `8cd41da9b5d0500298f838e91eb33b27874059ce5951757e0daa58da814f0ae9` |
+| `mpas842-dbl-rgcpivp16-002` | RGCPIVP16 | 51690476446 | AMD | 3433750589 B | `05e51bdfc2b395bb2b50946a396913f59e72147c678f4d6f8040c9ba52614f1b` |
+| `mpas842-dbl-rgivdy-001` | RGIVDY | 51668422508 | Intel | 1989340903 B | `1a4b3759e6d7f76b20a26e177f2b67ac0744304a7176d9080af07031ce2eaf0a` |
+| `mpas842-dbl-rgivdy-002` | RGIVDY | 51686559295 | AMD | 1989342300 B | `bbe738abe2b64eb883d69553a5241a3a8de914a6942722c5dd8a64ad67eacc35` |
+| `mpas842-dbl-rgcpivdy-001` | RGCPIVDY | 51670594610 | Intel | 2280230993 B | `b780b8b97657b47e321b1a6b5b6e43d511d0e55433ddbbce845fd6298d4c1b62` |
+| `mpas842-dbl-rgcpivdy-002` | RGCPIVDY | 51689834688 | AMD | 2280232042 B | `c0a1017d7a6b0ffc3a9d5784b7b738b6ac8ca72b3628971e05317280a50406e2` |
+| `mpas842-sgl-rgivp8-001` | RGIVP8 | 51663715777 | Intel | 1589351918 B | `6cd00cdd4e9fa1fd410d9aba5de654f35d9345284f6384bcf6e81d891e5b59bc` |
+| `mpas842-sgl-rgivp8-002` | RGIVP8 | 51681105629 | AMD | 1589351800 B | `7ecc3cc71fa537f31ebe5a28cceb1cad8a2f434d708bb761ee667be748dca88a` |
+| `mpas842-sgl-rgivp16-001` | RGIVP16 | 51663745777 | Intel | 1589344827 B | `b2e7c24093c90c2429be875d68f9bd5e98d991bbaa284612e5423cf3f585f6d4` |
+| `mpas842-sgl-rgivp16-002` | RGIVP16 | 51681133553 | AMD | 1589345061 B | `ba8d30e533d1d91fe9d7ab71376a970adf868e5401c88aedccf5ca2f916be163` |
+| `mpas842-sgl-rgcpivp8-001` | RGCPIVP8 | 51663775162 | Intel | 1868859875 B | `02094a59b908982e7409a3399725b1d3162ee5077ebeb42bc41714980c0c2bb8` |
+| `mpas842-sgl-rgcpivp8-002` | RGCPIVP8 | 51685904351 | AMD | 1868860503 B | `f0506a6c59ad145059bc67c34aadc949596a4ac24d7c890f90bb8ac5113212e0` |
+| `mpas842-sgl-rgcpivp16-001` | RGCPIVP16 | 51676308242 | Intel | 1868829473 B | `bc2aa9e99b58f6c5682819e09f0f5fb89707bd1b47edf7321c05742afbce7586` |
+| `mpas842-sgl-rgcpivp16-002` | RGCPIVP16 | 51692477599 | AMD | 1868830964 B | `7c7edf6c1ce9342f24046be8afd074f7a41073eeab6467e39c6d1ad3bd598cdc` |
+| `mpas842-sgl-rgivdy-001` | RGIVDY | 51669157094 | Intel | 1076574019 B | `6cacaad8d6f4fc97d0109037df26274793145e0b42a55d56279d9df2b6009aa7` |
+| `mpas842-sgl-rgivdy-002` | RGIVDY | 51687253897 | AMD | 1076574088 B | `e7859c6084a77de9990d59983d39c2d7e5f46dda5fec60154e041d2bc29f49e9` |
+| `mpas842-sgl-rgcpivdy-001` | RGCPIVDY | 51671336097 | Intel | 1333040594 B | `e82095f551e07b8518206ee1fec42a7635703d230e342cd7ddf60265062c599c` |
+| `mpas842-sgl-rgcpivdy-002` | RGCPIVDY | 51689846715 | AMD | 1333041767 B | `8d18ec022f4bf8a4f5742aaf4b985ac1b07677b173fb43f28527e5a856bbf7da` |
+
 ## Fine uniform regional meshes with convection_permitting (ci/rgcpf)
 
 RGCPF10, RGCPF08, RGCPF06, RGCPF05 and RGCPF03 (`FINE_CASES`, [ci/rgcpf](ci/rgcpf/README.md)): regular hexagons of 10, 8, 6, 5 and 3 km (4375 cells, 2779 of
