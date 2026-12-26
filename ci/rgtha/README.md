@@ -79,9 +79,9 @@ the scheme NINT(config_dt / 90 s) times a step, here once, once and 13 times (RG
 
 | Case | config_dt | Forecast | Checkpoint | Restart run |
 | --- | --- | --- | --- | --- |
-| RGCPTHAS15 | 15 s | 10 min, history and diagnostics every 5 min | 00:05:15 | 00:05:15 to 00:10 |
-| RGCPTHADT1 | 60 s | 30 min, history and diagnostics every 15 min | 00:16 | 00:16 to 00:30 |
-| RGCPTHADT20 | 1200 s | 6 h, every 3 h | 03:20 | 03:20 to 06:00 |
+| RGCPTHAS15 | 15 s | 10 min, history every 5 min, diagnostics at the start | 00:05:15 | 00:05:15 to 00:10 |
+| RGCPTHADT1 | 60 s | 30 min, history every 15 min, diagnostics at the start | 00:16 | 00:16 to 00:30 |
+| RGCPTHADT20 | 1200 s | 6 h, both every 3 h | 03:20 | 03:20 to 06:00 |
 
 Steps 0-10 as RGCPTHA. Releases, one case each: `mpas842-dbl-` and `mpas842-sgl-` `rgcpthas15`, `rgcpthadt1` and `rgcpthadt20`, `-001` made on an
 Intel and `-002` on an AMD runner, compared with `refcompare`.
