@@ -1436,3 +1436,53 @@ their tool's own `meshDensity` on 3, 4, 8 and 16 MPI ranks ([ci/rgltp](ci/rgltp/
 | `mpas842-sgl-rgltvlp3-002` | RGLTVLP3 | 51576465730 | Intel | 1237758609 B | `f9f111c019691e9af2431410cfe01e4c4dd31a58b747e629f2c93d16fc00bf95` |
 | `mpas842-dbl-rgltvlp4-002` | RGLTVLP4 | 51583771570 | Intel | 2611328754 B (2 parts) | `47ab88f71d60b315010ef9b0851a51a5b417b60417d989d7a5cceb84f1b35b99` |
 | `mpas842-sgl-rgltvlp4-002` | RGLTVLP4 | 51586288362 | Intel | 1237827266 B | `201c1799843bb1e180d5245a6806cf317d95643c828569cf77d5ff661997828b` |
+
+## The ends of ranges: RGIVN, RGCPDT20, RGKFDT20, RGCPTHAS15, RGCPTHADT1, RGCPTHADT20, RGDYO, JWDT, RG60L, RGL60
+
+`config_dt` 1200 s with a physics suite and SW `none` ([ci/rgiv](ci/rgiv/README.md)), 15, 60 and 1200 s with the aerosol-aware Thompson scheme ([ci/rgtha](ci/rgtha/README.md)), an odd number of acoustic steps on a limited area ([ci/rgdy](ci/rgdy/README.md)), the
+baroclinic wave with `config_dt` 720 s, and two larger meshes: RG60's `x1.163842` ([ci/rg60](ci/rg60/README.md)) and 74554 cells cut from it ([ci/rgl](ci/rgl/README.md)). One rank.
+-001 on Intel, -002 on AMD, compared by `refcompare` without a difference: dbl-rgdyo 51873471747, sgl-rgdyo 51876746328, dbl-rgkfdt20 51876170947, sgl-rgkfdt20 51877867652, dbl-rgcpdt20 51875585011, sgl-rgcpdt20 51877321999, dbl-rgivn 51875572699, sgl-rgivn 51876758291, dbl-rgcpthadt20 51901578394, sgl-rgcpthadt20 51902112796, dbl-rgcpthadt1 51898404727, sgl-rgcpthadt1 51900496748, dbl-rgcpthas15 51898717235, sgl-rgcpthas15 51900275946, dbl-jwdt 51879528611, sgl-jwdt 51880076541, sgl-rg60l 51880604795, dbl-rgl60 51883375143, sgl-rgl60 51882806588.
+RG60L in FP64 did not fit into one job on the AMD runner (355 min): there RG60H, its first 1 h 36 min ([ci/rg60](ci/rg60/README.md)), was run on AMD, and its files of 00:00 and its checkpoint of 01:36 equal RG60L's byte for byte but for `config_run_duration`, `file_id` and `parent_id`.
+
+| Tag | Case | Run | Runner CPU | Size | Archive SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `mpas842-dbl-rgdyo-001` | RGDYO | 51868009531 | Intel | 696162017 B (1 part) | `3b6df0b904bbbf70e9381c9c7ce17d4c240f71d2e7d08572479f54615ef8feda` |
+| `mpas842-dbl-rgdyo-002` | RGDYO | 51870889519 | AMD | 696162118 B (1 part) | `00d2f957ec1fa5a9c800b56fc6696d23bed8468f3df7e5aefd570b412d3ee131` |
+| `mpas842-sgl-rgdyo-001` | RGDYO | 51869746051 | Intel | 332017810 B (1 part) | `3e9aeb2baf0b6eac0bd249f5bbcbb5813b73fdcb0546da7c2c538d9554f42fd2` |
+| `mpas842-sgl-rgdyo-002` | RGDYO | 51873239364 | AMD | 332018386 B (1 part) | `8f96602b80e204b284f25d855bec98bf9b1f8b37e9cf1c1e435cbf65d89ac3d2` |
+| `mpas842-dbl-rgkfdt20-001` | RGKFDT20 | 51868042545 | Intel | 1985999290 B (1 part) | `f58243ba92152d2abcdeb8bea1534d68e2ae010778858c86862a6aa1b79b4629` |
+| `mpas842-dbl-rgkfdt20-002` | RGKFDT20 | 51872075603 | AMD | 1986000882 B (1 part) | `a4443aa7d8720b23f6248f7ac72b5255714ed34affda7232629900fb966c3da1` |
+| `mpas842-sgl-rgkfdt20-001` | RGKFDT20 | 51867976888 | Intel | 1076739645 B (1 part) | `a3ec55c7f056f5d0b359dff0c25004dfd7ee2af6a869ffe8e8f0936bfd226692` |
+| `mpas842-sgl-rgkfdt20-002` | RGKFDT20 | 51874984397 | AMD | 1076741099 B (1 part) | `d03c8688bdea7d8f7c87f1e9f62b507e691ee5b116cf0b8f9c7d039adab56e54` |
+| `mpas842-dbl-rgcpdt20-001` | RGCPDT20 | 51868031593 | Intel | 2286624026 B (2 parts) | `cff02dd5739d916650ac56561e5d93612aa48bddd4391f5e41d627fa5e89f81c` |
+| `mpas842-dbl-rgcpdt20-002` | RGCPDT20 | 51870909998 | AMD | 2286624102 B (2 parts) | `4c64a8ccbc4f1d94d58a48cd768c61a280fd9c5fe49b3c24600e30a864dbbddd` |
+| `mpas842-sgl-rgcpdt20-001` | RGCPDT20 | 51870324473 | Intel | 1337317873 B (1 part) | `bf80cd1441597285e69a17ede03408b659db73cf4d89b7592b4b31be17eb08a0` |
+| `mpas842-sgl-rgcpdt20-002` | RGCPDT20 | 51874374288 | AMD | 1337318718 B (1 part) | `1a47759c1a54bb88a8a41dbddd34f77c81f0d0eb913e8ed17c926d03bba9a673` |
+| `mpas842-dbl-rgivn-001` | RGIVN | 51868020830 | Intel | 1991357104 B (1 part) | `4ba90fed5144b834bd01fec3cd251b1c6adc345d335fc9f864ffc394ed92ae2f` |
+| `mpas842-dbl-rgivn-002` | RGIVN | 51870899577 | AMD | 1991357372 B (1 part) | `837eedeee775357c2a7994149f989fb2942367553989fcfaccdababbe4796acd` |
+| `mpas842-sgl-rgivn-001` | RGIVN | 51870313054 | Intel | 1078645633 B (1 part) | `d132dea47d367ab492ca3d06b71fdcd145bcdf20517efdd253001b85daeb63b8` |
+| `mpas842-sgl-rgivn-002` | RGIVN | 51874363831 | AMD | 1078646802 B (1 part) | `afbfb8f82274dd0dcd1dd5fee415faf80684a8b714fb967a460c3fb4937674da` |
+| `mpas842-dbl-rgcpthadt20-001` | RGCPTHADT20 | 51895089350 | Intel | 2413744681 B (2 parts) | `41e5355291422128df4d04a9dd55af2282d9a4c16ab3a1bad66ba21a57767136` |
+| `mpas842-dbl-rgcpthadt20-002` | RGCPTHADT20 | 51897846045 | AMD | 2413744658 B (2 parts) | `e0feae2829eb4c4ea5ac326d51021e7735ced4489bb0131882373b89ee96c1d4` |
+| `mpas842-sgl-rgcpthadt20-001` | RGCPTHADT20 | 51895110594 | Intel | 1384745520 B (1 part) | `ea23d396bdcb31a442f4c7f4fec805a6aab2cfa0b6f33e7cd174170889748f16` |
+| `mpas842-sgl-rgcpthadt20-002` | RGCPTHADT20 | 51898395301 | AMD | 1384745507 B (1 part) | `e53b091a5fc127ac82cd7d8570b3d52d11868ff356ebc9b5c0f17b397a5aeab8` |
+| `mpas842-dbl-rgcpthadt1-001` | RGCPTHADT1 | 51895078208 | Intel | 2318013102 B (2 parts) | `d03eaefdd82a3bb43ec561560dca544e733b0cd7b6dc675582e352b6ebe8bb0b` |
+| `mpas842-dbl-rgcpthadt1-002` | RGCPTHADT1 | 51895121202 | AMD | 2318013018 B (2 parts) | `28dbe0b73d38d016a786f07cc387127a86d025a18d6874026cb444446b4d0900` |
+| `mpas842-sgl-rgcpthadt1-001` | RGCPTHADT1 | 51895100128 | Intel | 1344990101 B (1 part) | `12efc9980c887cb578d7fddb4c7d980eb859f2656fe0d7a97cc2c7135a1a390d` |
+| `mpas842-sgl-rgcpthadt1-002` | RGCPTHADT1 | 51898385924 | AMD | 1344990148 B (1 part) | `961af686e897859c48eb955ce64adb8efe0ba7693a1efd193556ba4dce5ba135` |
+| `mpas842-dbl-rgcpthas15-001` | RGCPTHAS15 | 51895473568 | Intel | 2303981734 B (2 parts) | `73d233c4517c2f8b5e6ca390c6307515d5d390fc7c3335adca79c45214fa7559` |
+| `mpas842-dbl-rgcpthas15-002` | RGCPTHAS15 | 51895493729 | AMD | 2303981745 B (2 parts) | `0f1c207d5a7e788a37a5f69b8e16963fcae872f46e221583366954947a4e6272` |
+| `mpas842-sgl-rgcpthas15-001` | RGCPTHAS15 | 51895483849 | Intel | 1338677736 B (1 part) | `a05e2b63de76028b5ae0ff286e7df639a2954570e8df826f99972b8218509e6e` |
+| `mpas842-sgl-rgcpthas15-002` | RGCPTHAS15 | 51895503750 | AMD | 1338677745 B (1 part) | `7035123f59e2cb67431d421633485cefb1dfeca7cf20a7ccb57208e915019186` |
+| `mpas842-dbl-jwdt-001` | JWDT | 51870324820 | Intel | 1659821242 B (1 part) | `82a8e30cf43d9369addb91306292edc3feaeb54041c0074688aa2398dbc788bc` |
+| `mpas842-dbl-jwdt-002` | JWDT | 51870346405 | AMD | 1659821282 B (1 part) | `46f67d10d8a28ec0c64f9fb5638651ee5aae0ff492b9dbafce35ef0f2fdb5f6c` |
+| `mpas842-sgl-jwdt-001` | JWDT | 51870336139 | Intel | 663136231 B (1 part) | `e7d6ca9770f857f6440d985de9d10435066ef6e073f6888f71a76a6705c3157a` |
+| `mpas842-sgl-jwdt-002` | JWDT | 51873936575 | AMD | 663136334 B (1 part) | `326a30eb48d13bd4980bbde0649707cb2de88adcde14fd5447d2d0e167e6c1dc` |
+| `mpas842-dbl-rg60l-001` | RG60L | 46097281302 | Intel | 8959612967 B (5 parts) | `78c9275d8dd352364e55b44a5da44d14b7facdd43754c9d273fb92a56035dd11` |
+| `mpas842-dbl-rg60h-002` | RG60H | 51907439527 | AMD | 7408149047 B (4 parts) | `829011a53547a66da0269a29a703abfef3e4d6aa831e0341670e7eb04f055959` |
+| `mpas842-sgl-rg60l-001` | RG60L | 51869196232 | Intel | 4072991241 B (3 parts) | `370b4b8e27512aed5229dc519968599eba1d0fbdab1846734b945272380227c3` |
+| `mpas842-sgl-rg60l-002` | RG60L | 51869205951 | AMD | 4072991216 B (3 parts) | `0e9af456951dc41041eca439612f20d347be6be012811427bfbed7a639b33686` |
+| `mpas842-dbl-rgl60-001` | RGL60 | 51871065657 | Intel | 4499387647 B (3 parts) | `ea25db0c008261a02a3f8ab5a51633eea8e2f900829c2401bf3871bee2a20545` |
+| `mpas842-dbl-rgl60-002` | RGL60 | 51876224249 | AMD | 4499387607 B (3 parts) | `675fc057152a2c67d6023affebb81c6f5ba6c7b70561a95a3f643e1bb43fa9f3` |
+| `mpas842-sgl-rgl60-001` | RGL60 | 51873365542 | Intel | 2038024998 B (2 parts) | `8097f5d2c1453045580cef3f51c3a7989abe6ff2219af7f1bb9f5042ba1bb383` |
+| `mpas842-sgl-rgl60-002` | RGL60 | 51877886059 | AMD | 2038024961 B (2 parts) | `042a5aaeecb2a7e1ab743e8eb9c963d7a57cdfde868c61906037a08446c9d72b` |
