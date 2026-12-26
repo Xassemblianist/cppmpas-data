@@ -1329,6 +1329,10 @@ CASES.update({"RGLSNDP4": CASES["RGL"], "RGCPLSNDP4": CASES["RGCPL"]})
 METIS_PARTITIONS["RGCPLSNDP4"] = METIS_DIR / "rgl.graph.info.part.4"
 SWAP_GIB["RGCPLSNDP4"] = 16
 
+# JWDT (README.md): JW with another time step, six seconds per km of its 120-km mesh; the package has 450 s.
+TIME_STEP_CASES = {"JWDT": "720.0"}
+CASES["JWDT"] = CASES["JW"]
+
 
 def drop_nml(text, key):
     """The namelist without the line that sets `key`."""
@@ -1683,6 +1687,9 @@ def stage_package(case, downloads, package):
         for key, value in reversed(LES_CASES[case]):
             text = add_nml(text, "config_horiz_mixing", key, value)
         path.write_text(text)
+    if case in TIME_STEP_CASES:
+        path = package / "namelist.atmosphere"
+        path.write_text(set_nml(path.read_text(), "config_dt", TIME_STEP_CASES[case]))
     if case in SC_LEVEL_CASES:
         path = package / "namelist.init_atmosphere"
         path.write_text(set_nml(path.read_text(), "config_nvertlevels", str(SC_LEVEL_CASES[case])))

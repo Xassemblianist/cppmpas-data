@@ -34,7 +34,7 @@ case "$mode" in
                 RGTHAG|RGCPTHAG|RGTHAGP4) ids=(RG GOCART) ;;
                 RGUGWP|RGNGW) ids=(RG UGWP) ;;
                 MWP2|MWP4) ids=(MW) ;;
-                JWP2|JWP4) ids=(JW) ;;
+                JWP2|JWP4|JWDT) ids=(JW) ;;
                 SCP2|SCP4|SCLES|SCTKE|SCNL26|SCNL45|SCNL63|SCSED|SCSED26|SCSED45|SCSED63) ids=(SC) ;;
                 RGP2|RGP4|RGR24P2|RGR24P4|RGCPP4|RGCPRP4|RGCAMP4|RGOMLP4|RGSNDP4|RGPDP2|RGPDP4|RGCPPDP4) ids=(RG) ;;
                 RGLP4|RGLRP4|RGIAUP4) ids=(RG RGL) ;;
