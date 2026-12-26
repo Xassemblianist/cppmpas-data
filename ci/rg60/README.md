@@ -9,6 +9,9 @@ RG60 and RG60L are RG's recipe (`ci/rg/README.md`) on NCAR's 60-km quasi-uniform
 - RG60L: a longer forecast (`ci/cases.py` `LONG_CASES`), history and diag every 3 h, one restart one step after the
   midpoint. It has no steps phase (`NO_STEPS_CASES`): RG60 has the bisection files, and leaving them out lets both
   trials' forecasts fit in one runner job.
+- RG60H: RG60L's first 16 steps, to 01:36, for a runner on which RG60L's two trials do not fit in one job. Its history is at
+  00:00 only and its checkpoint is at the time of RG60L's, so the two files can be compared with RG60L's of the same times;
+  only `config_run_duration` differs.
 
 ## Inputs
 

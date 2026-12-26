@@ -1358,6 +1358,15 @@ LBC_CASES["RGL60"] = (21600, LBC_CASES["RGL"][1][:2])
 LONG_CASES["RGL60"] = (3 * 3600, 3 * 3600)
 NO_STEPS_CASES += ("RGL60",)
 SWAP_GIB["RGL60"] = 24
+# RG60H (ci/rg60/README.md): the first 16 steps of RG60L, to 01:36, the time of RG60L's only checkpoint; RG60L's streams, so the
+# output alarm (every 3 h) rings at 00:00 only and the checkpoint is RG60L's but for config_run_duration.
+CASES["RG60H"] = CASES["RG60L"]
+RG_CASES += ("RG60H",)
+RG_PACKAGES["RG60H"] = RG_PACKAGES["RG60L"]
+LONG_CASES["RG60H"] = (5760, LONG_CASES["RG60L"][1])
+FORECAST_RESTART_SECONDS["RG60H"] = 5760
+NO_STEPS_CASES += ("RG60H",)
+SWAP_GIB["RG60H"] = SWAP_GIB["RG60L"]
 # JWDT (README.md): JW with another time step, six seconds per km of its 120-km mesh; the package has 450 s.
 TIME_STEP_CASES = {"JWDT": "720.0"}
 CASES["JWDT"] = CASES["JW"]
@@ -2127,7 +2136,8 @@ def prepare_one(case, downloads, build, trial):
     forecast_seconds = max(2 * history_seconds, (STEPS + 1) * dt)
     if case in LONG_CASES:
         forecast_seconds, history_seconds = LONG_CASES[case]
-        if forecast_seconds % history_seconds or history_seconds % dt:
+        # RG60H ends before its second history time
+        if (forecast_seconds % history_seconds and case != "RG60H") or history_seconds % dt:
             raise ValueError(f"{case} forecast {forecast_seconds} s, history {history_seconds} s, dt {dt} s disagree")
     restart_seconds = (forecast_seconds // (2 * dt) + 1) * dt
     if case in FORECAST_RESTART_SECONDS:
