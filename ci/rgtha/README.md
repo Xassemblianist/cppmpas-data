@@ -72,6 +72,19 @@ monthly GOCART aerosol climatology `QNWFA_QNIFA_SIGMA_MONTHLY.dat` (the MPAS-Atm
 - The reference archive leaves the 225 MB file out of `package/`; `provenance.json` records its SHA-256
   (`gocart_sha256`).
 
+## RGCPTHADT1 and RGCPTHADT20: other time steps
+
+RGCPTHA with `config_dt` 60 s and 1200 s on one rank (`ci/cases.py` `AEROSOL_STEP_CASES`): `mpas_atmphys_driver_microphysics.F` calls
+the scheme NINT(config_dt / 90 s) times a step, here once and 13 times (RGTHA and RGCPTHA: 7 and 8).
+
+| Case | config_dt | Forecast | Checkpoint | Restart run |
+| --- | --- | --- | --- | --- |
+| RGCPTHADT1 | 60 s | 30 min, history and diagnostics every 15 min | 00:16 | 00:16 to 00:30 |
+| RGCPTHADT20 | 1200 s | 6 h, every 3 h | 03:20 | 03:20 to 06:00 |
+
+Steps 0-10 as RGCPTHA. Releases, one case each: `mpas842-dbl-` and `mpas842-sgl-` `rgcpthadt1` and `rgcpthadt20`, `-001` made on an
+Intel and `-002` on an AMD runner, compared with `refcompare`.
+
 ## RGCPTHAG and RGTHAGP4: the GOCART climatology with convection_permitting and on 4 ranks
 
 RGCPTHAG is RGCPTHA (RGCP24's package with `config_microp_scheme = 'mp_thompson_aerosols'`, the tables phase, steps
