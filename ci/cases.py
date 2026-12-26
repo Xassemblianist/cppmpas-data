@@ -1103,8 +1103,10 @@ RG_PACKAGES.update({case: RG_PACKAGES["RG"] for case in LONG_STEP_CASES})
 LONG_CASES.update({case: (6 * 3600, 3 * 3600) for case in LONG_STEP_CASES})
 RESTART_CASES.update({case: (9600, 9600, 9600) for case in LONG_STEP_CASES})  # 03:20 to 06:00, 8 steps of 1200 s
 # RGCPTHA with other time steps on one rank, NINT(config_dt / 90 s) microphysics calls a step (mpas_atmphys_driver_microphysics.F, n_microp):
-# RGCPTHADT1: 60 s, one call; 30 min, history every 15 min, the checkpoint at 00:16. RGCPTHADT20: 1200 s, 13 calls; RGCPDT20's phases
-AEROSOL_STEP_CASES = {"RGCPTHADT1": (("config_dt", "60.0"),), "RGCPTHADT20": (("config_dt", "1200.0"),)}
+# RGCPTHADT1: 60 s, one call; 30 min, history every 15 min, the checkpoint at 00:16. RGCPTHADT20: 1200 s, 13 calls; RGCPDT20's phases.
+# RGCPTHAS15: 15 s, one call; 10 min, history every 5 min, the checkpoint at 00:05:15
+AEROSOL_STEP_CASES = {"RGCPTHADT1": (("config_dt", "60.0"),), "RGCPTHADT20": (("config_dt", "1200.0"),),
+                      "RGCPTHAS15": (("config_dt", "15.0"),)}
 INTERVAL_CASES.update(AEROSOL_STEP_CASES)
 CASES.update({case: CASES["RGCPTHA"] for case in AEROSOL_STEP_CASES})
 RG_CASES += tuple(AEROSOL_STEP_CASES)
@@ -1112,8 +1114,8 @@ CP_CASES += tuple(AEROSOL_STEP_CASES)
 THOMPSON_CASES += tuple(AEROSOL_STEP_CASES)
 OPTION_CASES.update({case: OPTION_CASES["RGCPTHA"] for case in AEROSOL_STEP_CASES})
 RG_PACKAGES.update({case: RG_PACKAGES["RGCPTHA"] for case in AEROSOL_STEP_CASES})
-LONG_CASES.update({"RGCPTHADT1": (1800, 900), "RGCPTHADT20": (6 * 3600, 3 * 3600)})
-RESTART_CASES.update({"RGCPTHADT1": (840, 840, 840), "RGCPTHADT20": (9600, 9600, 9600)})  # 00:16 to 00:30, 03:20 to 06:00
+LONG_CASES.update({"RGCPTHADT1": (1800, 900), "RGCPTHADT20": (6 * 3600, 3 * 3600), "RGCPTHAS15": (600, 300)})
+RESTART_CASES.update({"RGCPTHADT1": (840, 840, 840), "RGCPTHADT20": (9600, 9600, 9600), "RGCPTHAS15": (285, 285, 285)})  # 00:16 to 00:30, 03:20 to 06:00
 SWAP_GIB.update({"RGIVP16": 16, "RGCPIVP16": 16})
 # The hourly radiation together with dynamics options at 600 s: RGIVDY has RGDYA's coefficients, RGCPIVDY RGCPDYA's coefficients
 # and step counts (DYN_CASES, whose phases they run: 6 h, the restart from 03:10, inside the interval)
