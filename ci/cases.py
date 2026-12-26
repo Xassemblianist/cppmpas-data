@@ -17,8 +17,10 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
 import tarfile
+import tempfile
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "rgcpf"))
@@ -1329,6 +1331,19 @@ CASES.update({"RGLSNDP4": CASES["RGL"], "RGCPLSNDP4": CASES["RGCPL"]})
 METIS_PARTITIONS["RGCPLSNDP4"] = METIS_DIR / "rgl.graph.info.part.4"
 SWAP_GIB["RGCPLSNDP4"] = 16
 
+# RGL60 (ci/rgl/README.md): RGL's package on a region cut out of the 60-km x1.163842 static file by MPAS-Limited-Area in each
+# trial (region file, SHA-256 of the static file and the graph file it writes): config_dt = 360 s as RG60's, a 3 h forecast
+# as RG60L's (history at 00:00 and 03:00, one restart at 01:36), no steps phase.
+REGION_CASES = {"RGL60": ("x1.163842.static.nc", "Name: rgl60\nType: circle\nPoint: 40.0, 20.0\nradius: 9000000.0\n",
+                          "cfa11f6d3340473ef5ff0108cc2e2e693612e134d366a5af0d7ef144f1a14d0f",
+                          "d836060a524665b87125ed8c6915936d60b0be977452dc12f65f2753cced3370")}
+CASES["RGL60"] = (7, "x1.163842_static.tar.gz", "rgl60.static.nc")
+RG_CASES += ("RGL60",)
+RG_PACKAGES["RGL60"] = ("rgl", "rgl60.graph.info")
+LBC_CASES["RGL60"] = (21600, LBC_CASES["RGL"][1][:2])
+LONG_CASES["RGL60"] = (3 * 3600, 3 * 3600)
+NO_STEPS_CASES += ("RGL60",)
+SWAP_GIB["RGL60"] = 24
 # JWDT (README.md): JW with another time step, six seconds per km of its 120-km mesh; the package has 450 s.
 TIME_STEP_CASES = {"JWDT": "720.0"}
 CASES["JWDT"] = CASES["JW"]
@@ -1487,6 +1502,30 @@ def extract_ugwp(downloads):
     marker.write_text("\n".join(tops_expected) + "\n")
 
 
+def cut_region(case, downloads, package):
+    """The static file and the graph file of a REGION_CASES case: MPAS-Limited-Area's create_region, unmodified."""
+    source_name, points, *sums = REGION_CASES[case]
+    _, archive, mesh = CASES[case]
+    with tempfile.TemporaryDirectory() as work:
+        work = Path(work)
+        with tarfile.open(downloads / make_mesh.CUT_ARCHIVES[0], "r:gz") as source:
+            source.extractall(work / "tool", filter="data")
+        tool, = (work / "tool").iterdir()
+        with tarfile.open(downloads / archive, "r:gz") as source:
+            for member in source.getmembers():
+                if member.isfile() and Path(member.name).name == source_name:
+                    with source.extractfile(member) as data, (work / source_name).open("xb") as out:
+                        shutil.copyfileobj(data, out)
+        (work / "region.pts").write_text(points)
+        subprocess.run([sys.executable, tool / "create_region", "region.pts", source_name], cwd=work, check=True,
+                       stdout=subprocess.DEVNULL)
+        for name, pinned in zip((mesh, RG_PACKAGES[case][1]), sums, strict=True):
+            digest = make_mesh.sha256(work / name)
+            if digest != pinned:
+                raise ValueError(f"{case}/{name} has SHA-256 {digest}, pinned {pinned}")
+            shutil.move(work / name, package / name)
+
+
 def stage_rg(case, downloads, package):
     """RG cases: the static (or grid) file and its graph partition file from NCAR's archive, the met file, and the
     case's ci/ package directory."""
@@ -1494,6 +1533,8 @@ def stage_rg(case, downloads, package):
     directory, graph = RG_PACKAGES[case]
     if case in FINE_CASES:
         make_mesh.make_mesh(downloads if case in make_mesh.CUT_POINTS else downloads / archive, case, package)
+    elif case in REGION_CASES:
+        cut_region(case, downloads, package)
     else:
         with tarfile.open(downloads / archive, "r:gz") as source:
             for member in source.getmembers():
@@ -1581,6 +1622,14 @@ def stage_rg(case, downloads, package):
         if case in LBC_CASES:  # the lbc phase to the end of the 6 h forecast
             path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
             path.write_text(set_nml(path.read_text(), "config_stop_time", "'2026-10-12_06:00:00'"))
+    if case in REGION_CASES:  # RGL's files under the region's name, the time step of its mesh, the boundaries to 06 UTC
+        name = CASES[case][2].split(".")[0]
+        for path in sorted([*package.glob("namelist.*"), *package.glob("streams.*")]):
+            path.write_text(re.sub(r"\brgl\.", f"{name}.", path.read_text()))
+        path = package / "namelist.atmosphere"
+        path.write_text(set_nml(path.read_text(), "config_dt", "360.0"))
+        path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
+        path.write_text(set_nml(path.read_text(), "config_stop_time", "'2026-10-12_06:00:00'"))
     if case in LBC_SOUNDING_CASES:  # the lbc phase to the end of the 6 h forecast
         path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
         path.write_text(set_nml(path.read_text(), "config_stop_time", "'2026-10-12_06:00:00'"))
@@ -2263,6 +2312,7 @@ def stage_lbc(case, trial, package, init_file, atm_text, package_streams, foreca
     every config_fg_interval seconds (mpas_init_atm_cases.F:301-361), writing the 'lbc' stream at the same interval.
     Checks that its times cover the forecast and that the forecast's lbc_in stream reads exactly those files."""
     every, mets = LBC_CASES[case]
+    lbc_seconds = -(-forecast_seconds // every) * every  # the boundary time at or after the forecast's end
     run = trial / LBC_PHASE
     run.mkdir()
     (run / init_file).symlink_to(Path("..") / "init" / init_file)
@@ -2275,9 +2325,9 @@ def stage_lbc(case, trial, package, init_file, atm_text, package_streams, foreca
     stop = datetime.strptime(nml_value(text, "config_stop_time"), "%Y-%m-%d_%H:%M:%S")
     if (int(nml_value(text, "config_init_case")) != 9 or int(nml_value(text, "config_fg_interval")) != every
             or nml_value(text, "config_start_time") != stamp_of(start)
-            or stop != start + timedelta(seconds=forecast_seconds)):
+            or stop != start + timedelta(seconds=lbc_seconds)):
         raise ValueError(f"{case} lbc namelist must be case 9 every {every} s from the forecast start to its end")
-    times = [start + timedelta(seconds=s) for s in range(0, forecast_seconds + 1, every)]
+    times = [start + timedelta(seconds=s) for s in range(0, lbc_seconds + 1, every)]
     if [name for _, name in mets] != [nml_value(text, "config_met_prefix") + ":" + stamp_of(m)[:13] for m in times]:
         raise ValueError(f"{case} first-guess files do not match the lbc times")
     streams = ET.parse(run / "streams.init_atmosphere").getroot()

@@ -55,3 +55,11 @@ Phases of a trial (`ci/cases.py`): `init` (case 7, writes `rgl.init.nc`), `lbc` 
 initdump streams, reading the first two lbc files) and `forecast` (24 h with the generated streams: history every
 6 h, diagnostics every 3 h, the restart at the end). Both model runs link the lbc phase's files. The first-guess
 files are not copied into the published package (their SHA-256 are in `provenance.json`, `lbc_first_guess_sha256`).
+
+## RGL60: a larger region
+
+RGL60 is RGL's recipe on a region of 74554 cells (224402 edges, 149849 vertices), cut by the same tool out of NCAR's 60-km
+`x1.163842.static.nc` (RG60's archive): a circle of 9000 km around 40 N, 20 E. Each trial cuts it and checks the SHA-256 of both
+files the tool writes (`REGION_CASES` in `ci/cases.py`). Changes from RGL: `config_dt = 360`, as RG60's, the boundaries at 00 and
+06 UTC, no steps phase, and a 3 h forecast as RG60L's: history at 00:00 and 03:00, diagnostics at the same times, one restart at 01:36.
+It shows the port on a limited area of many more cells than RGL's 3621.
