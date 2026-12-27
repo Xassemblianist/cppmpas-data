@@ -109,6 +109,22 @@ class Scripts(unittest.TestCase):
             self.assertEqual((len(points), sorted(m["nEdgesOnCell"])), (cells, [5] * 12 + [6] * (cells - 12)))
             self.assertAlmostEqual(m["areaCell"].sum(), 4 * np.pi, 11)
 
+        for parts, cells in ((3, 92), (5, 252)):  # odd: no refinement of the 12 cells gives them
+            points = icosahedron.cut(corners, parts)
+            m = icosahedron.build(points)
+            self.assertEqual((len(points), sorted(m["nEdgesOnCell"])), (cells, [5] * 12 + [6] * (cells - 12)))
+            self.assertEqual(points[:12].tobytes(), icosahedron.unit(corners).tobytes())
+            for name in ("areaCell", "areaTriangle"):
+                self.assertAlmostEqual(m[name].sum(), 4 * np.pi, 11)
+            self.assertGreater((m["kiteAreasOnVertex"] / m["areaTriangle"][:, None]).min(), 0.3)  # every vertex lies inside its triangle
+            w = np.zeros((len(m["dcEdge"]),) * 2)
+            for e, k in enumerate(m["nEdgesOnEdge"]):
+                w[e, m["edgesOnEdge"][e, :k] - 1] = m["weightsOnEdge"][e, :k]
+            w *= m["dcEdge"][:, None] / m["dvEdge"]
+            self.assertLess(np.abs(w + w.T).max(), 1e-14)  # the Coriolis term does no work (Thuburn et al. 2009)
+            self.assertAlmostEqual(m["dcEdge"].min() * 6371229.0, float(cases.TINY_MESHES[cells]), 0)
+            self.assertEqual(icosahedron.nearest(points, points).tolist(), list(range(cells)))
+
     def test_coarse_cases(self):
         """Both suites, both ends of the time step, and lengths that are whole steps; the inputs of every case are known to inputs.sh."""
         inputs = (CI / "inputs.sh").read_text()

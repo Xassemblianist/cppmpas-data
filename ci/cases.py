@@ -1396,14 +1396,16 @@ CP_CASES += ("RGCP480",)
 THOMPSON_CASES += ("RGCP480",)
 # The meshes x1.2562 was refined from (ci/rg12/README.md): its first 642, 162, 42 and 12 cells. ci/rg12/icosahedron.py writes them as a grid
 # file; the phase `operators` (init_atmosphere's case 2) computes MPAS's operators on it; the static file has those and the surface fields
-# of the same cells. By the number of cells: config_len_disp, the mesh's nominalMinDc
+# of the same cells. 252 and 92 cells: the icosahedron's edges cut into 5 and 3 parts, the surface of the nearest cells; the remainder of
+# their cells by 4 is 0. By the number of cells: config_len_disp, the mesh's nominalMinDc
 TINY_SOURCE = ("x1.2562_static.tar.gz", "x1.2562.static.nc")
-TINY_MESHES = {642: "838185.1", 162: "1717888.2", 42: "3526948.6", 12: "7053897.7"}
+TINY_MESHES = {642: "838185.1", 252: "1264517.1", 162: "1717888.2", 92: "2232513.0", 42: "3526948.6", 12: "7053897.7"}
 OPERATORS_PHASE = "operators"
-# Either suite: RG<cells> and RGCP<cells> at 1800 s, <case>S<seconds> with another step. 12 cells have 300 s for the short end, because MPAS is not
-# stable there with 15 s (README). RGRE12C: 12 cells at 1200 s with RGRE's option
+# Either suite: RG<cells> and RGCP<cells> at 1800 s, <case>S<seconds> with another step. 12 cells have 300 s beside 15 s, because MPAS is not
+# stable there with 15 s, though it runs to the end (README). RGRE12C: 12 cells at 1200 s with RGRE's option
 COARSE_CASES = {f"{suite}{cells}{'' if dt == 1800 else f'S{dt}'}": (suite, cells, dt) for suite in ("RG", "RGCP")
-                for cells, dt in ((480, 15), (480, 1200), (642, 1800), (162, 1800), (42, 15), (42, 1800), (12, 300), (12, 1800))}
+                for cells, dt in ((480, 15), (480, 1200), (642, 1800), (252, 15), (252, 1800), (162, 1800), (92, 1800), (42, 15), (42, 1800),
+                                  (12, 15), (12, 300), (12, 1800))}
 COARSE_CASES["RGRE12C"] = ("RG", 12, 1200)
 OPTION_CASES["RGRE12C"] = (("config_microp_re", "true"),)
 TINY_CASES = {case: cells for case, (_, cells, _) in COARSE_CASES.items() if cells in TINY_MESHES}
@@ -2985,7 +2987,9 @@ def make_increments(trial):
 
 
 def icosahedron(*args):
-    subprocess.run([sys.executable, str(CI_DIR / "rg12" / "icosahedron.py"), *map(str, args)], check=True)
+    # numpy takes other sines and tangents on a CPU with AVX-512, with other last digits: the mesh must not depend on the runner
+    wide = "AVX512F AVX512CD AVX512_SKX AVX512_CLX AVX512_CNL AVX512_ICL AVX512_SPR"
+    subprocess.run([sys.executable, str(CI_DIR / "rg12" / "icosahedron.py"), *map(str, args)], check=True, env={**os.environ, "NPY_DISABLE_CPU_FEATURES": wide})
 
 
 def before_phase(trial, phase):

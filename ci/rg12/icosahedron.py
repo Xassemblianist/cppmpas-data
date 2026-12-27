@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A spherical Voronoi mesh in MPAS's grid format (unit sphere) from cell centres.
-    icosahedron.py grid STATIC GRID CELLS   the first CELLS cells of an NCAR icosahedral mesh: a coarser mesh it was refined from (12, 42, 162, 642)
-    icosahedron.py static STATIC JW OUT     the static file: geometry and operators from init_atmosphere's JW output on GRID, the surface from STATIC's
-                                            cells of the same numbers
+    icosahedron.py grid STATIC GRID CELLS   12, 42, 162, 642: the first CELLS cells of an NCAR icosahedral mesh, a coarser mesh it was refined from.
+                                            10 m^2 + 2 with an odd m > 1 (92, 252, ...): the edges between its first 12 cells cut into m parts
+    icosahedron.py static STATIC JW OUT     the static file: geometry and operators from init_atmosphere's JW output on GRID, the surface from the nearest
+                                            cells of STATIC (the same cells where the mesh is made of them)
     icosahedron.py check STATIC             the construction against NCAR's own geometry on all its cells"""
 import sys
 
@@ -124,6 +125,21 @@ def build(cells):
     return m
 
 
+def cut(corners, m):
+    """The 10 m^2 + 2 points of the icosahedron with every edge cut into m equal parts, on the sphere: the corners, the edges' points, the faces'."""
+    faces = hull(corners)
+    edges = sorted({pair for a, b, c in faces for pair in ((a, b), (a, c), (b, c))})
+    points = [corners]
+    points += [(corners[a] * (m - i) + corners[b] * i)[None] for a, b in edges for i in range(1, m)]
+    points += [(corners[a] * (m - i - j) + corners[b] * i + corners[c] * j)[None] for a, b, c in faces for i in range(1, m) for j in range(1, m - i)]
+    return unit(np.concatenate(points))
+
+
+def nearest(points, cells):
+    """The number of the nearest cell to each point, the lowest of equal ones. Without a matrix product, whose last digits depend on the CPU."""
+    return np.array([np.argmax(cells[:, 0] * p[0] + cells[:, 1] * p[1] + cells[:, 2] * p[2]) for p in points])
+
+
 def centres(data):
     return unit(np.stack([np.asarray(data[x][:], "f8") for x in ("xCell", "yCell", "zCell")], 1))
 
@@ -135,9 +151,11 @@ SURFACE = ("ter landmask ivgtyp isltyp snoalb soiltemp greenfrac shdmin shdmax a
 def write_grid(static, out, count):
     count = int(count)
     with nc.Dataset(static) as s:
-        m = build(centres(s)[:count])
-        if sorted(m["nEdgesOnCell"]) != [5] * 12 + [6] * (count - 12):
-            raise ValueError(f"the first {count} cells of {static} are not an icosahedral mesh")
+        parts = round(((count - 2) / 10) ** 0.5)
+        odd = parts > 1 and parts % 2 == 1 and 10 * parts ** 2 + 2 == count
+        m = build(cut(centres(s)[:12], parts) if odd else centres(s)[:count])
+        if len(m["areaCell"]) != count or sorted(m["nEdgesOnCell"]) != [5] * 12 + [6] * (count - 12):
+            raise ValueError(f"{count} cells from {static} are not an icosahedral mesh")
         with nc.Dataset(out, "w", format="NETCDF3_64BIT_OFFSET") as g:
             g.setncatts({"on_a_sphere": "YES", "sphere_radius": 1.0, "is_periodic": "NO", "mesh_spec": "1.0", "Conventions": "MPAS", "file_id": "icosahedron"})
             most = int(m["nEdgesOnCell"].max())
@@ -154,7 +172,7 @@ def write_static(static, jw, out):
     with nc.Dataset(static) as s, nc.Dataset(jw) as j, nc.Dataset(out, "w", format="NETCDF3_64BIT_DATA") as g:
         for x in (s, j, g):
             x.set_auto_maskandscale(False)
-        pick = slice(len(j.dimensions["nCells"]))
+        pick = nearest(centres(j), centres(s))
         g.setncatts({k: s.getncattr(k) for k in s.ncattrs() if not k.startswith("config_") and k not in ("file_id", "parent_id", "history", "git_version")})
         g.sphere_radius = j.sphere_radius
         for d, dim in s.dimensions.items():
