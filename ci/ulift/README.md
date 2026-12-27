@@ -18,12 +18,33 @@ Defined and staged with stand-in inputs; **none of these cases has run yet**. De
 have run, and the checkpoint at the end holds the whole state. They show the port on that many cells; the weather's branches are the
 other cases' business. They do not show a later hour of such a mesh.
 
-**One trial a job.** Two trials of these do not fit in 355 minutes or on the disk (`ONE_TRIAL_CASES`). A release of one trial is a reference only
-together with a second one from the other CPU vendor and a `refcompare` run of the two without a difference.
+**One trial a job: the rule.** RG30, RG30P4, RGL30, RGVRH and RGCPVRH run one trial a job, not two: two do not fit in 355 minutes or on the disk
+(`ONE_TRIAL_CASES`). No check of CPPMPAS is lifted on such a case, in the precision concerned, before all of this holds:
 
-**Before the first run.** `x1.2562_static.tar.gz` and `x1.655362_static.tar.gz` have to be uploaded to the `inputs` release, and the second one's
-SHA-256 added to `ci/upstream.sha256` (without it `ci/inputs.sh` stops). RGL30's first start stops with the SHA-256 of its two files, which
-then replace the two `None` in `REGION_CASES`.
+1. the release of the Intel run (`-001`) and the release of the AMD run (`-002`) both exist, each with its CPU model in the provenance;
+2. a `refcompare` run of the two has ended with 0 differences, and its run number is in this file;
+3. CPPMPAS matches the reference bit for bit.
+
+One release alone, two of the same CPU vendor, or a pair with a difference is no reference. Every other case keeps two trials a job.
+
+**Before the first run.** After 1.3.0 is out, the manager uploads the two static files to the `inputs` release. Sources: `ci/upstream.tsv`;
+SHA-256: `ci/upstream.sha256`. In an empty directory, with this repository's root in `$DATA`:
+
+```bash
+set -euo pipefail
+base=https://www2.mmm.ucar.edu/projects/mpas/atmosphere_meshes
+for f in x1.2562_static.tar.gz x1.655362_static.tar.gz; do    # 1,387,702 and 387,133,129 bytes
+  curl -fL --retry 20 --retry-all-errors -C - --speed-limit 20000 --speed-time 30 -O "$base/$f"
+  grep "  $f\$" "$DATA/ci/upstream.sha256" | sha256sum -c -
+done
+gh release upload inputs x1.2562_static.tar.gz x1.655362_static.tar.gz --repo Xassemblianist/cppmpas-data
+gh release view inputs --repo Xassemblianist/cppmpas-data --json assets \
+  -q '.assets[] | select(.name | test("x1.(2562|655362)_static")) | [.name, .size, .digest] | @tsv'
+```
+
+The digests of the last command are the two SHA-256. NCAR's server is slow and stalls; the download resumes. RGL30's first start stops with the
+SHA-256 of its two files, which then replace the two `None` in `REGION_CASES`.
 
 **Memory (derived, not measured).** RG60L used 20.7 to 21.4 GiB in FP32 and RG60 36.5 to 37.7 GiB in FP64 on 163,842 cells; four times the
-cells need about 80 and 145 GiB. A runner has 13 GiB for the model and room for 76 GiB of swap: 30 km fits in FP32 only.
+cells need about 80 and 145 GiB. A runner has 13 GiB for the model and room for 76 GiB of swap: 30 km fits in FP32 only. FP64 at 30 km
+stays refused: it needs a machine with 192 GB, and there is none now.
