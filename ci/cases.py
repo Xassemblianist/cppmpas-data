@@ -1394,21 +1394,34 @@ RG_CASES += tuple(MESH_CASES)
 RG_PACKAGES.update({case: ("rg60", f"{mesh}.graph.info") for case, (mesh, _, _) in MESH_CASES.items()})
 CP_CASES += ("RGCP480",)
 THOMPSON_CASES += ("RGCP480",)
-# RGRE12C: RG480 at 1200 s with RGRE's option on the 12 cells of the icosahedron (ci/rg12/README.md). ci/rg12/icosahedron.py takes the 12 pentagons of
-# x1.2562.static.nc as the cells of a grid file; the phase `operators` (init_atmosphere's case 2) computes MPAS's operators on it; the
-# static file has those and the surface fields of the same 12 cells
-TINY_CASES = {"RGRE12C": ("x1.2562_static.tar.gz", "x1.2562.static.nc", "x1.12")}
+# The meshes x1.2562 was refined from (ci/rg12/README.md): its first 642, 162, 42 and 12 cells. ci/rg12/icosahedron.py writes them as a grid
+# file; the phase `operators` (init_atmosphere's case 2) computes MPAS's operators on it; the static file has those and the surface fields
+# of the same cells. By the number of cells: config_len_disp, the mesh's nominalMinDc
+TINY_SOURCE = ("x1.2562_static.tar.gz", "x1.2562.static.nc")
+TINY_MESHES = {642: "838185.1", 162: "1717888.2", 42: "3526948.6", 12: "7053897.7"}
 OPERATORS_PHASE = "operators"
-for _case, (_archive, _source, _mesh) in TINY_CASES.items():
-    MESH_CASES[_case] = (_mesh, "1200.0", "7053897.7")
-    CASES[_case] = (7, _archive, f"{_mesh}.static.nc")
+# Either suite: RG<cells> and RGCP<cells> at 1800 s, <case>S<seconds> with another step. 12 cells have 300 s for the short end, because MPAS is not
+# stable there with 15 s (README). RGRE12C: 12 cells at 1200 s with RGRE's option
+COARSE_CASES = {f"{suite}{cells}{'' if dt == 1800 else f'S{dt}'}": (suite, cells, dt) for suite in ("RG", "RGCP")
+                for cells, dt in ((480, 15), (480, 1200), (642, 1800), (162, 1800), (42, 15), (42, 1800), (12, 300), (12, 1800))}
+COARSE_CASES["RGRE12C"] = ("RG", 12, 1200)
+OPTION_CASES["RGRE12C"] = (("config_microp_re", "true"),)
+TINY_CASES = {case: cells for case, (_, cells, _) in COARSE_CASES.items() if cells in TINY_MESHES}
+# config_dt: the forecast, its history and its checkpoint, the restart run. 15 s: the second radiation call is in the step that starts at
+# 00:30, after the checkpoint
+COARSE_RUNS = {15: (3600, 1800, 1500, 2100), 300: (6 * 3600, 3 * 3600, 11100, 10500), 1200: (6 * 3600, 3 * 3600, 12000, 9600), 1800: (6 * 3600, 3 * 3600, 12600, 9000)}
+for _case, (_suite, _cells, _dt) in COARSE_CASES.items():
+    _mesh, _length = (f"x1.{_cells}", TINY_MESHES[_cells]) if _case in TINY_CASES else MESH_CASES["RG480"][::2]
+    MESH_CASES[_case] = (_mesh, f"{_dt}.0", _length)
+    CASES[_case] = (7, TINY_SOURCE[0], f"{_mesh}.static.nc")
     RG_CASES += (_case,)
     RG_PACKAGES[_case] = ("rg60", f"{_mesh}.graph.info")
-    OPTION_CASES[_case] = (("config_microp_re", "true"),)
-    LONG_CASES[_case] = (6 * 3600, 3 * 3600)
-    RESTART_CASES[_case] = (9600, 9600, 9600)  # 03:20 to 06:00, 8 steps
-LONG_CASES.update({case: (6 * 3600, 3 * 3600) for case in ("RG480", "RGCP480")})
-RESTART_CASES.update({case: (9000, 9000, 9000) for case in ("RG480", "RGCP480")})  # 03:30 to 06:00, 5 steps
+    if _suite == "RGCP":
+        CP_CASES += (_case,)
+        THOMPSON_CASES += (_case,)
+for _case, _dt in {**{case: dt for case, (_, _, dt) in COARSE_CASES.items()}, "RG480": 1800, "RGCP480": 1800}.items():
+    LONG_CASES[_case], FORECAST_RESTART_SECONDS[_case] = COARSE_RUNS[_dt][:2], COARSE_RUNS[_dt][2]
+    RESTART_CASES[_case] = (COARSE_RUNS[_dt][3],) * 3
 # Short runs of large meshes, one trial a job: the second radiation call is in the step that starts at 00:30, and one more step
 # uses its tendencies. History at 00:00, diagnostics and the stream `fin` (FIN_FIELDS) at the start and at the end, one checkpoint
 # at the end. RG30 and RGL30: 12 steps of 180 s; RGVRH and RGCPVRH: 14 steps of 150 s
@@ -1852,13 +1865,13 @@ def stage_rg(case, downloads, package):
         with tarfile.open(downloads / archive, "r:gz") as source:
             for member in source.getmembers():
                 name = Path(member.name).name
-                if member.isfile() and name in ({mesh, graph} if case not in TINY_CASES else {TINY_CASES[case][1]}):
+                if member.isfile() and name in ({mesh, graph} if case not in TINY_CASES else {TINY_SOURCE[1]}):
                     with source.extractfile(member) as data, (package / flat_name(name)).open("xb") as out:
                         shutil.copyfileobj(data, out)
     if case in make_mesh.ROTATED:
         make_mesh.rotate_mesh(downloads / make_mesh.TOOLS_ARCHIVE, case, package / mesh)
     if case in TINY_CASES:
-        mesh = TINY_CASES[case][1]
+        mesh = TINY_SOURCE[1]
     if not (package / mesh).is_file():
         raise ValueError(f"{archive} lacks the static file {mesh}")
     shutil.copyfile(downloads / RG_MET[0], package / flat_name(met_name(case)))
@@ -2679,13 +2692,14 @@ def prepare_one(case, downloads, build, trial):
                                  "start_time": stamp_of(restart_start),
                                  "input_restart": expand(restart_template, restart_start)})
     if case in TINY_CASES:
-        plan.update(phases=[OPERATORS_PHASE] + list(plan_phases(plan)), operators={"source": TINY_CASES[case][1]})
+        name = f"x1.{TINY_CASES[case]}"
+        plan.update(phases=[OPERATORS_PHASE] + list(plan_phases(plan)), operators={"source": TINY_SOURCE[1], "output": f"{name}.jw.nc"})
         operators = trial / OPERATORS_PHASE
         operators.mkdir()
-        for name in ("namelist.init_atmosphere", "streams.init_atmosphere"):
-            shutil.copyfile(CI_DIR / "rg12" / name, operators / name)
-        icosahedron("grid", package / TINY_CASES[case][1], package / "x1.12.grid.nc")
-        (operators / "x1.12.grid.nc").symlink_to(Path("..") / "package" / "x1.12.grid.nc")
+        for path in ("namelist.init_atmosphere", "streams.init_atmosphere"):
+            (operators / path).write_text((CI_DIR / "rg12" / path).read_text().replace("x1.12.", f"{name}."))
+        icosahedron("grid", package / TINY_SOURCE[1], package / f"{name}.grid.nc", TINY_CASES[case])
+        (operators / f"{name}.grid.nc").symlink_to(Path("..") / "package" / f"{name}.grid.nc")
     if case in LBC_CASES:
         phases = ["init", LBC_PHASE] + [p for p in plan_phases(plan) if p != "init"]
         if case in STATIC_CASES:  # the init reads the static phase's file, so the lbc phase follows it in place
@@ -2983,7 +2997,7 @@ def before_phase(trial, phase):
     plan = json.loads((trial / "plan.json").read_text())
     phases = plan_phases(plan)
     if plan.get("operators") and phase == "init":
-        icosahedron("static", trial / "package" / plan["operators"]["source"], trial / OPERATORS_PHASE / "x1.12.jw.nc",
+        icosahedron("static", trial / "package" / plan["operators"]["source"], trial / OPERATORS_PHASE / plan["operators"]["output"],
                     trial / "package" / plan["mesh"])
     if plan.get("iau") and IAU_PHASE in phases and phases.index(phase) == phases.index(IAU_PHASE) + 1:
         make_increments(trial)  # after the iau phase's init, before the first model run

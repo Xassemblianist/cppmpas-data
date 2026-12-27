@@ -1,30 +1,68 @@
-# RGRE12C: a real-data case on 12 cells
+# Real-data cases on 642, 162, 42 and 12 cells, and other steps at 480 km
 
-RG60's package (`mesoscale_reference`) with `config_dt` 1200 s and RGRE's `config_microp_re = true`: steps 0-10, 6 h, a restart from 03:20, on the 12 cells of the icosahedron, one rank. It is the smallest global mesh MPAS's mesh family has: the sizes
-are 10 * 4^n + 2 (12, 42, 162, 642, 2562). **It has not run on GitHub yet.**
+RG60's package (`ci/rg60`) on the coarse end of MPAS's icosahedral meshes. **None has run on GitHub yet.** Definitions: `COARSE_CASES` in `ci/cases.py`.
+
+| Cells, nominalMinDc | `mesoscale_reference` | `convection_permitting` | `config_dt` |
+| --- | --- | --- | --- |
+| 2562 (NCAR's x1.2562), 480 km | RG480S15, RG480S1200 | RGCP480S15, RGCP480S1200 | 15 s, 1200 s; 1800 s: RG480, RGCP480 (`ci/ulift`) |
+| 642, 838 km | RG642 | RGCP642 | 1800 s |
+| 162, 1718 km | RG162 | RGCP162 | 1800 s |
+| 42, 3527 km | RG42S15, RG42 | RGCP42S15, RGCP42 | 15 s, 1800 s |
+| 12, 7054 km | RG12S300, RG12 | RGCP12S300, RGCP12 | 300 s, 1800 s |
+| 12 | RGRE12C: `config_microp_re = true` | | 1200 s |
+
+One rank, both precisions, each with steps 0-10, a forecast and a restart run:
+
+| `config_dt` | Forecast | Restart run |
+| --- | --- | --- |
+| 15 s | 1 h, 240 steps; the second radiation call is in step 121 | from 00:25, 140 steps |
+| 300 s | 6 h, 72 steps, radiation in every sixth | from 03:05, 35 steps |
+| 1200 s | 6 h, 18 steps | from 03:20, 8 steps |
+| 1800 s | 6 h, 12 steps, radiation in every one | from 03:30, 5 steps |
+
+**Why not 15 s on 12 cells.** MPAS does not stop there, but it is not stable. The largest |u|, in m/s, with MPAS in FP64 on a workstation:
+
+| Cells, `config_dt` | `mesoscale_reference` | `convection_permitting` |
+| --- | --- | --- |
+| 12, 15 s | 84 after 30 min, up to 512 within 1 h | 84 after 30 min, up to 439 within 1 h |
+| 12, 60 s | below 80 for 4 h | 141 after 2 h, 402 after 4 h |
+| 12, 120 s | below 80 for 6 h | 71 after 3 h, 193 after 6 h |
+| 12, 300 s and 600 s | below 80 for 12 h | below 80 for 12 h |
+| 12, 1200 s and 1800 s | below 80 for 24 h | below 80 for 24 h |
+| 42, 162, 642; 15 s | below 100 for 1 h | below 100 for 1 h |
+
+So 300 s is the shortest step tried on 12 cells that is stable with both suites, and 15 s runs from 42 cells up.
 
 MPAS 8.4.2 asks for no smallest number of cells. A limited area cannot be this small: MPAS-Limited-Area puts 8 layers of boundary cells
 around the region (`limited_area.py:15,105`), and MPAS's boundary code assumes 2 + 5 (`mpas_atm_boundaries.F:35-38`).
 
-## The mesh file
+## The mesh files
 
-1. `icosahedron.py grid`: the 12 cells with 5 edges of NCAR's x1.2562.static.nc are the corners of the icosahedron that mesh was refined
-   from. Their Voronoi mesh on the unit sphere is written as a grid file (30 edges, 20 vertices, `dcEdge` 7054 km on the Earth).
+NCAR's coarsest mesh in `ci/upstream.tsv` is x1.2562. It numbers its cells by refinement: its first 12, 42, 162 and 642 cells form the coarser icosahedral meshes, so
+every cell of these is one of NCAR's.
+
+1. `icosahedron.py grid STATIC GRID CELLS`: the first CELLS cells of x1.2562.static.nc are the cell centres. Their Voronoi mesh on the unit sphere is
+   written as a grid file. It stops unless the mesh is closed, with 12 cells of 5 edges and the others of 6.
 2. Phase `operators`: MPAS's init_atmosphere, case 2 (Jablonowski-Williamson), reads the grid file, scales it to the Earth and computes
    `deriv_two`, `cell_gradient_coef_x`, `cell_gradient_coef_y` and the other mesh fields (`mpas_init_atm_cases.F:664-665`). Its atmosphere is not used.
 3. `icosahedron.py static`: the static file, with those mesh fields and, for terrain, land use, soil and the orographic statistics, the values
-   x1.2562.static.nc has at the same 12 cells. They are the statistics of 480-km cells, not of 7000-km ones. `defc_a` and `defc_b` are left out:
+   x1.2562.static.nc has at the same cells. They are the statistics of 480-km cells, not of larger ones. `defc_a` and `defc_b` are left out:
    no source file of MPAS 8.4.2 names them.
 
-Then `init` (case 7, the GFS file of RG) and the model runs, as for RG480. `config_len_disp` is the mesh's `nominalMinDc`.
+Then `init` (case 7, the GFS file of RG) and the model runs, as for RG480. `config_len_disp` is the mesh's `nominalMinDc`, its smallest `dcEdge`.
+The jobs make all of this from the pinned x1.2562_static.tar.gz; nothing is uploaded.
 
-`icosahedron.py check x1.2562.static.nc` (needs scipy) builds NCAR's mesh from its cell centres: `dcEdge`, `dvEdge` and `areaCell`
+`icosahedron.py check x1.2562.static.nc` builds NCAR's own mesh from its cell centres: `dcEdge`, `dvEdge` and `areaCell`
 agree to 3e-6 of their value and `weightsOnEdge` to 5e-7 (NCAR's file is in single precision).
 
-## What it shows
+## What the runs show, and what they do not
 
-The physics loops on fewer than 18 cells, with an option outside the suite's defaults. A forecast on 12 cells says nothing about weather.
-
-Rehearsed on a workstation with MPAS 8.4.2 in FP64: the two trials are identical, and CPPMPAS 1.2.2 matches the forecast and the restart run in every variable.
-MPAS's restart run does not equal its own unbroken forecast (as in RGR; recorded in `continuity.txt`); with 1800 s and a restart from 03:30 the two were equal.
-CPPMPAS 1.3.0 refuses the case twice: fewer than 18 cells with an option off the suite's defaults, and cells wider than 240 km.
+- **Vector remainders of the cells.** Icosahedral meshes made by cutting each edge into m parts have 10 m^2 + 2 cells. FP32 loops have four lanes: the
+  remainder by 4 is 2 for every even m (42, 162, 642, 2562, 10242, and NCAR's others) and **0 for odd m**: 12, and 92, 252, 492, ... FP64 loops have two lanes, remainder always 0.
+  So 12 is not like the others, and no whole mesh of 18 or more cells with remainder 0 has run in FP32. Such counts have run as blocks of
+  RGNP3 to RGNP48 and RGCPNP2 to RGCPNP48 with the suites' defaults.
+- **Fewer than 18 cells**: one loop of `mpas_to_physics` has another form there. Only 12 is below 18.
+- **Steps**: no case has 12 cells with less than 300 s, 162 or 642 cells with another step than 1800 s, or 1200 s on fewer than 2562 cells with the suites' own options
+  (RGRE12C has one other).
+- **Cell size**: a search of CPPMPAS's port of the physics for comparisons with the cell size found none above 240 km, so 480 to 7054 km take the same paths.
+- A forecast on these meshes says nothing about weather.

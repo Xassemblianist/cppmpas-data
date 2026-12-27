@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A spherical Voronoi mesh in MPAS's grid format (unit sphere) from cell centres.
-    icosahedron.py grid STATIC GRID       the 12 cells with 5 edges of an NCAR icosahedral mesh (the icosahedron it was refined from)
-    icosahedron.py static STATIC JW OUT   the static file: geometry and operators from init_atmosphere's JW output on GRID, the surface from STATIC's 12 cells
-    icosahedron.py check STATIC           the construction against NCAR's own geometry on all its cells (needs scipy)"""
-from itertools import combinations
+    icosahedron.py grid STATIC GRID CELLS   the first CELLS cells of an NCAR icosahedral mesh: a coarser mesh it was refined from (12, 42, 162, 642)
+    icosahedron.py static STATIC JW OUT     the static file: geometry and operators from init_atmosphere's JW output on GRID, the surface from STATIC's
+                                            cells of the same numbers
+    icosahedron.py check STATIC             the construction against NCAR's own geometry on all its cells"""
 import sys
 
 import netCDF4 as nc
@@ -31,16 +31,18 @@ def lonlat(p):
 
 
 def hull(p):
-    """The triangles with every other point on one side."""
-    if len(p) > 100:
-        from scipy.spatial import ConvexHull
-        return ConvexHull(p).simplices
-    found = []
-    for t in combinations(range(len(p)), 3):
-        side = np.delete((p - p[t[0]]) @ np.cross(p[t[1]] - p[t[0]], p[t[2]] - p[t[0]]), t)
-        if (side > 0).all() or (side < 0).all():
-            found.append(t)
-    return found
+    """The triangles with every other point on one side; the corners of one are among the 12 points nearest to each other."""
+    found = set()
+    for i in range(len(p)):
+        near = np.argsort(-(p @ p[i]), kind="stable")[1:13]
+        j, k = (near[x] for x in np.triu_indices(len(near), 1))
+        side = np.cross(p[j] - p[i], p[k] - p[i]) @ (p - p[i]).T
+        rows = np.arange(len(j))
+        for sign in (1, -1):
+            other = sign * side
+            other[rows, i] = other[rows, j] = other[rows, k] = 1
+            found.update(tuple(sorted((i, int(j[r]), int(k[r])))) for r in np.flatnonzero((other > 0).all(axis=1)))
+    return sorted(found)
 
 
 def build(cells):
@@ -130,12 +132,17 @@ SURFACE = ("ter landmask ivgtyp isltyp snoalb soiltemp greenfrac shdmin shdmax a
            "oa1 oa2 oa3 oa4 ol1 ol2 ol3 ol4").split()
 
 
-def write_grid(static, out):
+def write_grid(static, out, count):
+    count = int(count)
     with nc.Dataset(static) as s:
-        m = build(centres(s)[np.asarray(s["nEdgesOnCell"][:]) == 5])
+        m = build(centres(s)[:count])
+        if sorted(m["nEdgesOnCell"]) != [5] * 12 + [6] * (count - 12):
+            raise ValueError(f"the first {count} cells of {static} are not an icosahedral mesh")
         with nc.Dataset(out, "w", format="NETCDF3_64BIT_OFFSET") as g:
             g.setncatts({"on_a_sphere": "YES", "sphere_radius": 1.0, "is_periodic": "NO", "mesh_spec": "1.0", "Conventions": "MPAS", "file_id": "icosahedron"})
-            sizes = {"nCells": 12, "nEdges": 30, "nVertices": 20, "maxEdges": 5, "maxEdges2": 10, "TWO": 2, "vertexDegree": 3}
+            most = int(m["nEdgesOnCell"].max())
+            sizes = {"nCells": count, "nEdges": 3 * count - 6, "nVertices": 2 * count - 4, "maxEdges": most, "maxEdges2": 2 * most, "TWO": 2,
+                     "vertexDegree": 3}
             for d, k in sizes.items():
                 g.createDimension(d, k)
             g.createDimension("Time", None)
@@ -147,7 +154,7 @@ def write_static(static, jw, out):
     with nc.Dataset(static) as s, nc.Dataset(jw) as j, nc.Dataset(out, "w", format="NETCDF3_64BIT_DATA") as g:
         for x in (s, j, g):
             x.set_auto_maskandscale(False)
-        pick = np.asarray(s["nEdgesOnCell"][:]) == 5
+        pick = slice(len(j.dimensions["nCells"]))
         g.setncatts({k: s.getncattr(k) for k in s.ncattrs() if not k.startswith("config_") and k not in ("file_id", "parent_id", "history", "git_version")})
         g.sphere_radius = j.sphere_radius
         for d, dim in s.dimensions.items():

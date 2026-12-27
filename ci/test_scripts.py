@@ -3,6 +3,7 @@
 """The rules of the reference scripts on made-up files, without MPAS: python3 ci/test_scripts.py (needs netCDF4)."""
 import copy
 from datetime import datetime, timedelta
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -101,6 +102,66 @@ class Scripts(unittest.TestCase):
             self.assertAlmostEqual(m[name].sum(), 4 * np.pi, 12)
         with self.assertRaises(ValueError):
             icosahedron.build(icosahedron.unit(np.array([(a, b, c) for a in (1, -1) for b in (1, -1) for c in (1, -1)], "f8")))  # squares
+        points = corners
+        for cells in (42, 162):  # refined as NCAR's meshes are: the old cells first, then the middles of the edges
+            points = np.concatenate([points, icosahedron.unit(points[m["cellsOnEdge"][:, 0] - 1] + points[m["cellsOnEdge"][:, 1] - 1])])
+            m = icosahedron.build(points)
+            self.assertEqual((len(points), sorted(m["nEdgesOnCell"])), (cells, [5] * 12 + [6] * (cells - 12)))
+            self.assertAlmostEqual(m["areaCell"].sum(), 4 * np.pi, 11)
+
+    def test_coarse_cases(self):
+        """Both suites, both ends of the time step, and lengths that are whole steps; the inputs of every case are known to inputs.sh."""
+        inputs = (CI / "inputs.sh").read_text()
+        for case, (suite, cells, dt) in cases.COARSE_CASES.items():
+            forecast, history, checkpoint, rest = cases.COARSE_RUNS[dt]
+            self.assertEqual((checkpoint + rest, forecast % dt, history % dt, checkpoint % dt), (forecast, 0, 0, 0), case)
+            self.assertEqual(case in cases.THOMPSON_CASES, suite == "RGCP", case)
+            self.assertEqual(cases.MESH_CASES[case][0], "x1.2562" if cells == 480 else f"x1.{cells}", case)
+            self.assertRegex(inputs, rf"[ |]{case}[|)]")
+        for case in cases.WARM_CASES:
+            dt = float(cases.INTERVAL_CASES[case][0][1])
+            self.assertEqual((dt > 120, round(dt / 90)), (True, 1), case)
+            self.assertRegex(inputs, rf"[ |]{case}[|)]")
+
+    def test_large_source(self):
+        """ci/large: a commit that is not on main comes from submit.sh's bundle through source.sh, and nothing else does."""
+        source, remote = self.path / "source", self.path / "remote.git"
+        git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(source), *a], check=True, capture_output=True,
+                                        text=True).stdout.strip()
+        subprocess.run(["git", "init", "-q", "-b", "main", str(source)], check=True)
+        for text in "abc":
+            (source / "f").write_text(text)
+            git("add", "f")
+            git("commit", "-q", "-m", text)
+            if text == "a":
+                subprocess.run(["git", "clone", "-q", "--bare", str(source), str(remote)], check=True)
+                git("remote", "add", "origin", str(remote))
+        main, middle, head = git("rev-parse", "HEAD~2"), git("rev-parse", "HEAD~1"), git("rev-parse", "HEAD")
+        bundle = self.path / "b.bundle"
+        run = lambda script, *a, **env: subprocess.run(["bash", str(CI / "large" / script), *map(str, a)], capture_output=True, text=True,
+                                                       env={**os.environ, "CPPMPAS_URL": str(remote), **env})
+        made = run("submit.sh", "x480", source, head, BUNDLE_ONLY=str(bundle))
+        self.assertEqual(made.returncode, 0, made.stderr)
+        sha = hashlib.sha256(bundle.read_bytes()).hexdigest()
+        self.assertIn(sha, made.stdout)
+        for n, (code, *args) in enumerate(((0, head, bundle, sha), (0, main), (1, head), (1, middle, bundle, sha), (1, head, bundle, "0" * 64),
+                                           (2, head, bundle))):
+            done = run("source.sh", self.path / f"out{n}", *args)
+            self.assertEqual(done.returncode, code, (n, done.stderr))
+            if code == 0:
+                self.assertEqual((self.path / f"out{n}" / "f").read_text(), "c" if args[0] == head else "a")
+
+    def test_large_table(self):
+        sys.path.insert(0, str(CI / "large"))
+        import large
+        (self.path / "r").mkdir()
+        script = "import time\nfor n in range(3):\n    open(f'state.{n}.nc', 'w').close()\n    time.sleep(1.2)"
+        row = large.execute([sys.executable, "-c", script], self.path / "r", {}, self.path, "t", lambda: len(list((self.path / "r").glob("state.*.nc"))))
+        self.assertEqual(len(row["between_files"]), 2)
+        self.assertTrue(all(0.6 <= x <= 2.5 for x in row["between_files"]), row)
+        text = large.table([{"run": "single1", "mpas": {**row, "step_seconds": [1.0, 2.0]}, "cppmpas": row}])
+        self.assertEqual(len(text.splitlines()), 4)
+        self.assertEqual({(f, 1) for f in ("double", "single")} - set(large.SESSIONS["x30"][5][:2]), set())
 
     def test_too_late(self):
         log = self.path / "log"
