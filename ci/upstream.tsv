@@ -42,3 +42,4 @@ GOCART	QNWFA_QNIFA_SIGMA_MONTHLY.dat	https://www2.mmm.ucar.edu/projects/mpas/QNW
 RGCPF	mpas-tools-a722955.tar.gz	https://codeload.github.com/MPAS-Dev/MPAS-Tools/tar.gz/a722955ee18aaf8899d34df9bff3b3cdcb876f2c
 RG480	x1.2562_static.tar.gz	https://www2.mmm.ucar.edu/projects/mpas/atmosphere_meshes/x1.2562_static.tar.gz
 RG30	x1.655362_static.tar.gz	https://www2.mmm.ucar.edu/projects/mpas/atmosphere_meshes/x1.655362_static.tar.gz
+RG15	x1.2621442_static.tar.gz	https://www2.mmm.ucar.edu/projects/mpas/atmosphere_meshes/x1.2621442_static.tar.gz

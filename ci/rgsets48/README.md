@@ -1,4 +1,4 @@
-# Every option set on 48 ranks (none of these cases has run)
+# Every option set, and what else ran on small blocks, on 48 ranks (none of these cases has run)
 
 120 cases: `<case>P48` is the option set of the one-rank case `<case>` on 48 ranks, with RGNP48's kind of partition: one block of every size from
 1 to 40 cells and eight large ones (`every_size`). Definitions: `SET_CASES`, `SET_RUNS`, `SET_EVIDENCE` in `ci/cases.py`. The namelist is the
@@ -48,3 +48,16 @@ one-rank case's but for the lengths. Every case writes steps 0-10 and its checkp
 - `sst`, `tmn`, `vegfra`: the field changes between the init file and the checkpoint, and again up to the end of the restarted run.
 - `buckets`: `i_rainc`, `i_rainnc` and `i_acswdnt` are above 0 somewhere in the last checkpoint of the forecast and of the restarted run.
 - `sounding`: the sounding files, checked as in the one-rank cases (`ci/rgsnd/README.md`).
+
+## What else CPPMPAS 1.2.2 took on fewer than 18 cells (`MORE_SETS`, 14 cases)
+
+| Cases | What | Runs |
+| --- | --- | --- |
+| RGYEP48, RGCPYEP48, RGCPNMPYEP48, RGCAMYEP48, RGSSTYEP48, RGOVLELYEP48 | the year end (`ci/rgye`, `ci/rgsstye`, `ci/rgovlelye`) | the one-rank cases': 49 h with the year end at 48 h and a restart before it (RGSSTYE 48:15; RGOVLELYE, from 1 January, 6 h without a restart) |
+| RGDT20P48, RGCPDT20P48, RGKFDT20P48, RGCPTHADT20P48 | `config_dt` 1200 s | 6 h, a restart from 03:20 |
+| RGV48P48 | the mesh of variable resolution x5.30210 | RGV48's: steps 0-10, 2 h, a restart |
+| RGPOMP48, RGPOPP48 | `ci/rgpop4`'s streams (fields outside MPAS's default streams) with either suite | a cold start of 24 steps, a restart from step 12 |
+| RGSTRP48 | `ci/rgstr`'s output forms (precision, clobber_mode, filename_interval, reference_time, packages) | the same |
+
+Not here, because 1.2.2 refused them with a physics suite: other level counts than 55, cells finer than the references' 15 km
+(`mesoscale_reference`) or 12 km (`convection_permitting`).

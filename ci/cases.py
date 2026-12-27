@@ -1586,6 +1586,22 @@ for _base in _SETS:
     SIZED_PARTITIONS[_case] = every_size(40962 if _base == "RGURB" else 28080 if _base.startswith("SC") else 10242)
     SWAP_GIB[_case] = 16
     SET_CASES[_case] = _base
+# What else CPPMPAS 1.2.2 ran on fewer than 18 cells, with the suites' own options or one change: the year end, steps of 1200 s, a mesh
+# of variable resolution, fields and forms of output streams outside MPAS's defaults. The one-rank cases' own lengths; the year-end runs
+# keep their 49 h, because the year ends after 48 h of them
+MORE_SETS = {f"{base}P48": base for base in ("RGYE", "RGCPYE", "RGCPNMPYE", "RGCAMYE", "RGSSTYE", "RGOVLELYE", "RGDT20", "RGCPDT20", "RGKFDT20",
+                                             "RGCPTHADT20", "RGV48")}
+for _case, _base in MORE_SETS.items():
+    PARALLEL_CASES[_case] = (_base, 48)
+    CASES[_case] = CASES[_base]
+    SIZED_PARTITIONS[_case] = every_size(30210 if _base == "RGV48" else 10242)
+    SWAP_GIB[_case] = 16
+for _case, _base in (("RGPOMP48", "RGNP48"), ("RGPOPP48", "RGCPNP48"), ("RGSTRP48", "RGNMPP48")):
+    STREAMS_CASES[_case] = _base
+    CASES[_case] = CASES[_base]
+    SWAP_GIB[_case] = 16
+    MORE_SETS[_case] = _base
+POOL_RANK_CASES.update({"RGPOMP48": "RGNP48", "RGPOPP48": "RGCPNP48"})  # ci/rgpop4's streams
 # What shows that the option acted. By default the phase `suite`: the same 10 steps with the suite's own options must end in another state.
 # "same": MPAS reads the option nowhere, so the state must be the same. The others change a field later, checked in the checkpoints of the
 # forecast and of the restarted run (validate_set). RGSND, RGCPSND, RGKFSND: the sounding files (validate)
@@ -2311,6 +2327,8 @@ def prepare_streams(case, trial):
     package = trial / "package"
     shutil.rmtree(trial / "forecast")
     (trial / "steps").rename(trial / STREAMS_PHASE)
+    if plan.pop("set_evidence", None):  # RGSTRP48: the phase `suite` is its base case's
+        shutil.rmtree(trial / SUITE_PHASE)
     if case in STREAMS_COLD and not (trial / RESTART_PHASE).exists():
         shutil.copytree(trial / STREAMS_PHASE, trial / RESTART_PHASE, symlinks=True)  # removed again below
     start = datetime.strptime(nml_value((package / "namelist.atmosphere").read_text(), "config_start_time"),

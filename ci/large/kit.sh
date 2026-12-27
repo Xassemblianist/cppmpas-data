@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# ci/large/kit.sh SESSION CPPMPAS_COMMIT OUT   (a machine with docker, gh, zstd and network; not the rented one)
+# Makes everything a session of large.py needs, so that the rented machine builds and downloads nothing but these files:
+#   large-SESSION.tar.zst.part* the image (docker save), MPAS and CPPMPAS in both precisions, the inputs, the partition file, ci/
+#   docker-static.tgz           Docker's static programs, for a machine without Docker
+#   SHA256SUMS                  of all, checked by run.sh
+# MPAS: the published build assets (ci/build.sh from the pinned tarballs). CPPMPAS: built here from the commit, which must hold the gather
+# in pieces (README.md) for the runs on several ranks at 15 km.
+set -euo pipefail
+session=${1:?session of large.py} commit=${2:?CPPMPAS commit} out=${3:?output directory}
+[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "Give the whole commit" >&2; exit 2; }
+root=$(cd "$(dirname "$0")/../.." && pwd)
+data=Xassemblianist/cppmpas-data
+case $session in
+    x480*) mesh=x1.2562 ranks=4 ;;
+    x30) mesh=x1.655362 ranks=48 ;;
+    x15) mesh=x1.2621442 ranks=48 ;;
+    *) echo "Unknown session $session" >&2; exit 2 ;;
+esac
+mkdir -p "$out"; out=$(cd "$out" && pwd)
+kit=$out/kit
+work=$out/kit-work
+mkdir "$kit" "$kit"/{inputs,rrtmg,mpas,cppmpas,repo} "$work"  # both must be new
+git -C "$root" archive HEAD ci | tar -xf - -C "$kit/repo"
+git -C "$root" rev-parse HEAD > "$kit/repo/COMMIT"
+echo "$commit" > "$kit/cppmpas/COMMIT"
+
+# inputs: pinned in ci/upstream.sha256; a mesh that the `inputs` release does not have yet comes from its source in ci/upstream.tsv
+for file in "${mesh}_static.tar.gz" rg-gfs-20261012T00.wps; do
+    gh release download inputs --repo "$data" --pattern "$file" --dir "$work" || {
+        url=$(awk -F'\t' -v f="$file" '$2 == f {print $3; exit}' "$root/ci/upstream.tsv")
+        curl -fL --retry 20 --retry-all-errors -C - --speed-limit 20000 --speed-time 30 -o "$work/$file" "$url"
+    }
+    (cd "$work" && grep "  $file\$" "$root/ci/upstream.sha256" | sha256sum --strict -c -)
+done
+tar -xzf "$work/${mesh}_static.tar.gz" -C "$kit/inputs"
+mv "$work/rg-gfs-20261012T00.wps" "$kit/inputs/"
+
+(cd "$root" && docker build --platform linux/amd64 --iidfile "$work/image" --tag cppmpas-large --file ci/large/Dockerfile .)
+in_image() { docker run --rm --network none -v "$kit:/kit" -v "$work:/build" cppmpas-large "$@"; }
+recipe=$(cd "$root" && {
+    sha256sum .dockerignore ci/Dockerfile ci/debian-packages.txt ci/build.sh
+    grep -E '  (mpas-v8|mmm-physics|ugwp-|mpas-data-)[^ ]*\.tar\.gz$' ci/upstream.sha256
+} | sha256sum | cut -d' ' -f1)  # as ci/host.sh
+for flavour in double single; do
+    gh release download mpas-build --repo "$data" --pattern "mpas-8.4.2-$flavour-$recipe.tar.zst" --dir "$work"
+    zstd -q -dc "$work/mpas-8.4.2-$flavour-$recipe.tar.zst" | tar -xf - -C "$work"
+    mv "$work/build" "$kit/mpas/$flavour"
+    (cd "$kit/mpas/$flavour" && sha256sum --quiet -c SHA256SUMS)
+done
+
+git clone --quiet https://github.com/Xassemblianist/CPPMPAS.git "$work/src"
+git -C "$work/src" checkout --quiet --detach "$commit"
+bash "$work/src/ci/data.sh" fetch common "$work/common" > /dev/null
+cp "$work"/common/rrtmg_{lw,sw}_tables{,_r4}.bin "$kit/rrtmg/"
+in_image bash -euo pipefail -c '
+    src=/kit/repo/ci/mvec_intel; (cd $src && sha256sum --quiet -c SHA256SUMS)
+    g++ -std=c++20 -O2 -ffp-contract=off -fPIC -shared -I $src $src/tests/phys/libmvec_intel.cpp -o /kit/libmvec_intel.so
+    cmake -S /build/src -B /build/b -DCMAKE_BUILD_TYPE=Release -DCPPMPAS_MPI=ON -DCPPMPAS_FP32=ON > /build/cmake.log
+    cmake --build /build/b -j "$(nproc)" --target cppmpas_cli cppmpas_fp32_cli cppmpas_mpi cppmpas_fp32_mpi > /build/make.log 2>&1 \
+        || { tail -40 /build/make.log; exit 1; }
+    mkdir /kit/cppmpas/double /kit/cppmpas/single
+    cp /build/b/cppmpas /build/b/cppmpas_mpi /kit/cppmpas/double/
+    cp /build/b/cppmpas_fp32 /kit/cppmpas/single/cppmpas
+    cp /build/b/cppmpas_fp32_mpi /kit/cppmpas/single/cppmpas_mpi'
+in_image python3 /kit/repo/ci/large/large.py partition "/kit/inputs/$mesh.static.nc" "$ranks" "/kit/inputs/$mesh.graph.info.part.$ranks"
+docker save cppmpas-large > "$kit/image.tar"
+cp "$root/ci/large/run.sh" "$out/run.sh"
+in_image chown -R "$(id -u):$(id -g)" /kit /build  # the container wrote as root
+(cd "$kit" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+# a release asset must be smaller than 2 GiB
+tar -C "$out" -cf - kit | zstd -q -T0 -10 | split -b 1900M -d -a 2 - "$out/large-$session.tar.zst.part"
+curl -fsSL --retry 5 -o "$out/docker-static.tgz" https://download.docker.com/linux/static/stable/x86_64/docker-28.0.1.tgz
+cd "$out"
+sha256sum "large-$session.tar.zst.part"* docker-static.tgz run.sh > SHA256SUMS
+ls -l
+cat SHA256SUMS
+echo "Upload large-$session.tar.zst.part*, docker-static.tgz, run.sh and SHA256SUMS. $kit and $work can be deleted."

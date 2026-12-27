@@ -248,6 +248,10 @@ class Scripts(unittest.TestCase):
             self.assertTrue(set(cases.SET_EVIDENCE.get(case, ("suite",))), case)
             if short in cases.RESTART_CASES and short in cases.FORECAST_RESTART_SECONDS and short in cases.LONG_CASES:
                 self.assertEqual(cases.FORECAST_RESTART_SECONDS[short] + cases.RESTART_CASES[short][0], cases.LONG_CASES[short][0], case)
+        self.assertEqual(len(cases.MORE_SETS), 14)
+        for case in cases.MORE_SETS:
+            blocks = cases.SIZED_PARTITIONS.get(case) or cases.SIZED_PARTITIONS[cases.STREAMS_CASES[case]]
+            self.assertEqual((len(blocks), min(blocks)), (48, 1), case)
         for phase in ("steps", cases.SUITE_PHASE, "init", "forecast", cases.RESTART_PHASE):
             (self.path / phase).mkdir()
         end = START + timedelta(seconds=6000)

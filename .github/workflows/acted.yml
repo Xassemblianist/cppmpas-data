@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Prints in which step each scheme of the suite first left something in RG60, from its published reference (ci/large/README.md): the
+# steps 0-10, then the checkpoint, whose tendencies the step files do not hold. Nothing is run or published.
+name: acted
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: RG60's reference
+        type: string
+        default: mpas842-dbl-rg60-001
+permissions:
+  contents: read
+jobs:
+  acted:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          mkdir -p .ci-work/ref .ci-work/out
+          parts=$(gh release view "$TAG" --json assets --jq '.assets[].name | select(contains(".part"))' | sort)
+          for part in $parts; do gh release download "$TAG" --pattern "$part" --output -; done | zstd -q -dc \
+            | tar -xf - -C .ci-work/ref --wildcards '*RG60/steps/step.*' '*RG60/forecast/restart.*.nc' '*RG60/forecast/history.*' '*RG60/init/*.init.nc'
+          docker build --platform linux/amd64 --iidfile .ci-work/image-id --file ci/Dockerfile .
+          docker run --rm --network none -v "$PWD:/repo:ro" -v "$PWD/.ci-work:/work" "$(< .ci-work/image-id)" bash -euo pipefail -c '
+            cd /work/ref/RG60
+            python3 /repo/ci/large/large.py acted /work/out/steps steps/step.*.nc
+            python3 /repo/ci/large/large.py acted /work/out/later init/*.init.nc forecast/history.*.nc forecast/restart.*.nc' \
+            | tee -a "$GITHUB_STEP_SUMMARY"
