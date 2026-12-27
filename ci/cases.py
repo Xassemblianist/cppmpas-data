@@ -1437,11 +1437,11 @@ OPTION_CASES["RGLTKF15"] = (("config_convection_scheme", "'cu_kain_fritsch'"),)
 for _table in (LONG_CASES, FORECAST_RESTART_SECONDS, RESTART_CASES, RG_PACKAGES, LBC_CASES, SWAP_GIB):
     _table["RGLTKF15"] = _table["RGLT15"]
 # The fields outside the default streams (swdnb and the others of ci/rgpop4's streams) on 2 ranks with the suites' defaults:
-# RGPOMP2, RGPOPP2, on halves of 5121 cells (RGCPNP2's blocks have a remainder by 4 that the FP32 build does not take)
-PARALLEL_CASES.update({"RGNE2": ("RGN", 2), "RGCPNE2": ("RGCPN", 2)})
-CASES.update({"RGNE2": CASES["RGN"], "RGCPNE2": CASES["RGCPN"]})
-POOL_RANK_CASES.update({"RGPOMP2": "RGNE2", "RGPOPP2": "RGCPNE2"})
-for _case in ("RGPOMP2", "RGPOPP2"):
+# RGPOMP2, RGPOPP2 (and RGPOMP4: with mesoscale_reference's defaults on 4 ranks only RGDGP4 ran, whose fields are fewer), on halves of 5121 cells (RGCPNP2's blocks have a remainder by 4 that the FP32 build does not take)
+PARALLEL_CASES.update({"RGNE2": ("RGN", 2), "RGNE4": ("RGN", 4), "RGCPNE2": ("RGCPN", 2)})
+CASES.update({"RGNE2": CASES["RGN"], "RGNE4": CASES["RGN"], "RGCPNE2": CASES["RGCPN"]})
+POOL_RANK_CASES.update({"RGPOMP2": "RGNE2", "RGPOPP2": "RGCPNE2", "RGPOMP4": "RGNE4"})
+for _case in ("RGPOMP2", "RGPOPP2", "RGPOMP4"):
     STREAMS_CASES[_case] = POOL_RANK_CASES[_case]
     CASES[_case] = CASES[STREAMS_CASES[_case]]
 # The idealized cases with other steps: JW with 300 s and, on 4 ranks, 720 s; MW with 3 s

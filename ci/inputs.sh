@@ -24,7 +24,7 @@ case "$mode" in
                 RGL30) ids=(RG RGL RG30) ;;
                 RG480|RGCP480) ids=(RG RG480) ;;
                 RGVRH|RGCPVRH) ids=(RG RGVR GEOG) ;;
-                RGDT20|RGDT20P4|RGCPDT20P4|RGPOMP2|RGPOPP2) ids=(RG) ;;
+                RGDT20|RGDT20P4|RGCPDT20P4|RGPOMP2|RGPOPP2|RGPOMP4) ids=(RG) ;;
                 RGLTKF15) ids=(RG RGL RGCPF GEOG) ;;
                 JWDT5|JWDTP4) ids=(JW) ;;
                 MWDT3) ids=(MW) ;;

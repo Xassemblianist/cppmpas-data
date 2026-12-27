@@ -10,7 +10,7 @@ Defined and staged with stand-in inputs; **none of these cases has run yet**. De
 | RG480, RGCP480 | RG60's package on x1.2562 (480 km), either suite, `config_dt` 1800 s: steps 0-10, 6 h, a restart from 03:30 | 10, 12, 5 |
 | RGDT20P4, RGCPDT20P4 | `config_dt` 1200 s on 4 ranks of x1.10242; RGCPDT20's phases | 10, 18, 8 |
 | RGLTKF15 | RGLT15 (a limited area of 15 km, 90 s) with Kain-Fritsch | as RGLT15 |
-| RGPOMP2, RGPOPP2 | `ci/rgpop4`'s streams on 2 ranks with the suites' defaults | 24, 24 |
+| RGPOMP2, RGPOPP2, RGPOMP4 | `ci/rgpop4`'s streams with the suites' defaults on 2 ranks, with `mesoscale_reference`'s also on 4 | 24, 24 |
 | JWDT5, JWDTP4 | JW with 300 s; with 720 s on 4 ranks | as JW |
 | MWDT3 | MW with 3 s | as MW |
 
