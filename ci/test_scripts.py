@@ -151,6 +151,30 @@ class Scripts(unittest.TestCase):
             if code == 0:
                 self.assertEqual((self.path / f"out{n}" / "f").read_text(), "c" if args[0] == head else "a")
 
+    def test_acted(self):
+        """Files of different streams, as the workflow acted reads them: no field is in all of them, and each count stays with its file."""
+        sys.path.insert(0, str(CI / "large"))
+        import large
+        held = (("smois",), ("rainc", "cldfrac", "smois"), ("rthcuten", "smois"), ("rainc", "rthcuten"))
+        files = []
+        for n, names in enumerate(held):
+            files.append(self.path / f"{n}.nc")
+            write(files[-1], [START], names)
+            with nc.Dataset(files[-1], "a") as data:
+                for name in names:
+                    data[name][0] = 0.0
+                if n == 2:
+                    data["rthcuten"][0, 0] = data["smois"][0, 1] = 1.0
+                if n == 3:
+                    data["rainc"][0] = 1.0
+        table = large.acted(files, self.path, "reference")
+        text = (self.path / "session.log").read_text()
+        whole = int(np.prod(nc.Dataset(files[3])["rainc"].shape[1:2]))
+        self.assertEqual(table["new Tiedtke convection"], {"rainc": [0, None, whole], "rthcuten": [None, 1, 0]})
+        self.assertEqual(table["Noah land surface"], {"smois": [0, 1, None]})
+        self.assertIn(f"new Tiedtke convection: acted first in step 2; rainc 0 - {whole}, rthcuten - 1 0", text)
+        self.assertIn("cloud fraction: DID NOT ACT; cldfrac 0 - -", text)
+
     def test_large_table(self):
         sys.path.insert(0, str(CI / "large"))
         import large

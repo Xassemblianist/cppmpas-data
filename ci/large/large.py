@@ -171,7 +171,8 @@ def values(data, name):
 
 
 def acted(files, results, label):
-    """For every scheme and file after the first: the columns in which one of its fields is not zero (smois, tslb: has changed)."""
+    """For every scheme and file after the first: the columns in which one of its fields is not zero (smois, tslb: has changed since the
+    first file that has it). None, printed as -: not in this file; files of different streams do not hold the same fields."""
     import netCDF4 as nc
 
     table, first = {}, {}
@@ -181,18 +182,19 @@ def acted(files, results, label):
             for scheme, names in SCHEMES.items():
                 for name in (n for n in names if n in data.variables):
                     field = values(data, name)
+                    if name in CHANGES and name not in first:
+                        first[name] = field
+                        continue
                     if step == 0:
-                        if name in CHANGES:
-                            first[name] = field
                         continue
                     hit = field != first[name] if name in CHANGES else field != 0
                     columns = int((hit.any(axis=tuple(range(1, hit.ndim))) if hit.ndim > 1 else hit).sum())
-                    table.setdefault(scheme, {}).setdefault(name, []).append(columns)
+                    table.setdefault(scheme, {}).setdefault(name, [None] * (len(files) - 1))[step - 1] = columns
     lines = [f"{label}: columns in which a field of the scheme is not zero (smois, tslb: has changed), after steps 1 to {len(files) - 1}"]
     for scheme, fields in table.items():
         steps = [i + 1 for i in range(len(files) - 1) if any(c[i] for c in fields.values())]
         lines.append(f"  {scheme}: " + (f"acted first in step {steps[0]}" if steps else "DID NOT ACT") + "; "
-                     + ", ".join(f"{name} {' '.join(map(str, c))}" for name, c in fields.items()))
+                     + ", ".join(f"{name} {' '.join('-' if x is None else str(x) for x in c)}" for name, c in fields.items()))
     if label == "reference":  # not one file a step
         lines[1:1] = ["  the files 0, 1, ...: " + " ".join(path.name for path in files)]
     say(results, "\n".join(lines))
