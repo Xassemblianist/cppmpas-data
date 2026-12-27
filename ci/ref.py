@@ -140,7 +140,7 @@ def watch(process, directory, steps, deadline, stopped):
 
 def phase_steps(plan, phase):
     """The time steps of a model phase, 0 when the plan does not say."""
-    if phase == "steps":
+    if phase in ("steps", cases.SUITE_PHASE):
         return plan.get("bisection_steps", 0)
     if phase == "forecast":
         return plan["forecast_steps"]

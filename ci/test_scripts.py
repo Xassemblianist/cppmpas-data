@@ -239,6 +239,48 @@ class Scripts(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cases.validate_gocart(self.path, {**plan, "gocart": {**plan["gocart"], **change}}, ("steps", "forecast"))
 
+    def test_sets(self):
+        """The 120 option sets on 48 ranks: their definitions, and what validate_set accepts as evidence."""
+        self.assertEqual(len(cases.SET_CASES), 120)
+        for case, base in cases.SET_CASES.items():
+            short, ranks = cases.PARALLEL_CASES[case]
+            self.assertEqual((ranks, len(cases.SIZED_PARTITIONS[case])), (48, 48), case)
+            self.assertTrue(set(cases.SET_EVIDENCE.get(case, ("suite",))), case)
+            if short in cases.RESTART_CASES and short in cases.FORECAST_RESTART_SECONDS and short in cases.LONG_CASES:
+                self.assertEqual(cases.FORECAST_RESTART_SECONDS[short] + cases.RESTART_CASES[short][0], cases.LONG_CASES[short][0], case)
+        for phase in ("steps", cases.SUITE_PHASE, "init", "forecast", cases.RESTART_PHASE):
+            (self.path / phase).mkdir()
+        end = START + timedelta(seconds=6000)
+        plan = {"case": "T", "bisection_template": f"step.{cases.STAMP}.nc", "bisection_steps": 10, "set_evidence": ["suite"],
+                "init_file": "i.nc", "restart_template": f"restart.{cases.STAMP}.nc"}
+        fields = ["u", "theta", "qv"]
+        for phase in ("steps", cases.SUITE_PHASE):
+            write(self.path / phase / cases.expand(plan["bisection_template"], end), [end], fields)
+        with self.assertRaisesRegex(ValueError, "did not change"):
+            cases.validate_set(self.path, plan)
+        cases.validate_set(self.path, {**plan, "set_evidence": ["same"]})
+        with nc.Dataset(self.path / "steps" / cases.expand(plan["bisection_template"], end), "a") as data:
+            data["theta"][0, 1] = 2.0
+        cases.validate_set(self.path, plan)
+        with self.assertRaisesRegex(ValueError, "changed the state"):
+            cases.validate_set(self.path, {**plan, "set_evidence": ["same"]})
+
+        names = ["sst", "i_rainc", "i_rainnc", "i_acswdnt"]
+        paths = [self.path / "init" / "i.nc", self.path / "forecast" / cases.expand(plan["restart_template"], end),
+                 self.path / cases.RESTART_PHASE / cases.expand(plan["restart_template"], end + timedelta(seconds=6000))]
+        for path, sst, bucket in zip(paths, (1.0, 2.0, 2.0), (0.0, 3.0, 0.0)):
+            write(path, [START], names)
+            with nc.Dataset(path, "a") as data:
+                data["sst"][0], data["i_rainc"][0] = sst, bucket
+        with self.assertRaisesRegex(ValueError, "both halves"):
+            cases.validate_set(self.path, {**plan, "set_evidence": ["sst"]})
+        with self.assertRaisesRegex(ValueError, "never emptied"):
+            cases.validate_set(self.path, {**plan, "set_evidence": ["buckets"]})
+        cases.validate_set(self.path, {**plan, "set_evidence": ["buckets printed"]})
+        with nc.Dataset(paths[2], "a") as data:
+            data["sst"][0, 0], data["i_rainc"][0] = 3.0, 4.0
+        cases.validate_set(self.path, {**plan, "set_evidence": ["sst", "buckets"]})
+
     def test_disk_and_vendor_named_for_one_trial_cases(self):
         out = lambda *a: subprocess.run([sys.executable, str(CI / "cases.py"), *a], capture_output=True, text=True, check=True).stdout.strip()
         self.assertEqual(out("one-trial", "RG30"), "RG30")

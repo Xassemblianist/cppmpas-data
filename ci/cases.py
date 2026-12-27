@@ -1529,6 +1529,80 @@ same_set_up("SCSED63T", "SCSED63")
 RAIN_SCALES = {"SCSED63T": 40}
 LONG_CASES["SCSED63T"] = (1200, 600)  # 10 steps, the checkpoint at 00:12
 
+# ---- Every option set on 48 ranks (ci/rgsets48/README.md) ----------------------------------------------------------------
+# <case>P48: the option set of a one-rank case with every model run on RGNP48's kind of partition, one block of every size from 1 to 40
+# cells and eight large ones. The one-rank references are long; these run 6 h with the restart from about 03:10, and longer only where
+# the option acts later. SET_RUNS: (forecast, history, checkpoint, restart run) in seconds where that is not so; None: the one-rank case's
+# own runs, because they are short already or the option needs them.
+_SETS = (
+    "RGKF", "RGNMP", "RGOV", "RGOFF", "RGTHA", "RGSST", "RGCPKF", "RGCPNMP", "RGCPTHA", "RGCPOV", "RGCPOFF", "RGCPSST", "RGTHAG",
+    "RGCPTHAG", "RGIV", "RGCPIV", "RGTDK", "RGCFT", "RGSFC", "RGCAM", "RGRE", "RGMYNN", "RGCPTDK", "RGCPNTK", "RGCPCFT", "RGCPCAM",
+    "RGCPYSU", "RGCPYSO", "RGCPRRE", "RGSND", "RGCPSND", "RGKFSND", "RGOML", "RGUGWP", "RGNGW", "RGIAU", "RGURB",
+    *SURFACE_CASES, *SWITCH_CASES, *CADENCE_CASES,
+    "RGIVA", "RGIVB", "RGIVC", "RGIVN", "RGCPIVA", "RGCPIVB", "RGIVDY", "RGCPIVDY", "RGDYA", "RGDYB", "RGDYC", "RGDYD", "RGCPDYA",
+    "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYT", "RGMY2", *NOAHMP_CASES,
+    "RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX", "RGOVLEL", "RGOVLXL", "RGMPT", "RGNMIC", "RGGRN",
+    "RGXLW", "RGXMP", "RGXLSM", "RGCPXLW", "RGCPXMP", "RGCPXLSM", "SCLES", "SCTKE")
+_DEEP = (174240, 87120, 87120, 87120)  # 48:24, two steps past the second midnight; the restart from 24:12
+_SEA = (64800, 21600, 32400, 32400)  # 18 h: the surface file's 06:00 and, after the restart from 09:00, 12:00
+SET_RUNS = {
+    # the absorptivities every 6 h, at 00:00 and 06:00; the restart must be at such a time
+    **{case: (43200, 10800, 21600, 21600) for case in ("RGCAM", "RGCPCAM")},
+    # the deep-soil temperature changes in the first step after midnight; RGSU<S, D, T>: SST, diurnal cycle, deep soil
+    **{case: _DEEP if "config_deepsoiltemp_update" in on else _SEA for case, on in SURFACE_CASES.items()
+       if "config_deepsoiltemp_update" in on or "config_sst_update" in on},
+    "RGSST": _DEEP, "RGCPSST": _DEEP,
+    "RGGRN": (54000, 10800, 25800, 28200),  # the alarm every 5 h: 05:00, and 12:10 in the run restarted at 07:10
+    "RGIAU": (32400, 10800, 11400, 21000),  # the window of 6 h and what follows it
+    "RGCDBK": None, "RGCPCDBK": None,  # the default bucket sizes: no rain of a few hours fills them
+    "RGIV": (21600, 10800, 12000, 9600)}  # config_dt 1200 s
+_GENERATED = ("rgkf", "rgnmp", "rgov", "rgoff", "rgtha", "rgcft", "rgsfc", "rgtdk", "rgre", "rgsst", "rgcpsst", "rgcpov", "rgcpoff",
+              "rgurb")  # the packages with MPAS's generated namelist: config_dt 720 s; the others: 600 s
+SET_CASES = {}
+_RANK_TABLES = ("PARALLEL_CASES", "STREAMS_CASES", "POOL_RANK_CASES", "DEFAULT_STREAM_CASES", "SINGLE_PARALLEL", "RANK_PARALLEL",
+                "ONE_TRIAL_CASES", "NO_STEPS_CASES", "SET_RUNS", "_SETS", "KF_MESH_CASES", "FIELD_CASES", "SURFACE_PARALLEL")
+for _base in _SETS:
+    _case = f"{_base}P48"
+    _run = SET_RUNS.get(_base, (21600, 10800, 11520, 10080) if RG_PACKAGES.get(_base, ("",))[0] in _GENERATED else (21600, 10800, 11400, 10200))
+    if _run and LONG_CASES.get(_base, (0,))[0] > 21600:
+        _short = f"{_base}SHORT"  # the one-rank case with the other lengths: no reference of its own
+        for _name, _table in list(globals().items()):
+            if _name in _RANK_TABLES or _name.strip("_") != _name.strip("_").upper() or type(_table) not in (dict, tuple):
+                continue
+            if _base in _table:
+                if type(_table) is dict:
+                    _table[_short] = _table[_base]
+                else:
+                    globals()[_name] = _table + (_short,)
+        LONG_CASES[_short], FORECAST_RESTART_SECONDS[_short] = _run[:2], _run[2]
+        if _base in RESTART_CASES:
+            RESTART_CASES[_short] = (_run[3],) * 3
+        if _short in SFC_CASES:
+            SFC_CASES[_short] = (SFC_CASES[_base][0], SFC_CASES[_base][1][:_run[0] // SFC_CASES[_base][0] + 1])
+    else:
+        _short = _base
+    PARALLEL_CASES[_case] = (_short, 48)
+    CASES[_case] = CASES[_base]
+    SIZED_PARTITIONS[_case] = every_size(40962 if _base == "RGURB" else 28080 if _base.startswith("SC") else 10242)
+    SWAP_GIB[_case] = 16
+    SET_CASES[_case] = _base
+# What shows that the option acted. By default the phase `suite`: the same 10 steps with the suite's own options must end in another state.
+# "same": MPAS reads the option nowhere, so the state must be the same. The others change a field later, checked in the checkpoints of the
+# forecast and of the restarted run (validate_set). RGSND, RGCPSND, RGKFSND: the sounding files (validate)
+SUITE_PHASE = "suite"
+SET_EVIDENCE = {f"{base}P48": ("sounding",) for base in ("RGSND", "RGCPSND", "RGKFSND")}
+SET_EVIDENCE["RGNMICP48"] = ("same",)
+SET_EVIDENCE["RGGRNP48"] = ("vegfra",)
+for _base, _on in {**SURFACE_CASES, "RGSST": tuple(SURFACE_SET.values()), "RGCPSST": tuple(SURFACE_SET.values())}.items():
+    SET_EVIDENCE[f"{_base}P48"] = tuple(kind for key, kind in (("config_sstdiurn_update", "suite"), ("config_sst_update", "sst"),
+                                                               ("config_deepsoiltemp_update", "tmn")) if key in _on)
+for _base in ("RGOV", "RGCPOV"):
+    SET_EVIDENCE[f"{_base}P48"] = ("suite", "buckets")
+for _base in ("RGCDBS", "RGCPCDBS"):
+    SET_EVIDENCE[f"{_base}P48"] = ("buckets",)
+for _base in ("RGCDBK", "RGCPCDBK"):
+    SET_EVIDENCE[f"{_base}P48"] = ("buckets printed",)
+
 
 def drop_nml(text, key):
     """The namelist without the line that sets `key`."""
@@ -1811,6 +1885,10 @@ def stage_rg(case, downloads, package):
             if text.count(SURFACE_INPUT[0]) != 1:
                 raise ValueError(f"{case}: expected the 'surface' stream's {SURFACE_INPUT[0]} once")
             path.write_text(text.replace(*SURFACE_INPUT))
+    if case in SFC_CASES and case.endswith("SHORT"):  # the surface file to the last of its times the forecast reads
+        path = package / ("namelist.init_atmosphere" + SFC_SUFFIX)
+        last = SFC_CASES[case][1][-1][1].split(":", 1)[1]
+        path.write_text(set_nml(path.read_text(), "config_stop_time", f"'{last}:00:00'"))
     if case in SWITCH_CASES:
         path = package / "namelist.atmosphere"
         text = path.read_text()
@@ -2152,9 +2230,76 @@ def prepare(case, downloads, build, trial):
             link.symlink_to(os.path.relpath(package / partition, link.parent))
     plan.update(case=case, base_case=base, mpi_ranks=ranks, partition_file=partition,
                 partition_cells=len(blocks))
+    if case in SET_CASES:
+        stage_set(case, trial, plan)
     if case in SOUNDINGS_UNWRITTEN:
         plan["soundings"]["stations"] = [name for name in plan["soundings"]["stations"] if name not in SOUNDINGS_UNWRITTEN[case]]
     (trial / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+
+
+def group(text, name):
+    """The start and the end of the namelist group `name` in `text`."""
+    match = re.search(rf"(?ms)^&{name}\b.*?^/[ \t]*\n", text)
+    if not match:
+        raise ValueError(f"Missing &{name}")
+    return match.span()
+
+
+def suite_namelist(base, text):
+    """The namelist `text` of option set `base` with the suite's own options: the groups &physics and &physics_lsm_noahmp of ci/rg (Noah-MP's
+    options and the urban land use are compared with Noah-MP's defaults), the dynamics options, the analysis update and the LES model as the
+    package without the set has them."""
+    if base in LES_CASES:
+        for key, _ in LES_CASES[base]:
+            text = drop_nml(text, key)
+        return text
+    plain = (CI_DIR / "rg" / "namelist.atmosphere").read_text()
+    for name in ("physics", "physics_lsm_noahmp"):
+        old, new = group(text, name), group(plain, name)
+        block = plain[slice(*new)]
+        if name == "physics" and base in CP_CASES:
+            for key, value in CP_NAMELIST.items():
+                block = set_nml(block, key, value)
+        if name == "physics" and (base in NOAHMP_CASES or base == "RGURB"):
+            block = add_nml(block, "config_physics_suite", "config_lsm_scheme", "'sf_noahmp'")
+        text = text[:old[0]] + block + text[old[1]:]
+    for key, _ in DYN_CASES.get(base, ()):
+        text = set_nml(text, key, nml_value(plain, key)) if assignment(plain, key) else drop_nml(text, key)
+    if base in IAU_CASES:
+        text = set_nml(text, "config_IAU_option", "'off'")
+    return text
+
+
+def stage_set(case, trial, plan):
+    """What shows that the option of a SET_CASES case acted (SET_EVIDENCE); for "suite" and "same" the phase `suite`: the directory of the
+    steps phase with the suite's own options, which writes the state after the last of its steps only."""
+    evidence = SET_EVIDENCE.get(case, ("suite",))
+    plan["set_evidence"] = list(evidence)
+    if not {"suite", "same"} & set(evidence):
+        return
+    run = trial / SUITE_PHASE
+    shutil.copytree(trial / "steps", run, symlinks=True)
+    path = run / "namelist.atmosphere"
+    text = path.read_text()
+    plain = suite_namelist(SET_CASES[case], text)
+    if plain == text:
+        raise ValueError(f"{case}: the suite's options are the case's")
+    path.write_text(plain)
+    path = run / "streams.atmosphere"
+    tree = ET.parse(path, parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
+    root = tree.getroot()
+    root.remove(stream(root, "initdump"))
+    state = stream(root, "bisection")
+    state.set("output_interval", duration(STEPS * plan["dt_seconds"]))
+    for item in list(state):
+        if item.get("name") not in ("xtime", "u", "theta", "scalars"):
+            state.remove(item)
+    tree.write(path, encoding="unicode")
+    if SURFACE_INPUT[0] in (text := path.read_text()):  # without config_sst_update MPAS would still read the surface file
+        path.write_text(text.replace(*SURFACE_INPUT))
+    phases = list(plan_phases(plan))
+    phases.insert(phases.index("steps") + 1, SUITE_PHASE)
+    plan["phases"] = phases
 
 
 def prepare_streams(case, trial):
@@ -2691,7 +2836,7 @@ def stage_sfc(case, trial, package, atm_text, package_streams, forecast_seconds)
     stop = datetime.strptime(nml_value(text, "config_stop_time"), "%Y-%m-%d_%H:%M:%S")
     if (int(nml_value(text, "config_init_case")) != 8 or int(nml_value(text, "config_fg_interval")) != every
             or nml_value(text, "config_start_time") != stamp_of(start)
-            or stop != start + timedelta(seconds=forecast_seconds)):
+            or stop != start + timedelta(seconds=forecast_seconds // every * every)):
         raise ValueError(f"{case} sfc namelist must be case 8 every {every} s from the forecast start to its end")
     times = [start + timedelta(seconds=s) for s in range(0, forecast_seconds + 1, every)]
     if [name for _, name in sfcs] != [nml_value(text, "config_sfc_prefix") + ":" + stamp_of(m)[:13] for m in times]:
@@ -2898,6 +3043,45 @@ def validate_first_record(trial, plan):
                       f"last {values[-1].min():.6g} to {values[-1].max():.6g}", flush=True)
         if phase == RESTART_PHASE and stamps[0] != stamp_of(begin):
             raise ValueError(f"{phase}/{path.name} begins at {stamps[0]}, not at the restart")
+
+
+def validate_set(trial, plan):
+    """The option of a SET_CASES case did something (SET_EVIDENCE), or the run is no evidence for it."""
+    import netCDF4 as nc
+    import numpy as np
+
+    def read(path, name):
+        with nc.Dataset(path) as data:
+            data.set_auto_maskandscale(False)
+            return np.asarray(data.variables[name][-1])
+
+    case, evidence = plan["case"], plan["set_evidence"]
+    if {"suite", "same"} & set(evidence):
+        with_option, without = (files_at(trial / phase, plan["bisection_template"])[-1] for phase in ("steps", SUITE_PHASE))
+        if records(with_option) != records(without):
+            raise ValueError(f"{without.name} is not the state after step {plan['bisection_steps']}")
+        with nc.Dataset(without) as a, nc.Dataset(with_option) as b:
+            names = [n for n, v in a.variables.items() if v.dtype.kind == "f" and n in b.variables]
+        cells = {n: int((read(without, n) != read(with_option, n)).any(axis=-1).sum()) for n in names}
+        print(f"{case}: cells (u: edges) whose state after step {plan['bisection_steps']} is not the suite's:",
+              *(f"{n} {k}" for n, k in cells.items()), flush=True)
+        if not {"u", "theta", "qv"} <= cells.keys() or any(cells.values()) == ("same" in evidence):
+            raise ValueError(f"{case}: the option set {'changed' if 'same' in evidence else 'did not change'} the state")
+    for name in [x for x in evidence if x in ("sst", "tmn", "vegfra")]:
+        # the start, the checkpoint in the middle, the end of the restarted run
+        states = [read(path, name) for path in (trial / "init" / plan["init_file"], files_at(trial / "forecast", plan["restart_template"])[0],
+                                               files_at(trial / RESTART_PHASE, plan["restart_template"])[-1])]
+        changed = [int((a != b).sum()) for a, b in zip(states, states[1:])]
+        print(f"{case}: columns whose {name} changed before the restart {changed[0]}, after it {changed[1]}", flush=True)
+        if not all(changed):
+            raise ValueError(f"{case}: {name} did not change in both halves of the run")
+    if {"buckets", "buckets printed"} & set(evidence):
+        for phase in ("forecast", RESTART_PHASE):
+            path = files_at(trial / phase, plan["restart_template"])[-1]
+            filled = {n: int((read(path, n) > 0).sum()) for n in ("i_rainc", "i_rainnc", "i_acswdnt")}
+            print(f"{case} {phase}: columns with a bucket emptied at least once:", *(f"{n} {k}" for n, k in filled.items()), flush=True)
+            if "buckets" in evidence and not all(filled.values()):
+                raise ValueError(f"{case} {phase}: a bucket was never emptied")
 
 
 WARM_FIELDS = ("theta", "pressure", "qc", "qr", "qs", "qg")
@@ -3129,6 +3313,9 @@ def validate(trial):
         validate_nca(forecast, plan, start)
     if plan.get("warm_fields"):
         validate_warm(forecast, plan, start)
+
+    if plan.get("set_evidence"):
+        validate_set(trial, plan)
 
     ugwp = plan.get("ugwp")
     if ugwp:
