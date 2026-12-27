@@ -27,6 +27,7 @@ METIS's blocks happen to end in cells where both `pow` agree. So the other parti
 | `rgcpvl.part.8` | one zone only on six ranks | 430 (interior), 1 (ring 7), 2304, 157 (relaxation zone), 7 (rings 6 and 7), 30 (relaxation zone), 2792, 22 (rings 6 and 7) |
 | `rglt15.part.3` | grown (`graph_partition`) | 1518, 1474, 1383 |
 | `rglt15.part.4` | ranges of cell IDs, but for four cells of rank 2's that rank 3 has | 1198, 419, 1661, 1097 |
+| `rglt15m4.part.4` | `rglt15.part.4`, five cells moved (RGLT15M4, below) | 1196, 420, 1660, 1099 |
 | `rglt15.part.16` | grown | 7, 18, 3, 465, 6, 5, 753, 2, 1, 553, 801, 43, 781, 99, 827, 11 |
 | `rgltvl.part.4` | METIS, 176 cells moved | 1602, 1379, 1369, 1393 |
 | `rgltvl.part.3` | METIS, 137 cells moved | 2105, 1887, 1751 |
@@ -50,6 +51,18 @@ precision it does not tell the two `pow` apart. RGLTVLP3's were chosen from its 
 In double precision both `pow` agree in every cell of the meshes of `project_hexes` (densities of 0.95 to 1). In RGCPVLP8 the last cells of
 two blocks of the relaxation zone, 5681 (double) and 4238, 4239 (single), have a `meshScalingRegionalCell` whose relaxation
 coefficients differ between the two: a scalar end at the owned cells instead of the halo's would show there.
+
+## RGLT15M4: blocks of a multiple of 4 cells (has not run)
+
+No partition of RGLT15 or RGLTVL above has a block that is a multiple of 4 cells. In single precision the loops over a rank's owned cells
+take 4 at a time, so with `mesoscale_reference` none ever ended without cells left over. RGLT15M4 is RGLT15P4 with five cells moved
+between neighbouring blocks (1145 and 1146 from rank 0 to 1, 1217 from 1 to 2, 3051 and 3052 from 2 to 3). Ranks 0, 1 and 2 then
+hold 1196, 420 and 1660 cells, a multiple of 4; rank 3 has 1099, with 3 left over. The three blocks still end in 1198, 1617 and 3282,
+where the scalar and the vector `pow` differ in single precision: a wrong scalar end shows there. As in RGLT15P4, every rank owns
+edges that another needs, so the abort below is not expected.
+
+It is needed in single precision only (`flavour` single, `-001` and `-002` on the two CPU vendors): in double precision even and odd
+blocks have both run. It covers RGLT15's mesh and step. RGLTVL (48-241 km, 240 s) has the same gap and would need a run of its own.
 
 ## Partitions on which MPAS aborts
 

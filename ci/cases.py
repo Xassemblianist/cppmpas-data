@@ -1291,6 +1291,12 @@ METIS_PARTITIONS.update({case: Path(__file__).resolve().parent / "rgltp" / f"{ca
 PARALLEL_CASES.update({case: (case[:case.rindex("P")], ranks) for case, ranks in TOOL_PARALLEL.items()})
 CASES.update({case: CASES[PARALLEL_CASES[case][0]] for case in TOOL_PARALLEL})
 SWAP_GIB.update({case: 16 for case in TOOL_PARALLEL})
+# RGLT15M4: RGLT15P4 with five cells moved, so that three of its four blocks hold a multiple of 4 cells (none of the partitions
+# above has one with mesoscale_reference: in single precision no loop over owned cells of theirs ends without cells left over)
+METIS_PARTITIONS["RGLT15M4"] = Path(__file__).resolve().parent / "rgltp" / "rglt15m4.part.4"
+PARALLEL_CASES["RGLT15M4"] = ("RGLT15", 4)
+CASES["RGLT15M4"] = CASES["RGLT15"]
+SWAP_GIB["RGLT15M4"] = 16
 
 # JWIDR2: JW on 2 ranks with the cells cut into two ranges of their IDs. MPAS 8.4.2 aborts on it, so it has no reference
 # (ci/rgltp/README.md, "Partitions on which MPAS aborts"); a dispatch of mpasref shows the abort.
