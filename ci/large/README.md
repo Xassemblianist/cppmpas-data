@@ -51,8 +51,13 @@ First the rehearsal, which makes the 480-km kit and runs `run.sh` on a GitHub ru
 
 ```bash
 bash ci/large/submit.sh x480 "$CPPMPAS" <commit>
-bash ci/large/submit.sh x30 "$CPPMPAS" <commit>    # publishes the release large-x30
+bash ci/large/submit.sh x30 "$CPPMPAS" <commit>    # the run keeps the kit as its artifact large-x30 for 7 days
+gh run download <run> -R Xassemblianist/cppmpas-data -n large-x30 -D kit-x30    # <run>: the number at the end of the address submit.sh prints
 ```
+
+**The kit is no release**: it is the artifact `large-<session>` of the run, deleted after 7 days. Beside the programs it has their source: `SOURCE` names the CPPMPAS commit, and `cppmpas.bundle`, whose SHA-256 is in
+`SOURCE` and `SHA256SUMS`, holds what GitHub's main lacks. `source.sh DIR COMMIT cppmpas.bundle SHA256` checks it out. A commit on main needs no bundle, and the kit has none.
+`run.sh` checks both files with the others and copies `SOURCE` to the results.
 
 **The commit need not be on GitHub**, where only main is. `submit.sh` sends what main lacks as a git bundle to the release `jobs`, starts the workflow with its name and SHA-256, and deletes it
 once the run has fetched it (it looks every 5 minutes). `source.sh` clones main, checks the SHA-256, takes the commit from the bundle and stops when it holds another one. By hand: `kit.sh SESSION COMMIT OUT BUNDLE SHA256`.
@@ -68,7 +73,7 @@ sha256sum x1.2621442_static.tar.gz >> "$DATA/ci/upstream.sha256"     # then comm
 gh release upload inputs x1.2621442_static.tar.gz -R Xassemblianist/cppmpas-data
 ```
 
-On the rented machine (Ubuntu 24.04, x86 with AVX2 and FMA, root), in the directory with the release's files:
+On the rented machine (Ubuntu 24.04, x86 with AVX2 and FMA, root), in the directory with the artifact's files (`kit-x30` above; downloading an artifact needs a GitHub login, so fetch it elsewhere and copy it):
 
 ```bash
 LIMIT_SECONDS=18000 SAVE_COMMAND='<copy "$RESULTS" away>' STOP_COMMAND='<delete this machine>' nohup bash run.sh x30 &

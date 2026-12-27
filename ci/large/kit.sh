@@ -4,6 +4,8 @@
 # Makes everything a session of large.py needs, so that the rented machine builds and downloads nothing but these files:
 #   large-SESSION.tar.zst.part* the image (docker save), MPAS and CPPMPAS in both precisions, the inputs, the partition file, ci/
 #   docker-static.tgz           Docker's static programs, for a machine without Docker
+#   cppmpas.bundle              the source of a CPPMPAS commit that is not on GitHub: a git bundle of what main lacks (source.sh reads it)
+#   SOURCE                      the commit, and where its source is, with the bundle's SHA-256
 #   SHA256SUMS                  of all, checked by run.sh
 # MPAS: the published build assets (ci/build.sh from the pinned tarballs). CPPMPAS: built here from the commit, which must hold the gather
 # in pieces (README.md) for the runs on several ranks at 15 km. A commit that is not on CPPMPAS's main comes as a git bundle (source.sh).
@@ -26,6 +28,7 @@ git -C "$root" archive HEAD ci | tar -xf - -C "$kit/repo"
 git -C "$root" rev-parse HEAD > "$kit/repo/COMMIT"
 echo "$commit" > "$kit/cppmpas/COMMIT"
 bash "$root/ci/large/source.sh" "$work/src" "$commit" "$bundle" "$bundle_sha"  # first: it needs no download but main
+[[ -z "$bundle" ]] || cp "$bundle" "$out/cppmpas.bundle"
 
 # inputs: pinned in ci/upstream.sha256; a mesh that the `inputs` release does not have yet comes from its source in ci/upstream.tsv
 for file in "${mesh}_static.tar.gz" rg-gfs-20261012T00.wps; do
@@ -68,11 +71,18 @@ docker save cppmpas-large > "$kit/image.tar"
 cp "$root/ci/large/run.sh" "$out/run.sh"
 in_image chown -R "$(id -u):$(id -g)" /kit /build  # the container wrote as root
 (cd "$kit" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
-# a release asset must be smaller than 2 GiB
+# in parts, each smaller than 2 GiB
 tar -C "$out" -cf - kit | zstd -q -T0 -10 | split -b 1900M -d -a 2 - "$out/large-$session.tar.zst.part"
 curl -fsSL --retry 5 -o "$out/docker-static.tgz" https://download.docker.com/linux/static/stable/x86_64/docker-28.0.1.tgz
 cd "$out"
-sha256sum "large-$session.tar.zst.part"* docker-static.tgz run.sh > SHA256SUMS
+sources=()
+if [[ -n "$bundle" ]]; then
+    sources=(cppmpas.bundle)
+    printf 'CPPMPAS %s\ncppmpas.bundle, SHA-256 %s, on main of https://github.com/Xassemblianist/CPPMPAS\n' "$commit" "$bundle_sha" > SOURCE
+else
+    printf 'CPPMPAS %s\non main of https://github.com/Xassemblianist/CPPMPAS\n' "$commit" > SOURCE
+fi
+sha256sum "large-$session.tar.zst.part"* docker-static.tgz run.sh SOURCE "${sources[@]}" > SHA256SUMS
 ls -l
 cat SHA256SUMS
-echo "Upload large-$session.tar.zst.part*, docker-static.tgz, run.sh and SHA256SUMS. $kit and $work can be deleted."
+echo "The kit is every file of $out. The directories $kit and $work can be deleted."

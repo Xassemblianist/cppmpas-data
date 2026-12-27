@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# run.sh SESSION   on the rented machine (Ubuntu 24.04, x86, root), in the directory with the kit's files (kit.sh).
+# run.sh SESSION   on the rented machine (Ubuntu 24.04, x86, root), in the directory with the kit's files (kit.sh): those of the
+# workflow artifact large-SESSION, which GitHub deletes after 7 days.
 #   LIMIT_SECONDS   the machine is stopped after this time whatever happens (default 18000)
 #   STOP_COMMAND    ends the machine for good (the provider's delete command); after it, or without it, the machine is powered off
 #   SAVE_COMMAND    copies the directory $RESULTS away; called after every run and at the end
@@ -49,6 +50,7 @@ for flag in avx2 fma sse4_1; do
 done
 command -v zstd > /dev/null || { echo "No zstd on this image"; exit 3; }
 sha256sum --strict -c SHA256SUMS || exit 4
+cat SOURCE; cp SOURCE "$RESULTS/"  # the commit, and where its source is
 cat "large-$session.tar.zst.part"* | zstd -q -dc | tar -xf - || exit 4
 (cd kit && sha256sum --quiet --strict -c SHA256SUMS) || exit 4
 if ! docker info > /dev/null 2>&1; then
