@@ -39,3 +39,10 @@ jobs:
         with:
           persist-credentials: false
       - run: bash ci/host.sh compare
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: acceptance
+          path: .ci-work/record/acceptance.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 90

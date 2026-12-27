@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Cuts the mesh of a regional case (ci/cases.py REGION_CASES) out of its global static file and prints the SHA-256 of the two files,
+# the number of cells and the spacing. No MPAS run, nothing is published.
+name: regioncut
+run-name: ${{ inputs.case }}
+on:
+  workflow_dispatch:
+    inputs:
+      case:
+        description: Regional case (RGL60 is pinned and must give its pinned sums)
+        type: choice
+        options: [RGL30, RGL60]
+        default: RGL30
+permissions:
+  contents: read
+jobs:
+  cut:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CASE_ID: ${{ inputs.case }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          mkdir -p .ci-work
+          bash ci/inputs.sh region .ci-work/downloads "$CASE_ID"
+          docker build --platform linux/amd64 --progress plain --iidfile .ci-work/image-id --file ci/Dockerfile .
+          docker run --rm --network none --platform linux/amd64 -v "$PWD:/repo:ro" -v "$PWD/.ci-work:/work" "$(< .ci-work/image-id)" \
+            python3 /repo/ci/cases.py region "$CASE_ID" /work/downloads /work/region | tee -a "$GITHUB_STEP_SUMMARY"

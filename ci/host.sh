@@ -9,6 +9,7 @@ cd "$(dirname "$0")/.."
 repo=$PWD
 work=$repo/.ci-work
 mode=${1:?use build, refs or compare}
+job_started=$(date +%s)
 flavour=${FLAVOUR:?missing FLAVOUR}
 slug=${GITHUB_REPOSITORY:?}
 [[ "$mode" == build || "$mode" == refs || "$mode" == compare ]] || { echo "Unknown mode $mode" >&2; exit 2; }
@@ -92,6 +93,7 @@ if [[ "$mode" == compare ]]; then
             # joined copy on the disk (a 163842-cell reference is about 20 GB compressed).
             sha256sum -c --ignore-missing "$tag.sha256"
             whole=$(cat "$tag".tar.zst.part* | sha256sum | cut -d' ' -f1)
+            echo "$whole" > "$work/$side.sha256"
             grep -q -x "$whole  $tag.tar.zst" "$tag.sha256" || { echo "$tag.tar.zst: SHA-256 mismatch" >&2; exit 1; }
             echo "$tag.tar.zst: OK"
             cat "$tag".tar.zst.part* | zstd -q -dc | tar -xf - -C "$work/$side"
@@ -101,8 +103,16 @@ if [[ "$mode" == compare ]]; then
         df -h "$work"
     done
     build_image
-    docker run --rm --network none --platform linux/amd64 -v "$repo:/repo:ro" -v "$work:/work:ro" \
-        "$IMAGE_ID" python3 /repo/ci/compare.py /work/left /work/right ${CASE_MAP:+--map "$CASE_MAP"}
+    # Without a map the comparison also writes the acceptance record (ci/acceptance.py), if the two releases allow one.
+    mkdir "$work/record"
+    if [[ -n "${CASE_MAP:-}" ]]; then
+        options=(--map "$CASE_MAP")
+    else
+        options=(--record /record/acceptance.json --sha256 "$(< "$work/left.sha256")" "$(< "$work/right.sha256")")
+    fi
+    docker run --rm --network none --platform linux/amd64 -v "$repo:/repo:ro" -v "$work:/work:ro" -v "$work/record:/record" \
+        -e GITHUB_REPOSITORY -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA \
+        "$IMAGE_ID" python3 /repo/ci/compare.py /work/left /work/right "${options[@]}"
     exit 0
 fi
 
@@ -118,6 +128,11 @@ if gh release view "$tag" --repo "$slug" > /dev/null 2>&1 || git ls-remote --exi
 fi
 selected=$(python3 ci/cases.py list "${CASE_LIST:?}")
 read -ra case_ids <<< "$selected"
+one_trial=$(python3 ci/cases.py one-trial "$CASE_LIST")
+if [[ -n "$one_trial" && -z "${REQUIRE_CPU_VENDOR:-}" ]]; then
+    echo "$one_trial: one trial a job, so cpu_vendor must be given (GenuineIntel for one release, AuthenticAMD for the other)" >&2
+    exit 2
+fi
 
 python3 - "$work/cpu.json" <<'PY'
 import json
@@ -157,6 +172,14 @@ fi
 # Memory: a swap file for the cases that need more than the runner's memory (ci/cases.py SWAP_GIB), and a sampler
 # that records used memory and swap every 10 s; its peak is printed when the job ends, also on failure.
 swap_gib=$(python3 ci/cases.py swap "$CASE_LIST")
+# The disk must hold the swap file and the case's files (ci/cases.py DISK_GIB) before anything is made.
+disk_gib=$(python3 ci/cases.py disk "$CASE_LIST")
+free_gib=$(( $(df --output=avail -B1 "$work" | tail -1) / 1024 ** 3 ))
+echo "Disk: $free_gib GiB free; the job needs $swap_gib GiB of swap and $disk_gib GiB of files (0: not known)"
+if (( disk_gib > 0 && free_gib < swap_gib + disk_gib )); then
+    echo "Not enough disk for ${case_ids[*]}; nothing was run" >&2
+    exit 3
+fi
 if (( swap_gib > 0 )); then
     sudo fallocate -l "${swap_gib}G" /swapfile.mpasref
     sudo chmod 600 /swapfile.mpasref
@@ -185,6 +208,11 @@ build_image
 BASE_IMAGE=$(awk '/^FROM / {print $2}' ci/Dockerfile)
 DOCKER_SERVER=$(docker version --format '{{.Server.Version}}')
 export REF_TAG=$tag BUILD_ASSET=$asset BUILD_SHA256 RECIPE_SHA256=$recipe IMAGE_ID BASE_IMAGE DOCKER_SERVER
+# The model runs must leave time for the archive and the upload before the job's 355 minutes end: 45 minutes with a one-trial case
+# (15 to 25 GB of NetCDF files), 10 for the others. ci/ref.py stops a run that cannot end by then.
+reserve=600
+if [[ -n "$one_trial" ]]; then reserve=2700; fi
+export MODEL_DEADLINE=$(( job_started + 355 * 60 - 120 - reserve ))
 # With a swap file, the container's memory is capped below the runner's, so that the model's pages, not the runner
 # agent's, go to swap (an uncapped run starved the runner, which lost contact with GitHub: run 46070002759).
 memory_cap=()
@@ -193,7 +221,7 @@ if (( swap_gib > 0 )); then
 fi
 docker run --rm --platform linux/amd64 --shm-size 1g "${memory_cap[@]}" -v "$repo:/repo:ro" -v "$work:/work" \
     -e FLAVOUR -e CASE_LIST -e REF_TAG -e BUILD_ASSET -e BUILD_SHA256 -e RECIPE_SHA256 -e BASE_IMAGE -e IMAGE_ID \
-    -e DOCKER_SERVER -e RUNNER_ENVIRONMENT -e RUNNER_OS -e RUNNER_ARCH -e ImageOS -e ImageVersion \
+    -e MODEL_DEADLINE -e DOCKER_SERVER -e RUNNER_ENVIRONMENT -e RUNNER_OS -e RUNNER_ARCH -e ImageOS -e ImageVersion \
     -e GITHUB_REPOSITORY -e GITHUB_SHA -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT \
     "$IMAGE_ID" bash -euo pipefail -c '
         # The image must hold exactly the packages the executables were built against.
@@ -224,5 +252,9 @@ split -b 1900M -d -a 2 "$archive" "$archive.part"
 sha256sum "$archive" "$archive".part* > "$tag.sha256"
 cat "$tag.sha256"
 rm "$archive"
+provisional=""
+if [[ -n "$one_trial" ]]; then
+    provisional="PROVISIONAL: one trial, compared with nothing. No reference before a second release from the other CPU vendor and an acceptance record (ci/acceptance.py). "
+fi
 gh release create "$tag" "$archive".part* "$tag.sha256" --repo "$slug" --target "$GITHUB_SHA" --title "$tag" \
-    --notes "MPAS-Atmosphere 8.4.2 $flavour-precision references for ${case_ids[*]} (workflow run $GITHUB_RUN_ID). See README.md to fetch and check them."
+    --notes "${provisional}MPAS-Atmosphere 8.4.2 $flavour-precision references for ${case_ids[*]} (workflow run $GITHUB_RUN_ID). See README.md to fetch and check them."

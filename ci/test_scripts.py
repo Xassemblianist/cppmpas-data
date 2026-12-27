@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The rules of the reference scripts on made-up files, without MPAS: python3 ci/test_scripts.py (needs netCDF4)."""
+import copy
+from datetime import datetime, timedelta
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+import netCDF4 as nc
+import numpy as np
+
+CI = Path(__file__).resolve().parent
+sys.path[:0] = [str(CI), str(CI / "kcount")]
+import acceptance
+import cases
+import count
+import ref
+
+START = datetime(2026, 10, 12)
+
+
+def receipt(tag, run, vendor, trials=1):
+    case = {"input_asset": "a", "input_sha256": "1" * 64, "mesh": "m", "mesh_sha256": "2" * 64, "trials": trials}
+    return {"tag": tag, "mpas": {"precision": "single", "commit": "c"}, "build": {"asset_sha256": "3" * 64},
+            "environment": {"cpu": {"vendor_id": vendor, "model name": "x"}}, "cases": {"RG30": case},
+            "workflow": {"GITHUB_REPOSITORY": "r", "GITHUB_RUN_ID": run, "GITHUB_RUN_ATTEMPT": "1", "GITHUB_SHA": "s"}}
+
+
+def write(path, moments, fields, bad=None, columns=4):
+    with nc.Dataset(path, "a" if path.exists() else "w", format="NETCDF3_64BIT_DATA") as data:
+        data.createDimension("Time", None)
+        data.createDimension("StrLen", 64)
+        data.createDimension("nCells", columns)
+        data.createVariable("xtime", "S1", ("Time", "StrLen"))
+        for name in fields:
+            data.createVariable(name, "f8", ("Time", "nCells"))
+        for i, moment in enumerate(moments):
+            data["xtime"][i] = nc.stringtochar(np.array([cases.stamp_of(moment).ljust(64)], "S64"))[0]
+            for name in fields:
+                data[name][i] = np.nan if name == bad else 1.0
+
+
+class Scripts(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.path = Path(self.directory.name)
+
+    def test_acceptance(self):
+        sides = [receipt("t-001", "11", "GenuineIntel"), receipt("t-002", "12", "AuthenticAMD")]
+        sums, run = ("a" * 64, "b" * 64), {"GITHUB_RUN_ID": "13"}
+        record = acceptance.make(sides, sums, 9, 5, run)
+        acceptance.check(record, "t-002", "b" * 64)
+        for tag, archive in (("t-002", "a" * 64), ("t-003", "b" * 64)):
+            with self.assertRaises(acceptance.Refused):
+                acceptance.check(record, tag, archive)
+
+        def refused(change, archives=sums, environ=run):
+            both = copy.deepcopy(sides)
+            change(both)
+            with self.assertRaises(acceptance.Refused):
+                acceptance.make(both, archives, 9, 5, environ)
+
+        refused(lambda s: s[1]["environment"]["cpu"].update(vendor_id="GenuineIntel"))
+        refused(lambda s: s[1]["workflow"].update(GITHUB_RUN_ID="11"))
+        refused(lambda s: s[1].update(tag="t-001"))
+        refused(lambda s: s[1]["cases"]["RG30"].update(mesh_sha256="4" * 64))
+        refused(lambda s: s[1]["build"].update(asset_sha256="4" * 64))
+        refused(lambda s: s[1]["cases"].update(RG60=s[1]["cases"]["RG30"]))
+        refused(lambda s: None, ("a" * 64, "a" * 64))
+        refused(lambda s: None, sums, {})
+        for change in (lambda r: r["comparison"].update(differences=1), lambda r: r.pop("comparison"), lambda r: r["releases"].pop()):
+            broken = copy.deepcopy(record)
+            change(broken)
+            with self.assertRaises(acceptance.Refused):
+                acceptance.check(broken)
+
+    def test_one_large_case(self):
+        self.assertEqual(cases.parse_cases("RG30"), ["RG30"])
+        self.assertEqual(cases.parse_cases("RG480 RGCP480"), ["RG480", "RGCP480"])
+        with self.assertRaises(ValueError):
+            cases.parse_cases("RG30 RG480")
+        self.assertEqual(set(cases.DISK_GIB), set(cases.ONE_TRIAL_CASES))
+
+    def test_too_late(self):
+        log = self.path / "log"
+        line = " Timing for integration step: {} s\n"
+        log.write_text(line.format("500.0") + line.format("100.0") + line.format("0.1200E+03"))
+        self.assertIsNone(ref.too_late(log, 12, 0, 991))  # 9 steps of 110 s
+        self.assertIn("3 of 12", ref.too_late(log, 12, 0, 989))
+        self.assertIsNone(ref.too_late(log, 3, 0, 1))
+        self.assertIsNotNone(ref.too_late(self.path / "none", 12, 5, 5))
+        log.write_text(line.format("5000.0"))
+        self.assertIsNone(ref.too_late(log, 12, 0, 10))
+
+    def test_watchdog_stops_the_run(self):
+        ref.time.sleep, sleep = (lambda s: sleep(min(s, 0.2))), time.sleep
+        self.addCleanup(lambda: setattr(time, "sleep", sleep))
+        (self.path / "log.atmosphere.0000.out").write_text(" Timing for integration step: 50.0 s\n" * 3)
+        stopped, begin = [], time.monotonic()
+        status, _ = ref.run_measured(["sh", "-c", "sleep 60 & wait"], lambda p: ref.watch(p, self.path, 12, time.time() + 100, stopped),
+                                     start_new_session=True)
+        self.assertNotEqual(status, 0)
+        self.assertLess(time.monotonic() - begin, 20)
+        self.assertEqual(len(stopped), 1)
+        self.assertEqual(ref.run_measured(["true"], lambda p: ref.watch(p, self.path, 12, time.time() + 1e6, []))[0], 0)
+
+    def test_streams(self):
+        """The files and records of ci/rgpop4's streams as the published 4-rank cases have them: 11 with 20 and 9 with 18."""
+        dt, half = 600, 12 * 600
+        text = (CI / "rgpop4" / "streams.atmosphere").read_text().replace("@INPUT@", "init.nc")
+        for key, seconds in (("@EVERY@", 4 * dt), ("@BUDGET@", 8 * dt), ("@CHECKPOINT@", half)):
+            text = text.replace(key, cases.duration(seconds))
+        (self.path / "plan.json").write_text(json.dumps({"case": "TEST", "dt_seconds": dt, "steps_per_run": 24}))
+        totals = []
+        for phase, begin in ((cases.STREAMS_PHASE, START), (cases.RESTART_PHASE, START + timedelta(seconds=half))):
+            run = self.path / phase
+            run.mkdir()
+            (run / "streams.atmosphere").write_text(text)
+            (run / "namelist.atmosphere").write_text(f"&nhyd_model\n    config_start_time = '{cases.stamp_of(begin)}'\n/\n")
+            for name in ("output", "diagnostics"):
+                (run / f"stream_list.atmosphere.{name}").write_text("theta\n")
+            at = lambda *steps: [begin + timedelta(seconds=s * dt) for s in steps]
+            name = lambda stem, moment: run / cases.expand(f"{stem}.{cases.STAMP}.nc", moment)
+            write(name("pool", begin), at(*range(0, 25, 4)), ["swdnb"])
+            write(name("pv", begin), at(0, 8, 16, 24), ["cldfrac_low_UPP"])
+            write(name("fin", at(24)[0]), at(24), ["swdnb"])
+            for stem in ("history", "diag"):
+                for moment in at(0, 12, 24)[0 if phase == cases.STREAMS_PHASE else 1:]:
+                    write(name(stem, moment), [moment], ["theta"])
+            for moment in at(12, 24):
+                write(name("restart", moment), [moment], ["theta"])
+            files = len(list(run.glob("*.nc")))
+            totals.append((files, 2 * files, 20 if phase == cases.STREAMS_PHASE else 18))
+        self.assertEqual([t[0] for t in totals], [11, 9])
+        cases.CHECKED_STREAMS_CASES["TEST"] = tuple(totals)
+        self.addCleanup(cases.CHECKED_STREAMS_CASES.pop, "TEST")
+        cases.check_streams_written(self.path)
+        last = self.path / cases.STREAMS_PHASE / cases.expand(f"fin.{cases.STAMP}.nc", START + timedelta(hours=4))
+        last.unlink()
+        with self.assertRaisesRegex(ValueError, "was not written"):
+            cases.check_streams_written(self.path)
+        write(last, [START + timedelta(hours=4)], ["swdnb"], bad="swdnb")
+        with self.assertRaisesRegex(ValueError, "not finite"):
+            cases.check_streams_written(self.path)
+        last.unlink()
+        write(last, [START + timedelta(hours=3)], ["swdnb"])
+        with self.assertRaisesRegex(ValueError, "holds"):
+            cases.check_streams_written(self.path)
+        last.unlink()
+        write(last, [START + timedelta(hours=4)], ["swdnb", "other"])
+        with self.assertRaisesRegex(ValueError, "variables"):
+            cases.check_streams_written(self.path)
+
+    def test_nca(self):
+        plan = {"case": "T", "nca_interval_seconds": 1800, "dt_seconds": 90, "forecast_seconds": 1800}
+        for minutes in (0, 30):
+            moment = START + timedelta(minutes=minutes)
+            write(self.path / cases.expand(f"nca.{cases.STAMP}.nc", moment), [moment], ["nca"])
+        start = cases.time_value(cases.stamp_of(START))
+        with self.assertRaisesRegex(ValueError, "no column"):  # 1 s is less than a step
+            cases.validate_nca(self.path, plan, start)
+        with nc.Dataset(self.path / cases.expand(f"nca.{cases.STAMP}.nc", START + timedelta(minutes=30)), "a") as data:
+            data["nca"][0] = [0.0, 1800.0, 2430.0, -100.0]
+        cases.validate_nca(self.path, plan, start)
+
+    def test_counts(self):
+        row = lambda most, first: " ".join("7" if n == 0 else "1" if n == min(most, 32) else "0" for n in range(33))
+        line = lambda n, most=40, first=3: f"call {n} max_passes {most} column 5 max_first {first} grew 0 passes {row(most, 0)} first {row(first, 0)}"
+        path = self.path / "kessler_count.txt"
+        path.write_text("\n".join(line(n) for n in (1, 2, 3)) + "\n")
+        calls = count.read_counts(path, 3, 8)
+        self.assertEqual((calls[0][0], calls[0][5]), (40, 3))
+        self.assertIn("most sub-steps 40", count.summary("steps", calls)[0])
+        for steps, columns in ((4, 8), (2, 8), (3, 9)):
+            with self.assertRaises(ValueError):
+                count.read_counts(path, steps, columns)
+        path.write_text(line(1).replace("max_first 3", "max_first 4") + "\n")
+        with self.assertRaises(ValueError):
+            count.read_counts(path, 1, 8)
+
+    def test_disk_and_vendor_named_for_one_trial_cases(self):
+        out = lambda *a: subprocess.run([sys.executable, str(CI / "cases.py"), *a], capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(out("one-trial", "RG30"), "RG30")
+        self.assertEqual(out("one-trial", "RG480"), "")
+        self.assertEqual(out("disk", "RG480"), "0")
+        self.assertGreater(int(out("disk", "RGL30")), 0)
+
+
+if __name__ == "__main__":
+    os.environ.pop("MODEL_DEADLINE", None)
+    unittest.main()

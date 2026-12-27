@@ -6,7 +6,7 @@
 # the workflows never fetch from those URLs because GitHub's generated archives are not byte-stable.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-mode=${1:?use build or cases}
+mode=${1:?use build, cases or region}
 dest=${2:?download directory required}
 shift 2
 case "$mode" in
@@ -67,14 +67,24 @@ case "$mode" in
                 [[ " ${roles[*]} " == *" $id "* ]] || roles+=("$id")
             done
         done ;;
+    region)  # the static files of a REGION_CASES case and the region tool, without the first guess (workflow regioncut)
+        case "${1:-}" in
+            RGL30) roles=(RG30 RGL) ;;
+            RGL60) roles=(RG60 RGL) ;;
+            *) echo "No region case: ${1:-}" >&2; exit 2 ;;
+        esac ;;
     *) echo "Unknown mode $mode" >&2; exit 2 ;;
 esac
+# files of a role that these cases do not read: RGL30 has boundaries at 00 and 06 UTC only and cuts its own static file
+unread=" "
+if [[ "$mode" == region ]]; then unread=" rgl_static.tar.gz rg-gfs-20261012T06.wps rg-gfs-20261012T12.wps rg-gfs-20261012T18.wps rg-gfs-20261013T00.wps "; fi
+if [[ "$mode" == cases && "$*" == RGL30 ]]; then unread=" rgl_static.tar.gz rg-gfs-20261012T12.wps rg-gfs-20261012T18.wps rg-gfs-20261013T00.wps "; fi
 (( ${#roles[@]} > 0 )) || { echo "No case IDs given" >&2; exit 2; }
 mkdir -p "$dest"
 fetched=()
 while IFS=$'\t' read -r -u 3 role file _url; do
     [[ -z "$role" || "$role" == \#* ]] && continue
-    [[ " ${roles[*]} " == *" $role "* ]] || continue
+    [[ " ${roles[*]} " == *" $role "* && "$unread" != *" $file "* ]] || continue
     digest=$(awk -v f="$file" '$2 == f && NF == 2 {print $1}' "$root/ci/upstream.sha256")
     if [[ ! "$digest" =~ ^[0-9a-f]{64}$ ]]; then
         echo "Missing or invalid SHA-256 for $file in ci/upstream.sha256" >&2
@@ -87,7 +97,7 @@ done 3< "$root/ci/upstream.tsv"
 # one tarball per role, except RG (static archive and first-guess file), GEOG (the nine geographic data sets), UGWP
 # (topo_ugwp.tar.gz and ugwp_limb_tau.nc)
 # and build (four tarballs)
-expected=$(awk -F'\t' -v r=" ${roles[*]} " '$1 !~ /^#/ && $1 != "" && index(r, " " $1 " ") {n++} END {print n + 0}' \
+expected=$(awk -F'\t' -v r=" ${roles[*]} " -v u="$unread" '$1 !~ /^#/ && $1 != "" && index(r, " " $1 " ") && !index(u, " " $2 " ") {n++} END {print n + 0}' \
     "$root/ci/upstream.tsv")
 if (( ${#fetched[@]} != expected )); then
     echo "Fetched ${#fetched[@]} tarballs for ${roles[*]}, expected $expected" >&2

@@ -21,6 +21,7 @@ import argparse
 import json
 from pathlib import Path
 
+import acceptance
 import nc_same
 
 SKIPPED_TOP = {"provenance.json", "SHA256SUMS"}
@@ -76,7 +77,11 @@ def main():
     cli.add_argument("left", type=Path)
     cli.add_argument("right", type=Path)
     cli.add_argument("--map", default="", help="LEFTCASE=RIGHTCASE[,...]: compare only these case directories")
+    cli.add_argument("--record", type=Path, help="write the acceptance record of ci/acceptance.py here (with --sha256)")
+    cli.add_argument("--sha256", nargs=2, metavar=("LEFT", "RIGHT"), help="the SHA-256 of the two joined archives")
     args = cli.parse_args()
+    if args.record and (args.map or not args.sha256):
+        cli.error("--record needs --sha256 and goes without --map")
     receipts = [json.loads((side / "provenance.json").read_text()) for side in (args.left, args.right)]
     for side, receipt in zip((args.left, args.right), receipts):
         cpu = receipt["environment"]["cpu"]
@@ -117,7 +122,18 @@ def main():
                 failures += 1
     print(f"{len(names)} files compared ({nc_files} NetCDF), "
           f"{failures} differences")
-    return 1 if failures or not nc_files else 0
+    if failures or not nc_files:
+        return 1
+    if args.record:
+        needed = [case for r in receipts for case, c in r["cases"].items() if c["trials"] < 2]
+        try:
+            record = acceptance.make(receipts, args.sha256, len(names), nc_files)
+        except acceptance.Refused as error:
+            print(f"No acceptance record: {error}")
+            return 1 if needed else 0  # two releases of two trials each may be compared for other reasons
+        args.record.write_text(json.dumps(record, indent=2) + "\n")
+        print(f"Acceptance record: {', '.join(record['cases'])}, {record['releases'][0]['tag']} and {record['releases'][1]['tag']}")
+    return 0
 
 
 if __name__ == "__main__":

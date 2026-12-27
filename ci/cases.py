@@ -1394,11 +1394,14 @@ CP_CASES += ("RGCP480",)
 THOMPSON_CASES += ("RGCP480",)
 LONG_CASES.update({case: (6 * 3600, 3 * 3600) for case in ("RG480", "RGCP480")})
 RESTART_CASES.update({case: (9000, 9000, 9000) for case in ("RG480", "RGCP480")})  # 03:30 to 06:00, 5 steps
-# Short runs of large meshes, one trial a job: to one step past the second radiation call at 00:30, history and diagnostics at
-# 00:00, one checkpoint (the whole state) at the end. RG30 and RGL30: 11 steps of 180 s; RGVRH and RGCPVRH: 13 steps of 150 s
-SHORT_CASES = {"RG30": 1980, "RGL30": 1980, "RGVRH": 1950, "RGCPVRH": 1950}
-# RGL30: RGL60's circle cut out of the 30-km static file. The two SHA-256 are not known before the first run: None stops the
-# case with the sums to pin
+# Short runs of large meshes, one trial a job: the second radiation call is in the step that starts at 00:30, and one more step
+# uses its tendencies. History at 00:00, diagnostics and the stream `fin` (FIN_FIELDS) at the start and at the end, one checkpoint
+# at the end. RG30 and RGL30: 12 steps of 180 s; RGVRH and RGCPVRH: 14 steps of 150 s
+SHORT_CASES = {"RG30": 2160, "RGL30": 2160, "RGVRH": 2100, "RGCPVRH": 2100}
+# surface fields of the default history stream that the last step's physics leaves, without the size of a second history file
+FIN_FIELDS = ("rainc", "rainnc", "hfx", "qfx", "gsw", "glw")
+# RGL30: RGL60's circle cut out of the 30-km static file. The two SHA-256 are not known before the workflow `regioncut` has printed
+# them (cases.py region): None stops the case
 REGION_CASES["RGL30"] = ("x1.655362.static.nc", REGION_CASES["RGL60"][1].replace("rgl60", "rgl30"), None, None)
 REGION_DT["RGL30"] = "180.0"
 CASES["RGL30"] = (7, "x1.655362_static.tar.gz", "rgl30.static.nc")
@@ -1422,6 +1425,10 @@ ONE_TRIAL_CASES += (*SHORT_CASES, "RG30P4")
 # 76 GiB of swap and 13 GiB of memory: what fits beside the files on the runner's disk. RG30 fits in FP32 only
 SWAP_GIB.update({"RG30": 76, "RG30P4": 76, "RGL30": 76, "RGVRH": 40, "RGCPVRH": 44})
 SINGLE_ONLY = ("RG30", "RG30P4")
+# GiB of files a job needs beside its swap file, before the archive: one trial's NetCDF files (RG30 25, RGL30 25, RGVRH 12, RGCPVRH
+# 15), the inputs packed and unpacked (RGVRH and RGCPVRH: with the geographic data), the image and the build. Estimates; ci/host.sh
+# refuses to start with less. Such a case has its job to itself (check_job)
+DISK_GIB = {"RG30": 31, "RG30P4": 31, "RGL30": 34, "RGVRH": 45, "RGCPVRH": 48}
 # The step of 1200 s on 4 ranks with the default call intervals: RGDT20P4, RGCPDT20P4 (their one-rank cases: RGDT20 has no
 # reference of its own; RGCPDT20)
 CASES["RGDT20"] = CASES["RG"]
@@ -1440,6 +1447,8 @@ RG_CASES += ("RGLTKF15",)
 STATIC_CASES += ("RGLTKF15",)
 LBC_REFERENCE_TIME += ("RGLTKF15",)
 OPTION_CASES["RGLTKF15"] = (("config_convection_scheme", "'cu_kain_fritsch'"),)
+# Kain-Fritsch's nca (the seconds its tendencies still last) every 30 minutes of the forecast: which columns had convection
+NCA_CASES = {"RGLTKF15": 1800}
 for _table in (LONG_CASES, FORECAST_RESTART_SECONDS, RESTART_CASES, RG_PACKAGES, LBC_CASES, SWAP_GIB):
     _table["RGLTKF15"] = _table["RGLT15"]
 # The fields outside the default streams (swdnb and the others of ci/rgpop4's streams) on 2 ranks with the suites' defaults:
@@ -1609,7 +1618,7 @@ def extract_ugwp(downloads):
     marker.write_text("\n".join(tops_expected) + "\n")
 
 
-def cut_region(case, downloads, package):
+def cut_region(case, downloads, package, check=True):
     """The static file and the graph file of a REGION_CASES case: MPAS-Limited-Area's create_region, unmodified."""
     source_name, points, *sums = REGION_CASES[case]
     _, archive, mesh = CASES[case]
@@ -1626,12 +1635,40 @@ def cut_region(case, downloads, package):
         (work / "region.pts").write_text(points)
         subprocess.run([sys.executable, tool / "create_region", "region.pts", source_name], cwd=work, check=True,
                        stdout=subprocess.DEVNULL)
-        for name, pinned in zip((mesh, RG_PACKAGES[case][1]), sums, strict=True):
-            digest = make_mesh.sha256(work / name)
-            if digest != pinned:  # both sums in the message of a case that has none yet
-                print(f"{case}: {make_mesh.sha256(work / mesh)} {mesh}, {make_mesh.sha256(work / RG_PACKAGES[case][1])} {RG_PACKAGES[case][1]}")
-                raise ValueError(f"{case}/{name} has SHA-256 {digest}, pinned {pinned}")
+        names = (mesh, RG_PACKAGES[case][1])
+        digests = [make_mesh.sha256(work / name) for name in names]  # both, before either file is moved
+        for name, digest in zip(names, digests, strict=True):
+            print(f"{case}: {digest}  {name}", flush=True)
+        if check and digests != sums:
+            raise ValueError(f"{case}: the SHA-256 of {names} are {digests}, pinned {sums}")
+        for name in names:
             shutil.move(work / name, package / name)
+
+
+def region_facts(case, downloads, out):
+    """The files of a REGION_CASES case cut into `out`, their SHA-256, and what CPPMPAS's limits need: the cells and the spacing."""
+    import netCDF4 as nc
+    import numpy as np
+
+    if case not in REGION_CASES:
+        raise ValueError(f"{case} is not one of {', '.join(REGION_CASES)}")
+    out.mkdir(parents=True)
+    cut_region(case, downloads, out, check=False)
+    with nc.Dataset(out / CASES[case][2]) as data:
+        data.set_auto_maskandscale(False)
+        print(f"{case}: nCells {len(data.dimensions['nCells'])}, nEdges {len(data.dimensions['nEdges'])}, "
+              f"nVertices {len(data.dimensions['nVertices'])}")
+        radius = float(data.getncattr("sphere_radius"))
+        scale = 6371229.0 / radius if radius < 1.0e6 else 1.0  # NCAR's static files are on the Earth, its grid files on the unit sphere
+        for name, factor in (("dcEdge", scale), ("meshDensity", 1.0)):
+            values = np.asarray(data.variables[name][:], dtype=np.float64) * factor
+            if not np.isfinite(values).all():
+                raise ValueError(f"{case}: {name} is not finite")
+            print(f"{case}: {name} {values.min():.9g} to {values.max():.9g}")
+        if "nominalMinDc" in data.variables:
+            print(f"{case}: nominalMinDc {float(data.variables['nominalMinDc'][...]):.9g}")
+    if REGION_CASES[case][2:] == (None, None):
+        print(f"{case}: put the two SHA-256 into REGION_CASES (ci/cases.py), nCells into CPPMPAS's row of {case}")
 
 
 def stage_rg(case, downloads, package):
@@ -2097,6 +2134,73 @@ def prepare_streams(case, trial):
     (trial / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
 
 
+# The cases whose output check_streams_written requires complete and finite. The ones published before it only printed what they held
+# (files, variables and records of each run, as the published 4-rank cases with the same active packages: RGPODP4 and RGPOFP4, RGPOPP4)
+CHECKED_STREAMS_CASES = {"RGPOMP2": ((11, 1459, 20), (9, 1251, 18)), "RGPOPP2": ((11, 1587, 20), (9, 1377, 18)),
+                         "RGPOMP4": ((11, 1459, 20), (9, 1251, 18))}
+
+
+def check_streams_written(trial):
+    """Each run of a trial with ci/rgpop4's streams wrote every output stream at every one of its times, in the build's precision and
+    finite, and CHECKED_STREAMS_CASES' number of variables. MPAS leaves out the fields whose package is off (Registry.xml), so the names
+    a stream lacks are printed and the total decides. A restarted run writes no history and no diagnostics at its start
+    (mpas_atm_core.F:670-701), but the other streams; no run writes a checkpoint there."""
+    import netCDF4 as nc
+    import numpy as np
+
+    plan = json.loads((trial / "plan.json").read_text())
+    dt = plan["dt_seconds"]
+    run_seconds = plan["steps_per_run"] * dt
+    for phase, totals in zip((STREAMS_PHASE, RESTART_PHASE), CHECKED_STREAMS_CASES[plan["case"]], strict=True):
+        run = trial / phase
+        variables = times = 0
+        begin = datetime.strptime(nml_value((run / "namelist.atmosphere").read_text(), "config_start_time"), "%Y-%m-%d_%H:%M:%S")
+        expected = set()
+        for item in ET.parse(run / "streams.atmosphere").getroot():
+            if "output" not in item.get("type", "").split(";") or item.get("packages"):
+                continue
+            every = item.get("output_interval")
+            if every in ("none", "initial_only"):
+                raise ValueError(f"{phase}: the stream {item.get('name')} writes {every}")
+            seconds = [run_seconds] if every == "final_only" else list(range(0, run_seconds + 1, interval(every)))
+            if item.get("name") == "restart" or (phase == RESTART_PHASE and item.get("name") in ("output", "diagnostics")):
+                seconds = [s for s in seconds if s]
+            moments = [begin + timedelta(seconds=s) for s in seconds]
+            one_file = item.get("filename_interval") == "none"
+            names = [expand(item.get("filename_template"), begin)] if one_file else [
+                expand(item.get("filename_template"), m) for m in moments]
+            wanted = {f.get("name") for f in item if f.tag == "var"}
+            for f in item.iter("file"):
+                wanted |= set((run / f.get("name")).read_text().split())
+            stamps = []
+            for name in names:
+                path = run / name
+                if not path.is_file() or path.is_symlink():
+                    raise ValueError(f"{phase}/{name} of the stream {item.get('name')} was not written")
+                expected.add(name)
+                stamps += records(path)
+                with nc.Dataset(path) as data:
+                    data.set_auto_maskandscale(False)
+                    variables += len(data.variables)
+                    if missing := sorted(wanted - set(data.variables)):
+                        print(f"{phase}/{name} without", *missing, flush=True)
+                    for variable in data.variables.values():
+                        if variable.dtype.kind != "f":
+                            continue
+                        if variable.dtype.itemsize != FLOAT_BYTES:
+                            raise ValueError(f"{phase}/{name} {variable.name} is {variable.dtype}, not {FLAVOUR}")
+                        if not variable.size or not np.isfinite(variable[...]).all():
+                            raise ValueError(f"{phase}/{name} {variable.name} is empty or not finite")
+            if stamps != [stamp_of(m) for m in moments]:
+                raise ValueError(f"{phase}: the stream {item.get('name')} holds {stamps}, expected {[stamp_of(m) for m in moments]}")
+            times += len(stamps)
+        written = {p.name for p in run.glob("*.nc") if not p.is_symlink()}
+        if written != expected:
+            raise ValueError(f"{phase}/ holds {sorted(written ^ expected)}, more or less than its streams write")
+        if (len(written), variables, times) != totals:
+            raise ValueError(f"{phase}/ holds {len(written)} files, {variables} variables and {times} records, expected {totals}")
+
+
 def validate_streams(trial):
     """The files each run of a STREAMS_CASES trial must have written; the comparison of the trials does the rest."""
     import netCDF4 as nc
@@ -2110,6 +2214,7 @@ def validate_streams(trial):
                 fields = [v for name, v in data.variables.items() if name != "xtime"]
                 print(case, path.name, len(fields), "fields; only 0:",
                       *sorted(v.name for v in fields if not np.any(v[:])), flush=True)
+        not_finite = []
         if case in POOL_RANK_CASES or case in FIELD_CASES:  # the totals of each run's directory, and the fields with a value that is not finite
             for phase in (STREAMS_PHASE, RESTART_PHASE):
                 files = [p for p in sorted((trial / phase).glob("*.nc")) if not p.is_symlink()]
@@ -2122,8 +2227,13 @@ def validate_streams(trial):
                             bad = [n for n, v in data.variables.items() if v.dtype.kind == "f" and not np.isfinite(v[:]).all()]
                             if bad:
                                 print(case, phase, path.name, "NOT FINITE:", *bad, flush=True)
+                                not_finite += [f"{phase}/{path.name} {name}" for name in bad]
                 if files:
                     print(case, phase, len(files), "files", variables, "variables", times, "records", flush=True)
+        if case in CHECKED_STREAMS_CASES:
+            check_streams_written(trial)
+            if not_finite:
+                raise ValueError(f"{case}: not finite: {not_finite}")
         return
     if not case.startswith("RGSTR"):
         constant = []
@@ -2390,6 +2500,13 @@ def prepare_one(case, downloads, build, trial):
             restart.set("output_interval", duration(restart_seconds))
             if case in LONG_CASES:
                 stream(root, "output").set("output_interval", duration(history_seconds))
+            if case in SHORT_CASES:
+                stream(root, "diagnostics").set("output_interval", duration(forecast_seconds))
+                add_stream(root, "fin", FIN_FIELDS, duration(forecast_seconds))
+                plan["end_streams"] = {"fin": list(FIN_FIELDS), "diag": []}
+            if case in NCA_CASES:
+                add_stream(root, "nca", ("nca",), duration(NCA_CASES[case]))
+                plan["nca_interval_seconds"] = NCA_CASES[case]
         elif phase == RESTART_PHASE:
             restart.set("output_interval", duration(restart_run["restart_seconds"]))
             if case in LBC_REFERENCE_TIME:
@@ -2422,6 +2539,14 @@ def prepare_one(case, downloads, build, trial):
             continue
         tree.write(run / "streams.atmosphere", encoding="unicode")
     (trial / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+
+
+def add_stream(root, name, fields, every):
+    """One more output stream, a file a time, named <name>.<time>.nc."""
+    item = ET.SubElement(root, "stream", {"name": name, "type": "output", "filename_template": f"{name}.{STAMP}.nc",
+                                          "filename_interval": "output_interval", "output_interval": every})
+    for field in ("xtime", *fields):
+        ET.SubElement(item, "var", {"name": field})
 
 
 def stage_lbc(case, trial, package, init_file, atm_text, package_streams, forecast_seconds):
@@ -2639,6 +2764,29 @@ def offsets(paths, start):
     return [time_value(stamp) - start for path in paths for stamp in records(path)]
 
 
+def validate_nca(forecast, plan, start):
+    """Kain-Fritsch must have triggered: a run without convection is no evidence for the scheme. The time steps its tendencies still
+    last are printed (columns by number of steps); right after a trigger that is the closure time itself."""
+    import netCDF4 as nc
+    import numpy as np
+
+    every, dt = plan["nca_interval_seconds"], plan["dt_seconds"]
+    found = files_at(forecast, f"nca.{STAMP}.nc")
+    if offsets(found, start) != [timedelta(seconds=s) for s in range(0, plan["forecast_seconds"] + 1, every)]:
+        raise ValueError(f"forecast/ {[p.name for p in found]} do not hold nca every {every} s")
+    steps = []
+    for path in found:
+        with nc.Dataset(path) as data:
+            data.set_auto_maskandscale(False)
+            values = np.asarray(data.variables["nca"][:])
+        steps.append(np.rint(values[values > 0.5 * dt] / dt).astype(int))
+    steps = np.concatenate(steps)
+    if not steps.size:
+        raise ValueError(f"{plan['case']}: no column has active convection at any output of nca")
+    numbers, columns = np.unique(steps, return_counts=True)
+    print(f"{plan['case']}: columns by time steps of convection left:", *(f"{n}:{c}" for n, c in zip(numbers, columns)), flush=True)
+
+
 def validate(trial):
     """Check the files of one finished trial against its plan. Raises ValueError on any mismatch."""
     import netCDF4 as nc
@@ -2805,6 +2953,16 @@ def validate(trial):
                          f"{marker!r}")
     if has_steps and files_at(trial / "steps", plan["restart_template"]):
         raise ValueError("The short run wrote a restart file")
+
+    for name, fields in plan.get("end_streams", {}).items():  # SHORT_CASES: at the start and after the last step
+        found = files_at(forecast, f"{name}.{STAMP}.nc")
+        if offsets(found, start) != [timedelta(0), timedelta(seconds=plan["forecast_seconds"])]:
+            raise ValueError(f"forecast/ {[p.name for p in found]} do not hold the start and the end")
+        with nc.Dataset(found[-1]) as data:
+            if missing := [f for f in fields if f not in data.variables]:
+                raise ValueError(f"forecast/{found[-1].name} lacks {missing}")
+    if plan.get("nca_interval_seconds"):
+        validate_nca(forecast, plan, start)
 
     ugwp = plan.get("ugwp")
     if ugwp:
@@ -3004,10 +3162,18 @@ def continuity(trial):
     return lines
 
 
+def check_job(cases):
+    """A case of DISK_GIB has its job to itself: neither the disk nor the time of a runner holds a second one."""
+    large = [case for case in cases if case in DISK_GIB]
+    if large and len(cases) > 1:
+        raise ValueError(f"{' '.join(large)}: one such case a job, got {' '.join(cases)}")
+
+
 def parse_cases(value):
     cases = [x for x in re.split(r"[\s,]+", value.strip()) if x]
     if not cases or len(cases) != len(set(cases)) or set(cases) - CASES.keys():
         raise ValueError(f"Expected distinct case IDs from {', '.join(CASES)}, got {value!r}")
+    check_job(cases)
     return cases
 
 
@@ -3016,6 +3182,12 @@ if __name__ == "__main__":
     select = cli.add_subparsers(dest="mode", required=True)
     select.add_parser("list").add_argument("cases")
     select.add_parser("swap").add_argument("cases")
+    select.add_parser("disk", help="GiB of files beside the swap file; 0: not known, no check").add_argument("cases")
+    select.add_parser("one-trial", help="the cases whose release needs a second one (ci/acceptance.py)").add_argument("cases")
+    cut = select.add_parser("region")
+    cut.add_argument("case")
+    cut.add_argument("downloads", type=Path)
+    cut.add_argument("out", type=Path)
     prep = select.add_parser("prepare")
     prep.add_argument("case", choices=CASES)
     prep.add_argument("downloads", type=Path)
@@ -3027,6 +3199,12 @@ if __name__ == "__main__":
         print(" ".join(parse_cases(args.cases)))
     elif args.mode == "swap":
         print(max(SWAP_GIB.get(case, 0) for case in parse_cases(args.cases)))
+    elif args.mode == "disk":
+        print(max(DISK_GIB.get(case, 0) for case in parse_cases(args.cases)))
+    elif args.mode == "one-trial":
+        print(" ".join(case for case in parse_cases(args.cases) if case in ONE_TRIAL_CASES))
+    elif args.mode == "region":
+        region_facts(args.case, args.downloads, args.out)
     elif args.mode == "prepare":
         prepare(args.case, args.downloads, args.build, args.trial)
     else:

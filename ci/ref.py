@@ -14,8 +14,10 @@ import platform
 import re
 import resource
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 import time
 
 import cases
@@ -73,22 +75,93 @@ def raise_stack_limit():
     resource.setrlimit(resource.RLIMIT_STACK, (hard, hard))
 
 
-def run_measured(args, **kwargs):
+class _Alive:
+    """The process as the watchdog sees it: Popen.poll would take the exit status that wait4 below needs."""
+
+    def __init__(self, pid):
+        self.pid = pid
+
+    def poll(self):
+        try:
+            return None if Path(f"/proc/{self.pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z" else 0
+        except OSError:
+            return 0
+
+
+def run_measured(args, watcher=None, **kwargs):
     """Run args to completion; return (exit status, peak resident set size in KiB). wait4's ru_maxrss is the
     largest of the child and every descendant it waited for, so under mpiexec it is the model process's peak."""
     process = subprocess.Popen(args, **kwargs)
+    if watcher:
+        waiter = threading.Thread(target=watcher, args=(_Alive(process.pid),), daemon=True)
+        waiter.start()
     _, status, usage = os.wait4(process.pid, 0)
     process.returncode = os.waitstatus_to_exitcode(status)
     return process.returncode, usage.ru_maxrss
 
 
-def launch(directory, binary, ranks=1, allow_errors=False):
+# MPAS's line after every step (mpas_atm_core.F:819)
+STEP_TIME = re.compile(r"Timing for integration step:\s*([0-9.Ee+-]+)\s*s")
+
+
+def too_late(log, steps, now, deadline):
+    """Why a model run of `steps` steps with this log cannot end by `deadline` (both in seconds since the epoch), or None. The steps
+    left are taken to last as long as the mean of those done, without the first (it reads tables and pages in); before the second step
+    is done only the clock decides."""
+    if now >= deadline:
+        return "the time for the model runs is over"
+    text = log.read_text(errors="replace") if log.is_file() else ""
+    done = [float(x) for x in STEP_TIME.findall(text)]
+    if len(done) < 2 or len(done) >= steps:
+        return None
+    mean = sum(done[1:]) / (len(done) - 1)
+    left = (steps - len(done)) * mean
+    if now + left <= deadline:
+        return None
+    return f"{len(done)} of {steps} steps done, {mean:.0f} s each: {left:.0f} s left to compute, {deadline - now:.0f} s to the deadline"
+
+
+def watch(process, directory, steps, deadline, stopped):
+    """Ends the model run (its process group) as soon as too_late says so, so that the job still reports what it measured."""
+    while process.poll() is None:
+        time.sleep(20)
+        reason = too_late(directory / "log.atmosphere.0000.out", steps, time.time(), deadline)
+        if reason and process.poll() is None:
+            stopped.append(reason)
+            print(f"{directory.name}: stopped, {reason}", flush=True)
+            os.killpg(process.pid, signal.SIGTERM)
+            time.sleep(20)
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            return
+
+
+def phase_steps(plan, phase):
+    """The time steps of a model phase, 0 when the plan does not say."""
+    if phase == "steps":
+        return plan.get("bisection_steps", 0)
+    if phase == "forecast":
+        return plan["forecast_steps"]
+    if "steps_per_run" in plan:
+        return plan["steps_per_run"]
+    return plan["restart_run"]["run_seconds"] // plan["dt_seconds"] if plan.get("restart_run") else 0
+
+
+def launch(directory, binary, ranks=1, allow_errors=False, steps=0):
     started = time.monotonic()
+    deadline = float(os.environ.get("MODEL_DEADLINE") or 0)  # ci/host.sh; not set: no watchdog
+    stopped = []
     with (directory / "mpiexec.log").open("wb") as log:
         returncode, peak_kib = run_measured(
             [*mpiexec(ranks), str(binary)], cwd=directory, stdout=log, stderr=subprocess.STDOUT,
             env={**os.environ, **(MPI_ENV if ranks == 1 else MPI_ENV_RANKS), "LD_PRELOAD": str(MVEC_PRELOAD)},
-            preexec_fn=raise_stack_limit)
+            preexec_fn=raise_stack_limit,
+            **({"start_new_session": True, "watcher": lambda p: watch(p, directory, steps, deadline, stopped)}
+               if deadline and steps else {}))
+    if stopped:
+        raise RuntimeError(f"{directory}: {stopped[0]}")
     print(f"{directory.name}: {time.monotonic() - started:.1f} s, peak RSS {peak_kib} KiB", flush=True)
     logs = sorted(directory.glob("log.*.out"))
     errors = sorted(directory.glob("log.*.err"))
@@ -257,7 +330,9 @@ def main():
         "workflow": {key: os.environ[key] for key in (
             "GITHUB_REPOSITORY", "GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")},
         "comparison": {
-            "trials": 2,
+            "trials": min(1 if case in cases.ONE_TRIAL_CASES else 2 for case in selected),
+            # one trial, compared with nothing: no reference before ci/acceptance.py has made a record of it and a second release
+            "provisional_cases": [case for case in selected if case in cases.ONE_TRIAL_CASES],
             "rule": "same NetCDF format, dimensions, variables, attributes and value bytes, in file order",
             "random_global_attributes": ["file_id", "parent_id (its leading file_id lines)"],
         },
@@ -287,7 +362,8 @@ def main():
                 print(f"{case}/{trial}/{phase} on {ranks} MPI rank{'s' if ranks > 1 else ''}", flush=True)
                 timings[trial][phase], peaks[trial][phase] = launch(
                     trial_path / phase, build / "bin" / f"{core}_model", ranks,
-                    phase in json.loads((trial_path / "plan.json").read_text()).get("allow_errors", []))
+                    phase in json.loads((trial_path / "plan.json").read_text()).get("allow_errors", []),
+                    0 if core == "init_atmosphere" else phase_steps(json.loads((trial_path / "plan.json").read_text()), phase))
             cases.validate(trial_path)
 
         if len(trials) == 2:
