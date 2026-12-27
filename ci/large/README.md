@@ -5,8 +5,8 @@ namelist and first-guess file (`ci/rg60`), started by MPAS's `init_atmosphere_mo
 
 | Session | Mesh | `config_dt` | Steps | Runs, in this order |
 | --- | --- | --- | --- | --- |
-| `x30` | x1.655362, 30 km | 180 s | 3 | FP64 on one rank, FP64 on 48 ranks, FP32 on one rank |
-| `x15` | x1.2621442, 15 km | 90 s | 2 | the same; the last is the first to be dropped when the time ends |
+| `x30` | x1.655362, 30 km | 180 s | 3 | FP64 on one rank, FP32 on one rank, FP64 on 48 ranks |
+| `x15` | x1.2621442, 15 km | 90 s | 2 | FP64 on one rank, FP64 on 48 ranks, FP32 on one rank; the last is the first to be dropped when the time ends |
 | `x480` | x1.2562, 480 km | 1800 s | 3 | the rehearsal, 4 ranks for 48 |
 | `x480d90` | x1.2562 | 90 s | 3 | which schemes act within three steps of 90 s |
 
@@ -33,9 +33,12 @@ step 21, with 180 s in step 11, with RG60's 360 s in step 6. So two steps show e
 **not claimed** at 30 and 15 km. The workflow `acted` prints the same table from RG60's reference at 60 km (`gh workflow run acted.yml`). Every session prints it for
 its own runs.
 
+**Times and memory.** `results/table.txt`: for each run and program the seconds between the state files (a step and the writing of one file), the whole run, and the peak of resident memory summed
+over the ranks; for MPAS also its own timer, which leaves the output out. `x30` measures both precisions on one rank first; all of it, with unpacking, ends after `LIMIT_SECONDS`, 5 h by default.
+
 **Rehearsed** at 480 km without a container, with 1.2.2 and the gather in pieces of 64 KiB: FP64 on 1 and 4 ranks, FP32 on 1; 324 variables compared,
 no value different. 1.2.2 writes the scalars at another place of the file, so `large.py` reports its files as different; a tree of 1.3.0 gave equal files.
-`run.sh` with a stand-in for Docker: a normal end, the time limit, the wrong vendor and a damaged file. Not rehearsed: `kit.sh`, the image and 48 ranks.
+`run.sh` with a stand-in for Docker: a normal end, the time limit, the wrong vendor and a damaged file. `source.sh` with a real bundle against GitHub's main. Not rehearsed: the rest of `kit.sh`, the image and 48 ranks.
 
 **Fields above 2 GiB.** On several ranks CPPMPAS gathers a field on rank 0 with 32-bit byte counts. u at 15 km in FP64 is 3.5 GB: 1.2.2 stops with
 `MPI: gather too large` (it writes nothing wrong). At 30 km the largest gathered field of the stream has 0.9 GB, so a 30-km run cannot show that larger ones work.
@@ -44,12 +47,15 @@ itself writes in pieces of less than 2 GiB (`smiol.c:2650, 2824`).
 
 ## Commands
 
-First the rehearsal, which makes the 480-km kit and runs `run.sh` on a GitHub runner, then the kits:
+First the rehearsal, which makes the 480-km kit and runs `run.sh` on a GitHub runner, then the kits. In this repository, with `$CPPMPAS` a local clone or worktree that has the commit:
 
 ```bash
-gh workflow run largekit.yml -R Xassemblianist/cppmpas-data -f session=x480 -f commit=<CPPMPAS commit, 40 digits>
-gh workflow run largekit.yml -R Xassemblianist/cppmpas-data -f session=x30 -f commit=<the same>    # publishes the release large-x30
+bash ci/large/submit.sh x480 "$CPPMPAS" <commit>
+bash ci/large/submit.sh x30 "$CPPMPAS" <commit>    # publishes the release large-x30
 ```
+
+**The commit need not be on GitHub**, where only main is. `submit.sh` sends what main lacks as a git bundle to the release `jobs`, starts the workflow with its name and SHA-256, and deletes it
+once the run has fetched it (it looks every 5 minutes). `source.sh` clones main, checks the SHA-256, takes the commit from the bundle and stops when it holds another one. By hand: `kit.sh SESSION COMMIT OUT BUNDLE SHA256`.
 
 The kit holds the image as a file, both programs, the inputs and the partition. The commit must accept the mesh (1.3.0 refuses more than 163,842 cells)
 and gather in pieces. `kit.sh` builds it with `CPPMPAS_PENDING_RUNS=ON`, which accepts the sessions' own configurations before they have matched.

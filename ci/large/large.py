@@ -26,7 +26,8 @@ import nc_same  # noqa: E402
 SESSIONS = {
     "x480": ("x1.2562", "1800.0", "480000.0", 3, 4, (("double", 1), ("double", 4), ("single", 1))),
     "x480d90": ("x1.2562", "90.0", "480000.0", 3, 4, (("double", 1),)),  # x15's time step: which schemes act in 3 steps of it
-    "x30": ("x1.655362", "180.0", "30000.0", 3, 48, (("double", 1), ("double", 48), ("single", 1))),
+    # FP32 before the 48 ranks: the times and the memory of both precisions on one rank are wanted first
+    "x30": ("x1.655362", "180.0", "30000.0", 3, 48, (("double", 1), ("single", 1), ("double", 48))),
     "x15": ("x1.2621442", "90.0", "15000.0", 2, 48, (("double", 1), ("double", 48), ("single", 1)))}
 FIRST_GUESS = "rg-gfs-20261012T00.wps"
 # The state after every step, and what each scheme of the suite leaves
@@ -111,9 +112,10 @@ def tree_memory(pid):
 
 
 def execute(command, directory, env, results, label, progress):
-    """Run a program; one line for each new file or log line `progress` returns: seconds since the last one, memory."""
+    """Run a program; one line for each new file `progress` counts: seconds since the last one, memory. between_files: those seconds from
+    the first file on, for a file a step the step and the writing of one file (looked at every half second)."""
     began = last = time.monotonic()
-    seen, highest = 0, (0, 0)
+    seen, highest, between = 0, (0, 0), []
     with (directory / f"{label}.out").open("wb") as out:
         process = subprocess.Popen(command, cwd=directory, stdout=out, stderr=subprocess.STDOUT, env={**os.environ, **env},
                                    preexec_fn=limits)
@@ -126,6 +128,7 @@ def execute(command, directory, env, results, label, progress):
                 now = time.monotonic()
                 say(results, f"{label}: {count} of the marks, {(now - last) / (count - seen):.1f} s each, "
                              f"{memory[0] / 2 ** 20:.2f} GiB resident")
+                between += [round((now - last) / (count - seen), 1)] * (count - max(seen, 1))
                 seen, last = count, now
     seconds = time.monotonic() - began
     say(results, f"{label}: ended with {process.returncode} after {seconds:.1f} s, peak {highest[1] / 2 ** 20:.2f} GiB")
@@ -133,7 +136,7 @@ def execute(command, directory, env, results, label, progress):
         tail = (directory / f"{label}.out").read_text(errors="replace").splitlines()[-30:]
         say(results, "\n".join([f"{label} failed", *tail]))
         raise RuntimeError(f"{label}: exit status {process.returncode}")
-    return {"seconds": round(seconds, 1), "peak_gib": round(highest[1] / 2 ** 20, 3)}
+    return {"seconds": round(seconds, 1), "peak_gib": round(highest[1] / 2 ** 20, 3), "between_files": between}
 
 
 def mpi(ranks):
@@ -207,13 +210,10 @@ def one(kit, work, session, flavour, ranks, init, results):
         (run / path.name).symlink_to(path)
     launcher, env = mpi(ranks)
     log = run / "log.atmosphere.0000.out"
-
-    def timings():
-        return len(re.findall(r"Timing for integration step", log.read_text(errors="replace"))) if log.is_file() else 0
-
     record = {"run": label, "steps": steps}
     record["mpas"] = execute([*launcher, str(kit / "mpas" / flavour / "bin" / "atmosphere_model")], run,
-                             {**env, "LD_PRELOAD": str(kit / "libmvec_intel.so")}, results, f"mpas_{label}", timings)
+                             {**env, "LD_PRELOAD": str(kit / "libmvec_intel.so")}, results, f"mpas_{label}",
+                             lambda: len(list(run.glob("state.*.nc"))))
     text = log.read_text(errors="replace")
     record["mpas"]["step_seconds"] = [float(x) for x in re.findall(r"Timing for integration step:\s*([0-9.]+)", text)]
     shutil.copy(log, results / f"mpas_{label}.log")
@@ -244,6 +244,21 @@ def one(kit, work, session, flavour, ranks, init, results):
             path.unlink()
     (results / f"{label}.json").write_text(json.dumps(record, indent=1) + "\n")
     return failures
+
+
+def table(records):
+    """Seconds a step and peak memory of both programs, one line a run."""
+    lines = [f"{'run':10} {'program':8} {'s between files, by step':34} {'mean':>7} {'whole run s':>12} {'peak GiB':>9}"]
+    for record in records:
+        for program in ("mpas", "cppmpas"):
+            if program not in record:
+                continue
+            row = record[program]
+            steps = row["between_files"]
+            mean = f"{sum(steps) / len(steps):.1f}" if steps else "-"
+            lines.append(f"{record['run']:10} {program:8} {' '.join(map(str, steps)):34} {mean:>7} {row['seconds']:>12} {row['peak_gib']:>9}")
+        lines.append(f"{record['run']:10} MPAS's own timer, without output: " + " ".join(f"{x:.1f}" for x in record["mpas"]["step_seconds"]))
+    return "\n".join(lines)
 
 
 def session(name, kit, work, results):
@@ -283,6 +298,11 @@ def session(name, kit, work, results):
         except Exception as error:
             say(results, f"{flavour}{ranks}: FAILED: {error}")
             bad += 1
+    records = [json.loads(path.read_text()) for f, r in runs if (path := results / f"{f}{r}.json").is_file()]
+    if records:
+        text = table(records)
+        (results / "table.txt").write_text(text + "\n")
+        say(results, "seconds a step (the step and one state file) and peak memory (resident, the sum over the ranks)\n" + text)
     say(results, f"session {name}: " + ("every file the same" if not bad else f"{bad} of {len(runs)} runs not complete or different"))
     return bad
 

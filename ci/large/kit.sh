@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# ci/large/kit.sh SESSION CPPMPAS_COMMIT OUT   (a machine with docker, gh, zstd and network; not the rented one)
+# ci/large/kit.sh SESSION CPPMPAS_COMMIT OUT [BUNDLE SHA256]   (a machine with docker, gh, zstd and network; not the rented one)
 # Makes everything a session of large.py needs, so that the rented machine builds and downloads nothing but these files:
 #   large-SESSION.tar.zst.part* the image (docker save), MPAS and CPPMPAS in both precisions, the inputs, the partition file, ci/
 #   docker-static.tgz           Docker's static programs, for a machine without Docker
 #   SHA256SUMS                  of all, checked by run.sh
 # MPAS: the published build assets (ci/build.sh from the pinned tarballs). CPPMPAS: built here from the commit, which must hold the gather
-# in pieces (README.md) for the runs on several ranks at 15 km.
+# in pieces (README.md) for the runs on several ranks at 15 km. A commit that is not on CPPMPAS's main comes as a git bundle (source.sh).
 set -euo pipefail
-session=${1:?session of large.py} commit=${2:?CPPMPAS commit} out=${3:?output directory}
+session=${1:?session of large.py} commit=${2:?CPPMPAS commit} out=${3:?output directory} bundle=${4:-} bundle_sha=${5:-}
 [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "Give the whole commit" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd)
 data=Xassemblianist/cppmpas-data
@@ -25,6 +25,7 @@ mkdir "$kit" "$kit"/{inputs,rrtmg,mpas,cppmpas,repo} "$work"  # both must be new
 git -C "$root" archive HEAD ci | tar -xf - -C "$kit/repo"
 git -C "$root" rev-parse HEAD > "$kit/repo/COMMIT"
 echo "$commit" > "$kit/cppmpas/COMMIT"
+bash "$root/ci/large/source.sh" "$work/src" "$commit" "$bundle" "$bundle_sha"  # first: it needs no download but main
 
 # inputs: pinned in ci/upstream.sha256; a mesh that the `inputs` release does not have yet comes from its source in ci/upstream.tsv
 for file in "${mesh}_static.tar.gz" rg-gfs-20261012T00.wps; do
@@ -50,8 +51,6 @@ for flavour in double single; do
     (cd "$kit/mpas/$flavour" && sha256sum --quiet -c SHA256SUMS)
 done
 
-git clone --quiet https://github.com/Xassemblianist/CPPMPAS.git "$work/src"
-git -C "$work/src" checkout --quiet --detach "$commit"
 bash "$work/src/ci/data.sh" fetch common "$work/common" > /dev/null
 cp "$work"/common/rrtmg_{lw,sw}_tables{,_r4}.bin "$kit/rrtmg/"
 in_image bash -euo pipefail -c '
