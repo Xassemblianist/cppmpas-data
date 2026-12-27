@@ -21,7 +21,8 @@ shows the conditions, not the branch itself: the workflow `kcount` counts the le
 
 **Length of DT130.** 30 minutes from the cold start are not enough: the start has no cloud or snow. A run of CPPMPAS with a counter in the branch
 (DT130's namelist, FP64) had no level with something to move in calls 1 to 20, one in call 21 (after 43 min), 23 in call 33 and 63 in call 41. The case therefore runs
-60 steps and restarts at step 31, so that the forecast and the restarted run both pass through the branch.
+60 steps and restarts at step 31, so that the forecast and the restarted run both pass through the branch. DT121 and DT134 have the
+same 60 steps and restart; their levels have not been counted yet, `kcount` does that.
 
 **RGTHAW, RGTHAI.** MPAS decides for each aerosol by itself whether the init holds a climatology (`mpas_atmphys_init_microphysics.F:180, 211`): one
 gets the exponential profile, the other keeps GOCART's values. The job requires those two lines in the logs, and the zero field in the init file.
