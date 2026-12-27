@@ -26,6 +26,7 @@ SPACING = {"RGCPF10": 10000, "RGCPF08": 8000, "RGCPF06": 6000, "RGCPF06L80": 600
 # extent in spacings, the standard parallels in degrees north. The extents give 4442, 4316, 4375 and 4316 cells.
 TOOL_MESHES = {"RGCPT06": (6055, 46, 54, 17.0, 27.0), "RGCPT03": (3000, 45, 53, 30.0, 60.0),
                "RGLT15": (15000, 46, 53, 18.0, 26.0), "RGLT05": (5000, 45, 53, 17.0, 27.0)}
+TOOL_MESHES["RGLTKF15"] = TOOL_MESHES["RGLT15"]  # the same mesh with Kain-Fritsch (ci/ulift/README.md)
 # RGCPVL: the circle cut out of x5.30210 (NCAR's 240-48 km mesh): the archives, the points file
 CUT_ARCHIVES = ("mpas-limited-area-657d897.tar.gz", "x5.30210.tar.gz")
 CUT_POINTS = {"RGCPVL": "Name: rgcpf\nType: circle\nPoint: 10.0, 40.0\nradius: 2500000.0\n"}

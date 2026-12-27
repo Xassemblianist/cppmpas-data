@@ -20,6 +20,14 @@ case "$mode" in
                 RGIVBF|RGCPIVAF|RGDYAF|RGCPDYAF|RGNL41F|RGCPNL41F|RGNL54F|RGCPNL54F) ids=(RG) ;;
                 RG60|RG60L|RG60H) ids=(RG RG60) ;;
                 RGL60) ids=(RG RGL RG60) ;;
+                RG30|RG30P4) ids=(RG RG30) ;;
+                RGL30) ids=(RG RGL RG30) ;;
+                RG480|RGCP480) ids=(RG RG480) ;;
+                RGVRH|RGCPVRH) ids=(RG RGVR GEOG) ;;
+                RGDT20|RGDT20P4|RGCPDT20P4|RGPOMP2|RGPOPP2) ids=(RG) ;;
+                RGLTKF15) ids=(RG RGL RGCPF GEOG) ;;
+                JWDT5|JWDTP4) ids=(JW) ;;
+                MWDT3) ids=(MW) ;;
                 RGVR|RGVRL) ids=(RG RGVR GEOG) ;;
                 RG120|RG120L|RGKF120|RGNL41M120|RGCPNL41M120|RGDEF|RGDT|RGCP120|RGURB|RGNMOU) ids=(RG RG120) ;;
                 RGV48|RGV48L|RGKFV48|RGV48R|RGCPV48|RGV48RP2|RGV48RP4|RGCPV48P2|RGCPV48P4|RGV48RP8|RGCPV48P8) ids=(RG RGV48 GEOG) ;;

@@ -1351,6 +1351,7 @@ SWAP_GIB["RGCPLSNDP4"] = 16
 REGION_CASES = {"RGL60": ("x1.163842.static.nc", "Name: rgl60\nType: circle\nPoint: 40.0, 20.0\nradius: 9000000.0\n",
                           "cfa11f6d3340473ef5ff0108cc2e2e693612e134d366a5af0d7ef144f1a14d0f",
                           "d836060a524665b87125ed8c6915936d60b0be977452dc12f65f2753cced3370")}
+REGION_DT = {"RGL60": "360.0"}
 CASES["RGL60"] = (7, "x1.163842_static.tar.gz", "rgl60.static.nc")
 RG_CASES += ("RGL60",)
 RG_PACKAGES["RGL60"] = ("rgl", "rgl60.graph.info")
@@ -1375,6 +1376,78 @@ ONE_TRIAL_NOTE = ("One trial, compared with nothing in this job. Valid only with
 # JWDT (README.md): JW with another time step, six seconds per km of its 120-km mesh; the package has 450 s.
 TIME_STEP_CASES = {"JWDT": "720.0"}
 CASES["JWDT"] = CASES["JW"]
+
+# ---- Larger, coarser and variable meshes, longer and shorter steps (ci/ulift/README.md) ----------------------------------
+# RG60's package on other NCAR meshes: the mesh's name, config_dt, config_len_disp (the static file's nominalMinDc)
+MESH_CASES = {"RG30": ("x1.655362", "180.0", "30000.0"),
+              "RG480": ("x1.2562", "1800.0", "480000.0"), "RGCP480": ("x1.2562", "1800.0", "480000.0")}
+CASES.update({case: (7, f"{mesh}_static.tar.gz", f"{mesh}.static.nc") for case, (mesh, _, _) in MESH_CASES.items()})
+RG_CASES += tuple(MESH_CASES)
+RG_PACKAGES.update({case: ("rg60", f"{mesh}.graph.info") for case, (mesh, _, _) in MESH_CASES.items()})
+CP_CASES += ("RGCP480",)
+THOMPSON_CASES += ("RGCP480",)
+LONG_CASES.update({case: (6 * 3600, 3 * 3600) for case in ("RG480", "RGCP480")})
+RESTART_CASES.update({case: (9000, 9000, 9000) for case in ("RG480", "RGCP480")})  # 03:30 to 06:00, 5 steps
+# Short runs of large meshes, one trial a job: to one step past the second radiation call at 00:30, history and diagnostics at
+# 00:00, one checkpoint (the whole state) at the end. RG30 and RGL30: 11 steps of 180 s; RGVRH and RGCPVRH: 13 steps of 150 s
+SHORT_CASES = {"RG30": 1980, "RGL30": 1980, "RGVRH": 1950, "RGCPVRH": 1950}
+# RGL30: RGL60's circle cut out of the 30-km static file. The two SHA-256 are not known before the first run: None stops the
+# case with the sums to pin
+REGION_CASES["RGL30"] = ("x1.655362.static.nc", REGION_CASES["RGL60"][1].replace("rgl60", "rgl30"), None, None)
+REGION_DT["RGL30"] = "180.0"
+CASES["RGL30"] = (7, "x1.655362_static.tar.gz", "rgl30.static.nc")
+RG_PACKAGES["RGL30"] = ("rgl", "rgl30.graph.info")
+LBC_CASES["RGL30"] = LBC_CASES["RGL60"]
+# RGVRH, RGCPVRH: x4.163842 (92-25 km), ci/rgvr's package
+for _case in ("RGVRH", "RGCPVRH"):
+    CASES[_case] = CASES["RGVR"]
+    RG_PACKAGES[_case] = RG_PACKAGES["RGVR"]
+STATIC_CASES += ("RGVRH", "RGCPVRH")
+CP_CASES += ("RGCPVRH",)
+THOMPSON_CASES += ("RGCPVRH",)
+RG_CASES += ("RGL30", "RGVRH", "RGCPVRH")
+LONG_CASES.update({case: (seconds, 3 * 3600) for case, seconds in SHORT_CASES.items()})
+FORECAST_RESTART_SECONDS.update(SHORT_CASES)
+NO_STEPS_CASES += tuple(SHORT_CASES)
+# RG30P4: RG30 on 4 ranks (longitude sectors, 163841, 163841, 163840 and 163840 cells)
+PARALLEL_CASES["RG30P4"] = ("RG30", 4)
+CASES["RG30P4"] = CASES["RG30"]
+ONE_TRIAL_CASES += (*SHORT_CASES, "RG30P4")
+# 76 GiB of swap and 13 GiB of memory: what fits beside the files on the runner's disk. RG30 fits in FP32 only
+SWAP_GIB.update({"RG30": 76, "RG30P4": 76, "RGL30": 76, "RGVRH": 40, "RGCPVRH": 44})
+SINGLE_ONLY = ("RG30", "RG30P4")
+# The step of 1200 s on 4 ranks with the default call intervals: RGDT20P4, RGCPDT20P4 (their one-rank cases: RGDT20 has no
+# reference of its own; RGCPDT20)
+CASES["RGDT20"] = CASES["RG"]
+INTERVAL_CASES["RGDT20"] = LONG_STEP_CASES["RGCPDT20"]
+RG_CASES += ("RGDT20",)
+RG_PACKAGES["RGDT20"] = RG_PACKAGES["RG"]
+LONG_CASES["RGDT20"] = LONG_CASES["RGCPDT20"]
+RESTART_CASES["RGDT20"] = RESTART_CASES["RGCPDT20"]
+for _case in ("RGDT20", "RGCPDT20"):
+    PARALLEL_CASES[f"{_case}P4"] = (_case, 4)
+    CASES[f"{_case}P4"] = CASES[_case]
+# Kain-Fritsch on a limited area of 15 km cells at 90 s: RGLT15 with the scheme changed
+CASES["RGLTKF15"] = CASES["RGLT15"]
+FINE_CASES["RGLTKF15"] = FINE_CASES["RGLT15"]
+RG_CASES += ("RGLTKF15",)
+STATIC_CASES += ("RGLTKF15",)
+LBC_REFERENCE_TIME += ("RGLTKF15",)
+OPTION_CASES["RGLTKF15"] = (("config_convection_scheme", "'cu_kain_fritsch'"),)
+for _table in (LONG_CASES, FORECAST_RESTART_SECONDS, RESTART_CASES, RG_PACKAGES, LBC_CASES, SWAP_GIB):
+    _table["RGLTKF15"] = _table["RGLT15"]
+# The fields outside the default streams (swdnb and the others of ci/rgpop4's streams) on 2 ranks with the suites' defaults:
+# RGPOMP2, RGPOPP2, on halves of 5121 cells (RGCPNP2's blocks have a remainder by 4 that the FP32 build does not take)
+PARALLEL_CASES.update({"RGNE2": ("RGN", 2), "RGCPNE2": ("RGCPN", 2)})
+CASES.update({"RGNE2": CASES["RGN"], "RGCPNE2": CASES["RGCPN"]})
+POOL_RANK_CASES.update({"RGPOMP2": "RGNE2", "RGPOPP2": "RGCPNE2"})
+for _case in ("RGPOMP2", "RGPOPP2"):
+    STREAMS_CASES[_case] = POOL_RANK_CASES[_case]
+    CASES[_case] = CASES[STREAMS_CASES[_case]]
+# The idealized cases with other steps: JW with 300 s and, on 4 ranks, 720 s; MW with 3 s
+TIME_STEP_CASES.update({"JWDT5": "300.0", "MWDT3": "3.0"})
+CASES.update({"JWDT5": CASES["JW"], "MWDT3": CASES["MW"], "JWDTP4": CASES["JW"]})
+PARALLEL_CASES["JWDTP4"] = ("JWDT", 4)
 
 
 def drop_nml(text, key):
@@ -1549,7 +1622,8 @@ def cut_region(case, downloads, package):
                        stdout=subprocess.DEVNULL)
         for name, pinned in zip((mesh, RG_PACKAGES[case][1]), sums, strict=True):
             digest = make_mesh.sha256(work / name)
-            if digest != pinned:
+            if digest != pinned:  # both sums in the message of a case that has none yet
+                print(f"{case}: {make_mesh.sha256(work / mesh)} {mesh}, {make_mesh.sha256(work / RG_PACKAGES[case][1])} {RG_PACKAGES[case][1]}")
                 raise ValueError(f"{case}/{name} has SHA-256 {digest}, pinned {pinned}")
             shutil.move(work / name, package / name)
 
@@ -1650,12 +1724,18 @@ def stage_rg(case, downloads, package):
         if case in LBC_CASES:  # the lbc phase to the end of the 6 h forecast
             path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
             path.write_text(set_nml(path.read_text(), "config_stop_time", "'2026-10-12_06:00:00'"))
+    if case in MESH_CASES:  # RG60's files under the mesh's name, its time step and length scale
+        name, dt, len_disp = MESH_CASES[case]
+        for path in sorted([*package.glob("namelist.*"), *package.glob("streams.*")]):
+            path.write_text(path.read_text().replace("x1.163842", name))
+        path = package / "namelist.atmosphere"
+        path.write_text(set_nml(set_nml(path.read_text(), "config_dt", dt), "config_len_disp", len_disp))
     if case in REGION_CASES:  # RGL's files under the region's name, the time step of its mesh, the boundaries to 06 UTC
         name = CASES[case][2].split(".")[0]
         for path in sorted([*package.glob("namelist.*"), *package.glob("streams.*")]):
             path.write_text(re.sub(r"\brgl\.", f"{name}.", path.read_text()))
         path = package / "namelist.atmosphere"
-        path.write_text(set_nml(path.read_text(), "config_dt", "360.0"))
+        path.write_text(set_nml(path.read_text(), "config_dt", REGION_DT[case]))
         path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
         path.write_text(set_nml(path.read_text(), "config_stop_time", "'2026-10-12_06:00:00'"))
     if case in LBC_SOUNDING_CASES:  # the lbc phase to the end of the 6 h forecast
@@ -1901,6 +1981,8 @@ def graph_partition(mesh_path, sizes, zones=()):
 
 def prepare(case, downloads, build, trial):
     """Stage one trial of `case`; a multi-rank case (PARALLEL_CASES) is its one-rank case's trial plus the partition."""
+    if case in SINGLE_ONLY and FLAVOUR != "single":
+        raise ValueError(f"{case} in double precision needs about 145 GiB of memory; a runner has 13 GiB and 76 GiB of swap")
     if case in STREAMS_CASES:
         prepare(STREAMS_CASES[case], downloads, build, trial)
         prepare_streams(case, trial)
@@ -2141,8 +2223,8 @@ def prepare_one(case, downloads, build, trial):
     forecast_seconds = max(2 * history_seconds, (STEPS + 1) * dt)
     if case in LONG_CASES:
         forecast_seconds, history_seconds = LONG_CASES[case]
-        # RG60H ends before its second history time
-        if (forecast_seconds % history_seconds and case != "RG60H") or history_seconds % dt:
+        # RG60H and SHORT_CASES end before their second history time
+        if (forecast_seconds % history_seconds and case not in ("RG60H", *SHORT_CASES)) or history_seconds % dt:
             raise ValueError(f"{case} forecast {forecast_seconds} s, history {history_seconds} s, dt {dt} s disagree")
     restart_seconds = (forecast_seconds // (2 * dt) + 1) * dt
     if case in FORECAST_RESTART_SECONDS:
