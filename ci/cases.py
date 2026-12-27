@@ -2751,7 +2751,7 @@ def prepare_one(case, downloads, build, trial):
                 add_stream(root, "nca", ("nca",), duration(NCA_CASES[case]))
                 plan["nca_interval_seconds"] = NCA_CASES[case]
             if case in WARM_CASES:
-                add_stream(root, "warm", WARM_FIELDS, duration(dt))
+                add_stream(root, "warm", WARM_STREAM, duration(dt))
                 plan["warm_fields"] = list(WARM_FIELDS)
         elif phase == RESTART_PHASE:
             restart.set("output_interval", duration(restart_run["restart_seconds"]))
@@ -2788,11 +2788,11 @@ def prepare_one(case, downloads, build, trial):
 
 
 def add_stream(root, name, fields, every):
-    """One more output stream, a file a time, named <name>.<time>.nc."""
+    """One more output stream, a file a time, named <name>.<time>.nc. MPAS knows qc and the others only as parts of the array `scalars`."""
     item = ET.SubElement(root, "stream", {"name": name, "type": "output", "filename_template": f"{name}.{STAMP}.nc",
                                           "filename_interval": "output_interval", "output_interval": every})
     for field in ("xtime", *fields):
-        ET.SubElement(item, "var", {"name": field})
+        ET.SubElement(item, "var_array" if field == "scalars" else "var", {"name": field})
 
 
 def stage_lbc(case, trial, package, init_file, atm_text, package_streams, forecast_seconds):
@@ -3103,6 +3103,7 @@ def validate_set(trial, plan):
 
 
 WARM_FIELDS = ("theta", "pressure", "qc", "qr", "qs", "qg")
+WARM_STREAM = ("theta", "pressure", "scalars")  # what holds them
 
 
 def validate_warm(forecast, plan, start):

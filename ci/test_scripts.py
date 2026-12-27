@@ -187,6 +187,10 @@ class Scripts(unittest.TestCase):
             count.read_counts(path, 1, 8)
 
     def test_warm(self):
+        import xml.etree.ElementTree as ET
+        root = ET.Element("streams")
+        cases.add_stream(root, "warm", cases.WARM_STREAM, "00:02:10")
+        self.assertEqual([(x.tag, x.get("name")) for x in root[0]], [("var", "xtime"), ("var", "theta"), ("var", "pressure"), ("var_array", "scalars")])
         plan = {"case": "T", "dt_seconds": 130, "forecast_steps": 2}
         for n in range(3):
             moment = START + timedelta(seconds=130 * n)
