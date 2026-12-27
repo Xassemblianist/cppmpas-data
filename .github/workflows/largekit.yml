@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Makes the kit of a large session (ci/large/kit.sh). x480: also runs it here with run.sh, the rehearsal of what the rented machine does.
-# x30, x15: publishes the kit as the release `large-<session>`; nothing of the model is run.
+# x30, x15: keeps the kit for 7 days as the artifact `large-<session>`, with the source of a commit that is not on GitHub; nothing of the model is run.
 name: largekit
 run-name: ${{ inputs.session }} ${{ inputs.commit }}
 on:
@@ -14,8 +14,16 @@ on:
         description: CPPMPAS commit, 40 digits
         type: string
         required: true
+      bundle:
+        description: For a commit that is not on CPPMPAS's main, its git bundle in the release jobs (ci/large/submit.sh)
+        type: string
+        default: ''
+      bundle_sha256:
+        description: The bundle's SHA-256
+        type: string
+        default: ''
 permissions:
-  contents: write
+  contents: read
 jobs:
   kit:
     runs-on: ubuntu-24.04
@@ -24,20 +32,29 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       SESSION: ${{ inputs.session }}
       COMMIT: ${{ inputs.commit }}
+      BUNDLE: ${{ inputs.bundle }}
+      BUNDLE_SHA256: ${{ inputs.bundle_sha256 }}
     steps:
+      - name: CPPMPAS bundle  # first and by this name: submit.sh deletes the asset after it
+        if: inputs.bundle != ''
+        run: |
+          set -euo pipefail
+          [[ "$BUNDLE" =~ ^[A-Za-z0-9._-]+\.bundle$ && "$BUNDLE_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          gh release download jobs --repo "$GITHUB_REPOSITORY" --pattern "$BUNDLE" --output "$RUNNER_TEMP/cppmpas.bundle"
+          echo "$BUNDLE_SHA256  $RUNNER_TEMP/cppmpas.bundle" | sha256sum --strict -c -
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: bash ci/large/kit.sh "$SESSION" "$COMMIT" "$PWD/.ci-work/kit"
+      - run: bash ci/large/kit.sh "$SESSION" "$COMMIT" "$PWD/.ci-work/kit" ${BUNDLE:+"$RUNNER_TEMP/cppmpas.bundle" "$BUNDLE_SHA256"}
       - name: Rehearsal
         if: startsWith(inputs.session, 'x480')
         run: |
           set -euo pipefail
           mkdir .ci-work/machine
           cd .ci-work/kit
-          mv large-* docker-static.tgz run.sh SHA256SUMS ../machine/
+          find . -maxdepth 1 -type f -exec mv -t ../machine {} +
           cd ../machine
           docker rmi cppmpas-large
           sudo env NO_STOP=1 LIMIT_SECONDS=5400 SAVE_COMMAND='ls -l "$RESULTS"' bash run.sh "$SESSION"
@@ -46,9 +63,14 @@ jobs:
         with:
           name: rehearsal
           path: .ci-work/machine/results
-      - name: Publish
+      - name: Files of the kit
         if: ${{ !startsWith(inputs.session, 'x480') }}
-        run: |
-          cd .ci-work/kit
-          gh release create "large-$SESSION" large-*.part* docker-static.tgz run.sh SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "large-$SESSION" --notes "Kit of the session $SESSION (ci/large/README.md), CPPMPAS $COMMIT"
+        run: mkdir .ci-work/upload && find .ci-work/kit -maxdepth 1 -type f -exec mv -t .ci-work/upload {} + && ls -l .ci-work/upload
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !startsWith(inputs.session, 'x480') }}
+        with:
+          name: large-${{ inputs.session }}
+          path: .ci-work/upload
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

@@ -11,9 +11,9 @@ on:
         options: [double, single]
         default: double
       case:
-        description: Kessler case, or DT130 or DT130A
+        description: Kessler case, or DT121, DT130 or DT134, with or without A
         type: choice
-        options: [SCSED26, SCSED45, SCSED63, SCSED, SCSED63T, DT130, DT130A]
+        options: [SCSED26, SCSED45, SCSED63, SCSED, SCSED63T, DT121, DT121A, DT130, DT130A, DT134, DT134A]
         default: SCSED63
       source:
         description: Its published reference, e.g. mpas842-dbl-scsed63-001
