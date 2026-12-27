@@ -6,14 +6,16 @@ Definitions: the block of this name in `ci/cases.py`. Mesh x1.10242 (240 km) but
 | --- | --- | --- |
 | DT130 | RGCP (`convection_permitting`) with `config_dt` 130 s | steps 0-10; 60 steps (2:10), history every 30, checkpoint at step 31; restart to step 60 |
 | DT130A | the same with `mp_thompson_aerosols` | as DT130 |
+| DT121, DT121A | DT130 and DT130A with 121 s | as DT130, 60 steps (2:01) |
+| DT134, DT134A | with 134 s | as DT130, 60 steps (2:14) |
 | DT3, CPDT3 | RG and RGCP with `config_dt` 3 s | steps 0-10; 200 steps, history every 100, checkpoint at step 101; restart to step 200 |
 | RGTHAW, RGTHAI | RGTHAG (`ci/rgtha`) with `nifa` or `nwfa` of the init file set to zero | steps 0-10; 6 h, checkpoint at 03:12; restart to 06:00 |
 | RGPOG, RGPOGP4 | RGCPTHAG and RGCPTHAGP4 with RGPOT's streams (`ci/rgpo`) | a cold start of 24 steps; restart from step 12, 24 steps |
 | RGZT28, RGZT34, RGCPZT28, RGCPZT34 | 55 levels to 28 and 34 km, either suite | RGN's: steps 0-10; 6 h, checkpoint at 03:10; restart to 06:00 |
 | SCSED63T | SCSED63 (`ci/rgnl`) on a mesh 40 times SC's with 120 s | steps 0-10; 10 steps, checkpoint at step 6 |
 
-**DT130, DT130A.** The Thompson scheme takes NINT(`config_dt` / 90 s) calls a step. A call is longer than 120 s, the condition of
-`module_mp_thompson.F:2558`, only for steps of 121 to 134 s. The branch then gives the cloud water that snow and graupel collect above 0 C to the
+**DT121, DT130, DT134, and with A.** The Thompson scheme takes NINT(`config_dt` / 90 s) calls a step. A call is longer than 120 s, the condition of
+`module_mp_thompson.F:2558`, only for steps of 121 to 134 s (whole seconds; from 135 s on there are two calls): DT121 and DT134 are its ends. The branch then gives the cloud water that snow and graupel collect above 0 C to the
 rain. The stream `warm` holds the state of every step. The job fails when no cell above 0.5 C has cloud water together with snow or graupel. That
 shows the conditions, not the branch itself: the workflow `kcount` counts the levels it changed (`ci/kcount/README.md`).
 

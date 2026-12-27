@@ -16,7 +16,7 @@ case_id=${CASE_ID:?}
 [[ "$flavour" == double || "$flavour" == single ]] || { echo "Unknown flavour $flavour" >&2; exit 2; }
 case "$case_id" in
     SC*) scheme=kessler ;;
-    DT130|DT130A) scheme=thompson ;;
+    DT121|DT121A|DT130|DT130A|DT134|DT134A) scheme=thompson ;;
     *) echo "No counting patch for $case_id" >&2; exit 2 ;;
 esac
 mkdir "$work" "$work/downloads" "$work/logs" "$work/published"

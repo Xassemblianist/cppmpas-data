@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""warm.py COUNTED PUBLISHED: two directories of DT130 or DT130A, one run with thompson_count.patch, one published. Every NetCDF file must
+"""warm.py COUNTED PUBLISHED: two directories of DT121, DT130 or DT134 (or the same with A), one run with thompson_count.patch, one published. Every NetCDF file must
 be the same, every model run must have one line of counts for each call of the scheme, and in the forecast and the restarted run the branch
 `dt > 120` must have moved cloud water that snow or graupel had collected."""
 import json

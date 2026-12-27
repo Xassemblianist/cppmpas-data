@@ -1491,6 +1491,6 @@ RG60L in FP64 did not fit into one job on the AMD runner (355 min): there RG60H,
 
 | Cases | Notes |
 | --- | --- |
-| DT130, DT130A, DT3, CPDT3, RGTHAW, RGTHAI, RGPOG, RGPOGP4, RGZT28, RGZT34, RGCPZT28, RGCPZT34, SCSED63T | [ci/rgdt3](ci/rgdt3/README.md) |
+| DT121, DT121A, DT130, DT130A, DT134, DT134A, DT3, CPDT3, RGTHAW, RGTHAI, RGPOG, RGPOGP4, RGZT28, RGZT34, RGCPZT28, RGCPZT34, SCSED63T | [ci/rgdt3](ci/rgdt3/README.md) |
 | 120 option sets and 14 other cases on 48 ranks with blocks of 1 to 40 cells, `<case>P48` | [ci/rgsets48](ci/rgsets48/README.md) |
 | 30 km and 15 km on a rented machine | [ci/large](ci/large/README.md) |
