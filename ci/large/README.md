@@ -33,6 +33,10 @@ step 21, with 180 s in step 11, with RG60's 360 s in step 6. So two steps show e
 **not claimed** at 30 and 15 km. The workflow `acted` prints the same table from RG60's reference at 60 km (`gh workflow run acted.yml`). Every session prints it for
 its own runs.
 
+**Rehearsed** at 480 km without a container, with 1.2.2 and the gather in pieces of 64 KiB: FP64 on 1 and 4 ranks, FP32 on 1; 324 variables compared,
+no value different. 1.2.2 writes the scalars at another place of the file, so `large.py` reports its files as different; a tree of 1.3.0 gave equal files.
+`run.sh` with a stand-in for Docker: a normal end, the time limit, the wrong vendor and a damaged file. Not rehearsed: `kit.sh`, the image and 48 ranks.
+
 **Fields above 2 GiB.** On several ranks CPPMPAS gathers a field on rank 0 with 32-bit byte counts. u at 15 km in FP64 is 3.5 GB: 1.2.2 stops with
 `MPI: gather too large` (it writes nothing wrong). At 30 km the largest gathered field of the stream has 0.9 GB, so a 30-km run cannot show that larger ones work.
 The runs on 48 ranks need a CPPMPAS commit that gathers in pieces; it is tested on small meshes with pieces of 64 KiB, which takes the same path. MPAS
@@ -40,12 +44,15 @@ itself writes in pieces of less than 2 GiB (`smiol.c:2650, 2824`).
 
 ## Commands
 
-The kit, on a machine with Docker, `gh` and network (a GitHub runner has them), about 30 minutes for `x30`. It holds the image as a file, both programs, the inputs and the partition:
+First the rehearsal, which makes the 480-km kit and runs `run.sh` on a GitHub runner, then the kits:
 
 ```bash
-bash ci/large/kit.sh x30 <CPPMPAS commit, 40 digits> /big/kit30
-gh release create large-x30 /big/kit30/{large-x30.tar.zst.part*,docker-static.tgz,run.sh,SHA256SUMS} -R Xassemblianist/cppmpas-data --title large-x30 --notes "Kit of the 30-km session (ci/large/README.md)"
+gh workflow run largekit.yml -R Xassemblianist/cppmpas-data -f session=x480 -f commit=<CPPMPAS commit, 40 digits>
+gh workflow run largekit.yml -R Xassemblianist/cppmpas-data -f session=x30 -f commit=<the same>    # publishes the release large-x30
 ```
+
+The kit holds the image as a file, both programs, the inputs and the partition. The commit must accept the mesh (1.3.0 refuses more than 163,842 cells)
+and gather in pieces.
 
 `x15` needs its static file in `ci/upstream.sha256` first (1,396,860,114 bytes; not downloaded here, so its SHA-256 is not known). In an empty directory, `$DATA` this repository:
 

@@ -19,7 +19,11 @@ exec > >(tee -a "$RESULTS/run.log") 2>&1
 stop() {  # stop WHY CODE
     trap - EXIT TERM INT
     echo "$(date -u +%T) the end: $1"
-    kill "${helpers[@]}" 2> /dev/null
+    for helper in "${helpers[@]}"; do  # the helper first, then its sleep: the timer must not go on
+        children=$(pgrep -P "$helper")
+        kill -KILL "$helper" 2> /dev/null
+        [ -z "$children" ] || kill $children 2> /dev/null
+    done
     docker kill cppmpas-large > /dev/null 2>&1
     if [ -n "${SAVE_COMMAND:-}" ]; then timeout 600 bash -c "$SAVE_COMMAND" || echo "SAVE_COMMAND failed"; fi
     sync

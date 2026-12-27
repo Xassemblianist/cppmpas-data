@@ -1486,3 +1486,11 @@ RG60L in FP64 did not fit into one job on the AMD runner (355 min): there RG60H,
 | `mpas842-dbl-rgl60-002` | RGL60 | 51876224249 | AMD | 4499387607 B (3 parts) | `675fc057152a2c67d6023affebb81c6f5ba6c7b70561a95a3f643e1bb43fa9f3` |
 | `mpas842-sgl-rgl60-001` | RGL60 | 51873365542 | Intel | 2038024998 B (2 parts) | `8097f5d2c1453045580cef3f51c3a7989abe6ff2219af7f1bb9f5042ba1bb383` |
 | `mpas842-sgl-rgl60-002` | RGL60 | 51877886059 | AMD | 2038024961 B (2 parts) | `042a5aaeecb2a7e1ab743e8eb9c963d7a57cdfde868c61906037a08446c9d72b` |
+
+## Defined, not run yet
+
+| Cases | Notes |
+| --- | --- |
+| DT130, DT130A, DT3, CPDT3, RGTHAW, RGTHAI, RGPOG, RGPOGP4, RGZT28, RGZT34, RGCPZT28, RGCPZT34, SCSED63T | [ci/rgdt3](ci/rgdt3/README.md) |
+| 120 option sets and 14 other cases on 48 ranks with blocks of 1 to 40 cells, `<case>P48` | [ci/rgsets48](ci/rgsets48/README.md) |
+| 30 km and 15 km on a rented machine | [ci/large](ci/large/README.md) |

@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Makes the kit of a large session (ci/large/kit.sh). x480: also runs it here with run.sh, the rehearsal of what the rented machine does.
+# x30, x15: publishes the kit as the release `large-<session>`; nothing of the model is run.
+name: largekit
+run-name: ${{ inputs.session }} ${{ inputs.commit }}
+on:
+  workflow_dispatch:
+    inputs:
+      session:
+        type: choice
+        options: [x480, x480d90, x30, x15]
+        default: x480
+      commit:
+        description: CPPMPAS commit, 40 digits
+        type: string
+        required: true
+permissions:
+  contents: write
+jobs:
+  kit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SESSION: ${{ inputs.session }}
+      COMMIT: ${{ inputs.commit }}
+    steps:
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ci/large/kit.sh "$SESSION" "$COMMIT" "$PWD/.ci-work/kit"
+      - name: Rehearsal
+        if: startsWith(inputs.session, 'x480')
+        run: |
+          set -euo pipefail
+          mkdir .ci-work/machine
+          cd .ci-work/kit
+          mv large-* docker-static.tgz run.sh SHA256SUMS ../machine/
+          cd ../machine
+          docker rmi cppmpas-large
+          sudo env NO_STOP=1 LIMIT_SECONDS=5400 SAVE_COMMAND='ls -l "$RESULTS"' bash run.sh "$SESSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && startsWith(inputs.session, 'x480')
+        with:
+          name: rehearsal
+          path: .ci-work/machine/results
+      - name: Publish
+        if: ${{ !startsWith(inputs.session, 'x480') }}
+        run: |
+          cd .ci-work/kit
+          gh release create "large-$SESSION" large-*.part* docker-static.tgz run.sh SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "large-$SESSION" --notes "Kit of the session $SESSION (ci/large/README.md), CPPMPAS $COMMIT"
