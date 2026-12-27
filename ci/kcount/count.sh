@@ -45,6 +45,9 @@ docker run --rm --platform linux/amd64 --shm-size 1g -v "$repo:/repo:ro" -v "$wo
     -e RECIPE_SHA256=kcount -e BASE_IMAGE=kcount -e IMAGE_ID="$IMAGE_ID" -e DOCKER_SERVER=kcount \
     -e GITHUB_REPOSITORY -e GITHUB_SHA -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT \
     "$IMAGE_ID" python3 /repo/ci/ref.py
+# the published case has no restart phase: the same build from the forecast's checkpoint to the forecast's end
+docker run --rm --network none --platform linux/amd64 --shm-size 1g -v "$repo:/repo:ro" -v "$work:/work" -e FLAVOUR="$flavour" \
+    "$IMAGE_ID" python3 /repo/ci/kcount/restart.py "/work/reference/$case_id" /work/restart
 
 mkdir "$work/parts"
 gh release download "$tag" --repo "$slug" --dir "$work/parts"
@@ -56,4 +59,4 @@ gh release download "$tag" --repo "$slug" --dir "$work/parts"
     cat "$tag".tar.zst.part* | zstd -q -dc | tar -xf - -C "$work/published"
 )
 docker run --rm --network none --platform linux/amd64 -v "$repo:/repo:ro" -v "$work:/work:ro" "$IMAGE_ID" \
-    python3 /repo/ci/kcount/count.py "/work/reference/$case_id" "/work/published/$case_id" | tee "$work/kcount.txt"
+    python3 /repo/ci/kcount/count.py "/work/reference/$case_id" "/work/published/$case_id" /work/restart | tee "$work/kcount.txt"

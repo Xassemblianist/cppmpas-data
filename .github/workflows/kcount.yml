@@ -42,6 +42,8 @@ jobs:
           path: |
             .ci-work/kcount.txt
             .ci-work/reference/*/*/kessler_count.txt
+            .ci-work/restart/kessler_count.txt
+            .ci-work/restart/log.*
             .ci-work/logs/
           include-hidden-files: true
           if-no-files-found: ignore

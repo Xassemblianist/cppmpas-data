@@ -6,12 +6,12 @@
     INTEGER :: imax, kmax
 +   ! counting only (cppmpas-data ci/kcount/README.md): no real variable is written
 +   INTEGER, SAVE :: ncall = 0
-+   INTEGER :: npass, nfirst, ngrow, maxpass, imaxpass, ku
++   INTEGER :: npass, nfirst, ngrow, maxpass, imaxpass, maxfirst, ku
 +   INTEGER, DIMENSION(0:32) :: hpass, hfirst
  
      dt = dt_in
  
-@@ -94,6 +98,13 @@
+@@ -94,6 +98,14 @@
  ! outer J loop for entire microphysics, outer i loop for sedimentation
  !-----------------------------------------------------------------------------
  
@@ -21,11 +21,12 @@
 +  ngrow = 0
 +  maxpass = 0
 +  imaxpass = 0
++  maxfirst = 0
 +
    microphysics_outer_j_loop: DO j = jts, jte
  
    sedimentation_outer_i_loop: DO i = its,ite
-@@ -131,7 +142,10 @@
+@@ -131,7 +143,10 @@
  ! Do a time split loop on this for stability.
  !------------------------------------------------------------------------------
  
@@ -36,7 +37,7 @@
  
     time_sediment = time_sediment - dtfall
     DO k = 1, kte-1
-@@ -176,6 +190,7 @@
+@@ -176,6 +191,7 @@
          ENDDO
  
          nfall_new = max(1,nint(0.5+crmax/max_cr_sedimentation))
@@ -44,12 +45,13 @@
          if (nfall_new /= nfall ) then
            nfall = nfall_new
            dtfall = time_sediment/nfall
-@@ -191,6 +206,12 @@
+@@ -191,6 +207,13 @@
        END IF
  
     ENDDO column_sedimentation
 +   hpass(min(npass,32)) = hpass(min(npass,32)) + 1
 +   hfirst(min(nfirst,32)) = hfirst(min(nfirst,32)) + 1
++   maxfirst = max(maxfirst,nfirst)
 +   if (npass > maxpass) then
 +     maxpass = npass
 +     imaxpass = i
@@ -57,12 +59,12 @@
  
     ENDDO sedimentation_outer_i_loop
  
-@@ -238,6 +259,11 @@
+@@ -238,6 +261,11 @@
  
    ENDDO  microphysics_outer_j_loop
  
 +  OPEN(newunit=ku, file='kessler_count.txt', position='append', action='write')
-+  WRITE(ku,'(4(A,I0),2(A,33(1X,I0)))') 'call ', ncall, ' max_passes ', maxpass, ' column ', imaxpass, ' grew ', ngrow, &
++  WRITE(ku,'(5(A,I0),2(A,33(1X,I0)))') 'call ', ncall, ' max_passes ', maxpass, ' column ', imaxpass, ' max_first ', maxfirst, ' grew ', ngrow, &
 +       ' passes', hpass, ' first', hfirst
 +  CLOSE(ku)
 +

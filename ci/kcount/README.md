@@ -13,11 +13,16 @@ variable and no output field changes.
 | `grew` | how often a recomputed `nfall` was larger than the sub-steps that were left |
 | `passes` | 33 numbers: columns with 0, 1, ... 31 passes, and with 32 or more |
 | `first` | the same for the `nfall` computed before the loop |
+| `max_first` | the largest `nfall` computed before the loop, exactly |
 
 Workflow `kcount`, one job for each case and precision: SCSED26, SCSED45 and SCSED63, double and single, with `source`
 `mpas842-dbl-scsed26-001`, `mpas842-sgl-scsed26-001` and so on. Each job builds MPAS with the patch, runs the case twice as a reference is run
-(`ci/ref.py`: steps, forecast, restart) and compares every NetCDF file with the published one.
+(`ci/ref.py`: steps, forecast) and compares every NetCDF file with the published one.
 **The counts are valid only with 0 differences**; otherwise the job fails.
+
+The published cases have no restart phase. One more run of the same build, `ci/kcount/restart.py`, therefore counts the steps from the
+forecast's checkpoint (00:08) to its end, and prints where its last state differs from the forecast's. `ci/kcount/count.py` requires each phase's file with one
+line a step (steps 10, forecast 15, restart 7) and every column in every line; it then prints `ALL PHASES COUNTED`. A missing or short file fails.
 
 The result is `kcount.txt`: for each phase the most sub-steps with their call and column, and the columns by number of sub-steps. The
 limit for CPPMPAS is the largest `most sub-steps` over the phases of a case, for each level count and precision.
