@@ -26,5 +26,5 @@ agree to 3e-6 of their value and `weightsOnEdge` to 5e-7 (NCAR's file is in sing
 The physics loops on fewer than 18 cells, with an option outside the suite's defaults. A forecast on 12 cells says nothing about weather.
 
 Rehearsed on a workstation with MPAS 8.4.2 in FP64: the two trials are identical, and CPPMPAS 1.2.2 matches the forecast and the restart run in every variable.
-MPAS's restart run does not equal its own unbroken forecast: with 1200 s the 30-minute radiation calls do not fall on the steps (with 1800 s the two are equal).
+MPAS's restart run does not equal its own unbroken forecast (as in RGR; recorded in `continuity.txt`); with 1800 s and a restart from 03:30 the two were equal.
 CPPMPAS 1.3.0 refuses the case twice: fewer than 18 cells with an option off the suite's defaults, and cells wider than 240 km.
