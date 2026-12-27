@@ -1394,19 +1394,19 @@ RG_CASES += tuple(MESH_CASES)
 RG_PACKAGES.update({case: ("rg60", f"{mesh}.graph.info") for case, (mesh, _, _) in MESH_CASES.items()})
 CP_CASES += ("RGCP480",)
 THOMPSON_CASES += ("RGCP480",)
-# RGRE12C: RG480 with RGRE's option on the 12 cells of the icosahedron (ci/rg12/README.md). ci/rg12/icosahedron.py takes the 12 pentagons of
+# RGRE12C: RG480 at 1200 s with RGRE's option on the 12 cells of the icosahedron (ci/rg12/README.md). ci/rg12/icosahedron.py takes the 12 pentagons of
 # x1.2562.static.nc as the cells of a grid file; the phase `operators` (init_atmosphere's case 2) computes MPAS's operators on it; the
 # static file has those and the surface fields of the same 12 cells
 TINY_CASES = {"RGRE12C": ("x1.2562_static.tar.gz", "x1.2562.static.nc", "x1.12")}
 OPERATORS_PHASE = "operators"
 for _case, (_archive, _source, _mesh) in TINY_CASES.items():
-    MESH_CASES[_case] = (_mesh, "1800.0", "7053897.7")
+    MESH_CASES[_case] = (_mesh, "1200.0", "7053897.7")
     CASES[_case] = (7, _archive, f"{_mesh}.static.nc")
     RG_CASES += (_case,)
     RG_PACKAGES[_case] = ("rg60", f"{_mesh}.graph.info")
     OPTION_CASES[_case] = (("config_microp_re", "true"),)
     LONG_CASES[_case] = (6 * 3600, 3 * 3600)
-    RESTART_CASES[_case] = (9000, 9000, 9000)
+    RESTART_CASES[_case] = (9600, 9600, 9600)  # 03:20 to 06:00, 8 steps
 LONG_CASES.update({case: (6 * 3600, 3 * 3600) for case in ("RG480", "RGCP480")})
 RESTART_CASES.update({case: (9000, 9000, 9000) for case in ("RG480", "RGCP480")})  # 03:30 to 06:00, 5 steps
 # Short runs of large meshes, one trial a job: the second radiation call is in the step that starts at 00:30, and one more step

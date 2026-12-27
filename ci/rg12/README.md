@@ -1,7 +1,6 @@
 # RGRE12C: a real-data case on 12 cells
 
-RG480 (`ci/ulift/README.md`: RG60's package, `mesoscale_reference`, `config_dt` 1800 s, steps 0-10, 6 h, a restart from 03:30) with RGRE's
-`config_microp_re = true` on the 12 cells of the icosahedron, one rank. It is the smallest global mesh MPAS's mesh family has: the sizes
+RG60's package (`mesoscale_reference`) with `config_dt` 1200 s and RGRE's `config_microp_re = true`: steps 0-10, 6 h, a restart from 03:20, on the 12 cells of the icosahedron, one rank. It is the smallest global mesh MPAS's mesh family has: the sizes
 are 10 * 4^n + 2 (12, 42, 162, 642, 2562). **It has not run on GitHub yet.**
 
 MPAS 8.4.2 asks for no smallest number of cells. A limited area cannot be this small: MPAS-Limited-Area puts 8 layers of boundary cells
@@ -25,3 +24,7 @@ agree to 3e-6 of their value and `weightsOnEdge` to 5e-7 (NCAR's file is in sing
 ## What it shows
 
 The physics loops on fewer than 18 cells, with an option outside the suite's defaults. A forecast on 12 cells says nothing about weather.
+
+Rehearsed on a workstation with MPAS 8.4.2 in FP64: the two trials are identical, and CPPMPAS 1.2.2 matches the forecast and the restart run in every variable.
+MPAS's restart run does not equal its own unbroken forecast: with 1200 s the 30-minute radiation calls do not fall on the steps (with 1800 s the two are equal).
+CPPMPAS 1.3.0 refuses the case twice: fewer than 18 cells with an option off the suite's defaults, and cells wider than 240 km.
