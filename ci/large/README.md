@@ -52,7 +52,7 @@ gh workflow run largekit.yml -R Xassemblianist/cppmpas-data -f session=x30 -f co
 ```
 
 The kit holds the image as a file, both programs, the inputs and the partition. The commit must accept the mesh (1.3.0 refuses more than 163,842 cells)
-and gather in pieces.
+and gather in pieces. `kit.sh` builds it with `CPPMPAS_PENDING_RUNS=ON`, which accepts the sessions' own configurations before they have matched.
 
 `x15` needs its static file in `ci/upstream.sha256` first (1,396,860,114 bytes; not downloaded here, so its SHA-256 is not known). In an empty directory, `$DATA` this repository:
 

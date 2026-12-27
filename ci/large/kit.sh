@@ -57,7 +57,7 @@ cp "$work"/common/rrtmg_{lw,sw}_tables{,_r4}.bin "$kit/rrtmg/"
 in_image bash -euo pipefail -c '
     src=/kit/repo/ci/mvec_intel; (cd $src && sha256sum --quiet -c SHA256SUMS)
     g++ -std=c++20 -O2 -ffp-contract=off -fPIC -shared -I $src $src/tests/phys/libmvec_intel.cpp -o /kit/libmvec_intel.so
-    cmake -S /build/src -B /build/b -DCMAKE_BUILD_TYPE=Release -DCPPMPAS_MPI=ON -DCPPMPAS_FP32=ON > /build/cmake.log
+    cmake -S /build/src -B /build/b -DCMAKE_BUILD_TYPE=Release -DCPPMPAS_MPI=ON -DCPPMPAS_FP32=ON -DCPPMPAS_PENDING_RUNS=ON > /build/cmake.log
     cmake --build /build/b -j "$(nproc)" --target cppmpas_cli cppmpas_fp32_cli cppmpas_mpi cppmpas_fp32_mpi > /build/make.log 2>&1 \
         || { tail -40 /build/make.log; exit 1; }
     mkdir /kit/cppmpas/double /kit/cppmpas/single
