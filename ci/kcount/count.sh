@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Runner side of the kcount workflow (ci/kcount/README.md): builds MPAS with kessler_count.patch, runs one published Kessler
+# Runner side of the kcount workflow (ci/kcount/README.md): builds MPAS with a counting patch, runs one published Kessler or DT130
 # case with it as ci/ref.py does, compares every NetCDF file with the published reference and prints the counts.
 # Environment: FLAVOUR (double | single), CASE_ID (e.g. SCSED63), SOURCE_TAG (the case's published reference).
 # Nothing is published, and the build does not go to mpas-build.
@@ -14,11 +14,15 @@ slug=${GITHUB_REPOSITORY:?}
 tag=${SOURCE_TAG:?}
 case_id=${CASE_ID:?}
 [[ "$flavour" == double || "$flavour" == single ]] || { echo "Unknown flavour $flavour" >&2; exit 2; }
-[[ "$case_id" =~ ^SC[A-Z0-9]*$ ]] || { echo "Not a Kessler case: $case_id" >&2; exit 2; }
+case "$case_id" in
+    SC*) scheme=kessler ;;
+    DT130|DT130A) scheme=thompson ;;
+    *) echo "No counting patch for $case_id" >&2; exit 2 ;;
+esac
 mkdir "$work" "$work/downloads" "$work/logs" "$work/published"
 
 # ci/build.sh with one more step, after the tarballs are unpacked. The file itself stays as it is: its hash names the build asset.
-cp ci/kcount/kessler_count.patch "$work/"
+cp "ci/kcount/${scheme}_count.patch" "$work/count.patch"
 python3 - ci/build.sh "$work/build-count.sh" <<'PY'
 import sys
 from pathlib import Path
@@ -27,7 +31,7 @@ text = Path(sys.argv[1]).read_text()
 mark = "test -s \"$physics/physics_mmm/Makefile.mpas\"\n"
 if text.count(mark) != 1:
     sys.exit("ci/build.sh no longer has the line the patch step goes before")
-Path(sys.argv[2]).write_text(text.replace(mark, "patch -d \"$source\" -p1 --fuzz=0 < /work/kessler_count.patch\n" + mark))
+Path(sys.argv[2]).write_text(text.replace(mark, "patch -d \"$source\" -p1 --fuzz=0 < /work/count.patch\n" + mark))
 PY
 bash ci/inputs.sh build "$work/downloads"
 docker build --platform linux/amd64 --progress plain --iidfile "$work/image-id" --file ci/Dockerfile .
@@ -45,9 +49,11 @@ docker run --rm --platform linux/amd64 --shm-size 1g -v "$repo:/repo:ro" -v "$wo
     -e RECIPE_SHA256=kcount -e BASE_IMAGE=kcount -e IMAGE_ID="$IMAGE_ID" -e DOCKER_SERVER=kcount \
     -e GITHUB_REPOSITORY -e GITHUB_SHA -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT \
     "$IMAGE_ID" python3 /repo/ci/ref.py
+if [[ "$scheme" == kessler ]]; then
 # the published case has no restart phase: the same build from the forecast's checkpoint to the forecast's end
 docker run --rm --network none --platform linux/amd64 --shm-size 1g -v "$repo:/repo:ro" -v "$work:/work" -e FLAVOUR="$flavour" \
     "$IMAGE_ID" python3 /repo/ci/kcount/restart.py "/work/reference/$case_id" /work/restart
+fi
 
 mkdir "$work/parts"
 gh release download "$tag" --repo "$slug" --dir "$work/parts"
@@ -58,5 +64,7 @@ gh release download "$tag" --repo "$slug" --dir "$work/parts"
     grep -q -x "$whole  $tag.tar.zst" "$tag.sha256" || { echo "$tag.tar.zst: SHA-256 mismatch" >&2; exit 1; }
     cat "$tag".tar.zst.part* | zstd -q -dc | tar -xf - -C "$work/published"
 )
+counter=(count.py "/work/reference/$case_id" "/work/published/$case_id" /work/restart)
+if [[ "$scheme" == thompson ]]; then counter=(warm.py "/work/reference/$case_id" "/work/published/$case_id"); fi
 docker run --rm --network none --platform linux/amd64 -v "$repo:/repo:ro" -v "$work:/work:ro" "$IMAGE_ID" \
-    python3 /repo/ci/kcount/count.py "/work/reference/$case_id" "/work/published/$case_id" /work/restart | tee "$work/kcount.txt"
+    python3 "/repo/ci/kcount/${counter[0]}" "${counter[@]:1}" | tee "$work/kcount.txt"

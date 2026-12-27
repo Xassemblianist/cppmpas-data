@@ -27,6 +27,9 @@ case "$mode" in
                 RGDT20|RGDT20P4|RGCPDT20P4|RGPOMP2|RGPOPP2|RGPOMP4) ids=(RG) ;;
                 RGLTKF15) ids=(RG RGL RGCPF GEOG) ;;
                 JWDT5|JWDTP4) ids=(JW) ;;
+                DT130|DT130A|DT3|CPDT3|RGZT28|RGZT34|RGCPZT28|RGCPZT34) ids=(RG) ;;
+                RGTHAW|RGTHAI|RGPOG|RGPOGP4) ids=(RG GOCART) ;;
+                SCSED63T) ids=(SC) ;;
                 MWDT3) ids=(MW) ;;
                 RGVR|RGVRL) ids=(RG RGVR GEOG) ;;
                 RG120|RG120L|RGKF120|RGNL41M120|RGCPNL41M120|RGDEF|RGDT|RGCP120|RGURB|RGNMOU) ids=(RG RG120) ;;

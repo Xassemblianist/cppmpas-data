@@ -20,6 +20,7 @@ sys.path[:0] = [str(CI), str(CI / "kcount")]
 import acceptance
 import cases
 import count
+import warm
 import ref
 
 START = datetime(2026, 10, 12)
@@ -184,6 +185,59 @@ class Scripts(unittest.TestCase):
         path.write_text(line(1).replace("max_first 3", "max_first 4") + "\n")
         with self.assertRaises(ValueError):
             count.read_counts(path, 1, 8)
+
+    def test_warm(self):
+        plan = {"case": "T", "dt_seconds": 130, "forecast_steps": 2}
+        for n in range(3):
+            moment = START + timedelta(seconds=130 * n)
+            write(self.path / cases.expand(f"warm.{cases.STAMP}.nc", moment), [moment], cases.WARM_FIELDS)
+        start = cases.time_value(cases.stamp_of(START))
+
+        def state(n, **values):
+            with nc.Dataset(self.path / cases.expand(f"warm.{cases.STAMP}.nc", START + timedelta(seconds=130 * n)), "a") as data:
+                for name, value in {"theta": 280.0, "pressure": 1.0e5, "qc": 1.0e-4, "qr": 0.0, "qs": 0.0, "qg": 0.0, **values}.items():
+                    data[name][0] = value
+
+        for n in range(3):
+            state(n)
+        with self.assertRaisesRegex(ValueError, "no cell"):
+            cases.validate_warm(self.path, plan, start)
+        state(2, qs=1.0e-4)  # the last state enters no call
+        state(1, qs=1.0e-4, theta=270.0)
+        with self.assertRaisesRegex(ValueError, "no cell"):
+            cases.validate_warm(self.path, plan, start)
+        state(1, qg=1.0e-4)
+        cases.validate_warm(self.path, plan, start)
+
+        path = self.path / "warm_count.txt"
+        path.write_text("call 1 levels 9 snow 0 graupel 0\ncall 2 levels 9 snow 2 graupel 0\n")
+        self.assertEqual(warm.read_warm(path, 2), [(9, 0, 0), (9, 2, 0)])
+        with self.assertRaises(ValueError):
+            warm.read_warm(path, 3)
+        path.write_text("call 1 levels 9 snow 0 graupel 0\n")
+        with self.assertRaisesRegex(ValueError, "moved nothing"):
+            warm.read_warm(path, 1)
+
+    def test_gocart(self):
+        """RGTHAW: nifa zero in the init file, its profile's line and nwfa's GOCART line in the logs."""
+        for directory in ("package", "init", "steps", "forecast"):
+            (self.path / directory).mkdir()
+        (self.path / "package" / "g").write_text("x")
+        (self.path / "init" / "g").symlink_to(Path("..") / "package" / "g")
+        (self.path / "init" / "log.init_atmosphere.0000.out").write_text("ok\n")
+        init = self.path / "init" / "i.nc"
+        write(init, [START], ["nwfa", "nifa"])
+        cases.zero_field(init, "nifa")
+        with self.assertRaisesRegex(ValueError, "zero already"):
+            cases.zero_field(init, "nifa")
+        log = [cases.GOCART_LOG[0], cases.PROFILE_LOG["nifa"]]
+        plan = {"init_file": "i.nc", "gocart": {"file": "g", "zero": "nifa", "log": log}}
+        for phase in ("steps", "forecast"):
+            (self.path / phase / "log.atmosphere.0000.out").write_text("\n".join(log))
+        cases.validate_gocart(self.path, plan, ("steps", "forecast"))
+        for change in ({"zero": "nwfa"}, {"zero": None}, {"log": list(cases.GOCART_LOG)}):
+            with self.assertRaises(ValueError):
+                cases.validate_gocart(self.path, {**plan, "gocart": {**plan["gocart"], **change}}, ("steps", "forecast"))
 
     def test_disk_and_vendor_named_for_one_trial_cases(self):
         out = lambda *a: subprocess.run([sys.executable, str(CI / "cases.py"), *a], capture_output=True, text=True, check=True).stdout.strip()

@@ -1,0 +1,43 @@
+--- a/src/core_atmosphere/physics/physics_wrf/module_mp_thompson.F
++++ b/src/core_atmosphere/physics/physics_wrf/module_mp_thompson.F
+@@ -84,6 +84,8 @@
+       implicit none
+       logical, parameter, private:: iiwarm = .false.
+       logical, public:: is_aerosol_aware = .false.
++      ! counting only (cppmpas-data ci/kcount/README.md): the levels where the branch dt > 120 of mp_thompson moves something
++      integer, save, private:: warm_call = 0, warm_true = 0, warm_snow = 0, warm_graupel = 0, warm_unit
+ 
+       LOGICAL, PARAMETER, PRIVATE:: dustyIce = .true.
+       LOGICAL, PARAMETER, PRIVATE:: homogIce = .true.
+@@ -1087,6 +1089,10 @@
+ 
+       dt = dt_in
+    
++      warm_call = warm_call + 1
++      warm_true = 0
++      warm_snow = 0
++      warm_graupel = 0
+       qc_max = 0.
+       qr_max = 0.
+       qs_max = 0.
+@@ -1384,6 +1390,10 @@
+ !        mp_debug(i:i) = char(0)
+ !     enddo
+ 
++      OPEN(newunit=warm_unit, file='warm_count.txt', position='append', action='write')
++      WRITE(warm_unit,'(4(A,I0))') 'call ', warm_call, ' levels ', warm_true, ' snow ', warm_snow, ' graupel ', warm_graupel
++      CLOSE(warm_unit)
++
+       END SUBROUTINE mp_gt_driver
+ 
+ !+---+-----------------------------------------------------------------+
+@@ -2556,6 +2566,9 @@
+ !.. collection by snow/graupel above melting temperature.
+ !.. Credit to Bjorn-Egil Nygaard for discovering.
+           if (dt .gt. 120.) then
++             warm_true = warm_true + 1
++             if (prs_scw(k) .gt. 0.) warm_snow = warm_snow + 1
++             if (prg_gcw(k) .gt. 0.) warm_graupel = warm_graupel + 1
+              prr_rcw(k)=prr_rcw(k)+prs_scw(k)+prg_gcw(k)
+              prs_scw(k)=0.
+              prg_gcw(k)=0.

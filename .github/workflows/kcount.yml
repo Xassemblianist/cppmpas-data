@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Counts the sub-steps of Kessler's split sedimentation in a published case (ci/kcount/README.md). Nothing is published.
+# Counts, in a published case, the sub-steps of Kessler's split sedimentation or the work of Thompson's branch dt > 120 (ci/kcount/README.md). Nothing is published.
 name: kcount
 run-name: ${{ inputs.case }} ${{ inputs.flavour }}
 on:
@@ -11,9 +11,9 @@ on:
         options: [double, single]
         default: double
       case:
-        description: Kessler case
+        description: Kessler case, or DT130 or DT130A
         type: choice
-        options: [SCSED26, SCSED45, SCSED63, SCSED]
+        options: [SCSED26, SCSED45, SCSED63, SCSED, SCSED63T, DT130, DT130A]
         default: SCSED63
       source:
         description: Its published reference, e.g. mpas842-dbl-scsed63-001
@@ -42,6 +42,7 @@ jobs:
           path: |
             .ci-work/kcount.txt
             .ci-work/reference/*/*/kessler_count.txt
+            .ci-work/reference/*/*/warm_count.txt
             .ci-work/restart/kessler_count.txt
             .ci-work/restart/log.*
             .ci-work/logs/

@@ -733,6 +733,8 @@ SUPERCELL_CASES = ("SC",) + tuple(LES_CASES)
 # mpas_atmphys_init_microphysics.F:169-230, "climatological GOCART data"). The model runs do not read the file.
 GOCART_CASES = ("RGTHAG", "RGCPTHAG")
 GOCART_FILE = "QNWFA_QNIFA_SIGMA_MONTHLY.dat"
+PROFILE_LOG = {"nwfa": "--- initialize nwfa using an exponential distribution of CCN as a function of height.",
+               "nifa": "--- initialize nifa using an exponential distribution of IN as a function of height."}
 GOCART_LOG = ("--- initialize nwfa using the climatological GOCART data.",
               "--- initialize nifa using the climatological GOCART data.")
 
@@ -1464,6 +1466,69 @@ TIME_STEP_CASES.update({"JWDT5": "300.0", "MWDT3": "3.0"})
 CASES.update({"JWDT5": CASES["JW"], "MWDT3": CASES["MW"], "JWDTP4": CASES["JW"]})
 PARALLEL_CASES["JWDTP4"] = ("JWDT", 4)
 
+# ---- One more value of an option each (ci/rgdt3/README.md) ---------------------------------------------------------------
+def same_set_up(case, base):
+    """`case` runs as `base` does: the same rows in every table of one-rank cases. What differs is written after it."""
+    global RG_CASES, CP_CASES, THOMPSON_CASES, SUPERCELL_CASES, NO_STEPS_CASES
+    CASES[case] = CASES[base]
+    if base in RG_CASES:
+        RG_CASES += (case,)
+    if base in CP_CASES:
+        CP_CASES += (case,)
+    if base in THOMPSON_CASES:
+        THOMPSON_CASES += (case,)
+    if base in SUPERCELL_CASES:
+        SUPERCELL_CASES += (case,)
+    if base in NO_STEPS_CASES:
+        NO_STEPS_CASES += (case,)
+    for table in (RG_PACKAGES, LONG_CASES, FORECAST_RESTART_SECONDS, RESTART_CASES, SWAP_GIB, OPTION_CASES, INTERVAL_CASES,
+                  LEVEL_CASES, RAIN_CASES, SC_LEVEL_CASES):
+        if base in table:
+            table[case] = table[base]
+
+
+# DT130, DT130A: config_dt = 130 s with convection_permitting, DT130A with the aerosol-aware Thompson scheme. The scheme then
+# takes one call of 130 s a step (NINT(130 / 90)), and its branch `dt > 120` (module_mp_thompson.F:2558-2562) is true: only steps of
+# 121 to 134 s have it. WARM_CASES: the state of every step of the forecast, for the check that the branch had work (validate_warm).
+# DT3, CPDT3: config_dt = 3 s with either suite, 200 steps
+STEP_CASES = {"DT130": ("RGCP", "130.0", 14), "DT130A": ("RGCPTHA", "130.0", 14),
+              "DT3": ("RG", "3.0", 200), "CPDT3": ("RGCP", "3.0", 200)}
+WARM_CASES = ("DT130", "DT130A")
+for _case, (_base, _dt, _steps) in STEP_CASES.items():
+    same_set_up(_case, _base)
+    INTERVAL_CASES[_case] = (("config_dt", _dt),)
+    _seconds, _half = int(float(_dt)) * _steps, int(float(_dt)) * (_steps // 2 + 1)
+    LONG_CASES[_case] = (_seconds, _seconds // 2)
+    FORECAST_RESTART_SECONDS[_case] = _half
+    RESTART_CASES[_case] = (_seconds - _half,) * 3
+
+# RGTHAW, RGTHAI: RGTHAG with nifa or nwfa of the init file set to zero everywhere: MPAS decides for each aerosol by itself whether
+# the init holds a climatology (mpas_atmphys_init_microphysics.F:180, 211). RGTHAW keeps the water-friendly one, RGTHAI the
+# ice-friendly one. 6 h, the checkpoint at 03:12
+ZERO_AEROSOL = {"RGTHAW": "nifa", "RGTHAI": "nwfa"}
+for _case in ZERO_AEROSOL:
+    same_set_up(_case, "RGTHAG")
+    LONG_CASES[_case] = (6 * 3600, 3 * 3600)
+    FORECAST_RESTART_SECONDS[_case] = 11520
+    RESTART_CASES[_case] = (10080, 10080, 10080)
+GOCART_CASES += tuple(ZERO_AEROSOL)
+
+# RGPOG, RGPOGP4: RGCPTHAG and RGCPTHAGP4 with RGPOT's streams: taod5502d and taod5503d from GOCART's aerosols (validate_first_record)
+STREAMS_CASES.update({"RGPOG": "RGCPTHAG", "RGPOGP4": "RGCPTHAGP4"})
+CASES.update({case: CASES[STREAMS_CASES[case]] for case in ("RGPOG", "RGPOGP4")})
+
+# RGZT28, RGZT34, RGCPZT28, RGCPZT34: 55 levels to 28 and 34 km. The longwave radiation adds a layer every 4 hPa above the model's
+# top, so their number follows from it. RGN's phases: 6 h, the restart from 03:10
+TOP_CASES = {f"{prefix}ZT{top}": top for prefix in ("RG", "RGCP") for top in (28, 34)}
+for _case, _top in TOP_CASES.items():
+    same_set_up(_case, "RGCPN" if _case.startswith("RGCP") else "RGN")
+    LEVEL_CASES[_case] = (55, 1000 * _top)
+
+# SCSED63T: SCSED63 on a mesh 40 times SC's, with 120 s: 0.38 s per metre of its 317 m layers
+same_set_up("SCSED63T", "SCSED63")
+RAIN_SCALES = {"SCSED63T": 40}
+LONG_CASES["SCSED63T"] = (1200, 600)  # 10 steps, the checkpoint at 00:12
+
 
 def drop_nml(text, key):
     """The namelist without the line that sets `key`."""
@@ -1894,11 +1959,12 @@ def stage_package(case, downloads, package):
         path = package / "namelist.init_atmosphere"
         path.write_text(set_nml(path.read_text(), "config_nvertlevels", str(SC_LEVEL_CASES[case])))
     if case in RAIN_CASES:
-        scale_plane(package / mesh, RAIN_SCALE)
+        scale = RAIN_SCALES.get(case, RAIN_SCALE)
+        scale_plane(package / mesh, scale)
         path = package / "namelist.atmosphere"
         text = path.read_text()
         for key in ("config_dt", "config_len_disp"):
-            text = set_nml(text, key, str(float(Decimal(nml_value(text, key)) * RAIN_SCALE)))
+            text = set_nml(text, key, str(float(Decimal(nml_value(text, key)) * scale)))
         path.write_text(text)
 
 
@@ -1937,6 +2003,17 @@ def make_rain(path):
         if qr[:].any():
             raise ValueError(f"{path} has rain already")
         qr[0] = rain.astype(qr.dtype)
+
+
+def zero_field(path, name):
+    """Set the variable `name` of a file to zero everywhere; it must have held something."""
+    import netCDF4 as nc
+
+    with nc.Dataset(path, "r+") as data:
+        data.set_auto_maskandscale(False)
+        if not data.variables[name][...].any():
+            raise ValueError(f"{path} {name} is zero already")
+        data.variables[name][...] = 0
 
 
 def rg_partition(mesh_path, ranks):
@@ -2329,7 +2406,7 @@ def prepare_one(case, downloads, build, trial):
     history = stream(package_streams, "output")
     flat_name(history.get("filename_template"))
     history_seconds = interval(history.get("output_interval"))
-    if history_seconds <= 0 or history_seconds % dt:
+    if history_seconds <= 0 or (history_seconds % dt and case not in LONG_CASES):  # LONG_CASES have their own
         raise ValueError(f"{case} history interval {history_seconds} s is not a multiple of {dt} s")
     restart_template = stream(package_streams, "restart").get("filename_template")
     if any(token not in restart_template for token in STAMP.split(".")) or flat_name(restart_template) in {
@@ -2394,6 +2471,9 @@ def prepare_one(case, downloads, build, trial):
                              "locations": SOUNDING_LOCATIONS}
     if case in GOCART_CASES:
         plan["gocart"] = {"file": GOCART_FILE, "log": list(GOCART_LOG)}
+        if case in ZERO_AEROSOL:
+            zero = ZERO_AEROSOL[case]
+            plan["gocart"].update(zero=zero, log=[PROFILE_LOG[zero] if f" {zero} " in line else line for line in GOCART_LOG])
     if case in THOMPSON_CASES:
         plan.update(phases=list(CP_PHASES), thompson_tables=list(THOMPSON_TABLES))
         (trial / "tables").mkdir()
@@ -2507,6 +2587,9 @@ def prepare_one(case, downloads, build, trial):
             if case in NCA_CASES:
                 add_stream(root, "nca", ("nca",), duration(NCA_CASES[case]))
                 plan["nca_interval_seconds"] = NCA_CASES[case]
+            if case in WARM_CASES:
+                add_stream(root, "warm", WARM_FIELDS, duration(dt))
+                plan["warm_fields"] = list(WARM_FIELDS)
         elif phase == RESTART_PHASE:
             restart.set("output_interval", duration(restart_run["restart_seconds"]))
             if case in LBC_REFERENCE_TIME:
@@ -2713,6 +2796,8 @@ def before_phase(trial, phase):
         make_increments(trial)  # after the iau phase's init, before the first model run
     if plan["case"] in RAIN_CASES and phases.index(phase) == phases.index("init") + 1:
         make_rain(trial / "init" / plan["init_file"])
+    if plan["case"] in ZERO_AEROSOL and phases.index(phase) == phases.index("init") + 1:
+        zero_field(trial / "init" / plan["init_file"], ZERO_AEROSOL[plan["case"]])
     if phase == RESTART_PHASE and plan["case"] in ("RGSTR", "RGSTRP4"):
         # the restart run in a directory that holds every file of the first run
         for path in sorted((trial / STREAMS_PHASE).iterdir()):
@@ -2764,6 +2849,82 @@ def offsets(paths, start):
     return [time_value(stamp) - start for path in paths for stamp in records(path)]
 
 
+def validate_gocart(trial, plan, cold):
+    """init_atmosphere read the climatology (the package's copy) and wrote nwfa and nifa, finite and not all zero, so the cold-start
+    model runs `cold` log the GOCART branch of init_thompson_aerosols_forMPAS for both aerosols (a restart run returns before it,
+    mpas_atmphys_init_microphysics.F:142). In a ZERO_AEROSOL case one of them is zero everywhere and has the profile's branch."""
+    import netCDF4 as nc
+    import numpy as np
+
+    gocart = plan["gocart"]
+    if (trial / "init" / gocart["file"]).resolve() != (trial / "package" / gocart["file"]).resolve():
+        raise ValueError(f"init/{gocart['file']} is not the package's copy")
+    init_log = (trial / "init" / "log.init_atmosphere.0000.out").read_text()
+    if "was not found in local directory" in init_log:
+        raise ValueError(f"init_atmosphere did not find {gocart['file']}")
+    with nc.Dataset(trial / "init" / plan["init_file"]) as data:
+        data.set_auto_maskandscale(False)
+        for name in ("nwfa", "nifa"):
+            if name not in data.variables:
+                raise ValueError(f"{plan['init_file']} lacks {name}")
+            values = np.asarray(data.variables[name][...])
+            if values.any() == (name == gocart.get("zero")) or not np.isfinite(values).all() or (values < 0).any():
+                raise ValueError(f"{plan['init_file']} {name} is zero, negative or not finite, or not zero in a case that needs it")
+    for phase in (p for p in plan_phases(plan) if p in cold):
+        text = (trial / phase / "log.atmosphere.0000.out").read_text()
+        missing = [line for line in gocart["log"] if line not in text]
+        if missing:
+            raise ValueError(f"{phase}/log.atmosphere.0000.out lacks {missing}")
+
+
+def validate_first_record(trial, plan):
+    """RGPOG, RGPOGP4: the restarted run wrote its pool stream at the restart itself, before the first shortwave call, and the optical
+    depths of the aerosols are there at the end of both runs. The first record is printed: the restart file does not hold them."""
+    import netCDF4 as nc
+    import numpy as np
+
+    begin = datetime.strptime(nml_value((trial / RESTART_PHASE / "namelist.atmosphere").read_text(), "config_start_time"),
+                              "%Y-%m-%d_%H:%M:%S")
+    for phase in (STREAMS_PHASE, RESTART_PHASE):
+        path, = (p for p in (trial / phase).glob("pool.*.nc") if not p.is_symlink())
+        stamps = records(path)
+        with nc.Dataset(path) as data:
+            data.set_auto_maskandscale(False)
+            for name in ("taod5502d", "taod5503d"):
+                values = np.asarray(data.variables[name][:])
+                if not np.isfinite(values).all() or not values[-1].any():
+                    raise ValueError(f"{phase}/{path.name} {name} is not finite or zero at the end")
+                print(f"{plan['case']} {phase} {name}: first record {stamps[0]} {values[0].min():.6g} to {values[0].max():.6g}, "
+                      f"last {values[-1].min():.6g} to {values[-1].max():.6g}", flush=True)
+        if phase == RESTART_PHASE and stamps[0] != stamp_of(begin):
+            raise ValueError(f"{phase}/{path.name} begins at {stamps[0]}, not at the restart")
+
+
+WARM_FIELDS = ("theta", "pressure", "qc", "qr", "qs", "qg")
+
+
+def validate_warm(forecast, plan, start):
+    """The branch `dt > 120` of the Thompson scheme moves the cloud water that snow and graupel collect above 0 C to the rain. The states
+    between the steps must have cells it works in: above 0.5 C, with at least 1e-6 kg/kg of cloud water and of snow or graupel. Without
+    one the run is no evidence for the branch. The exact count of cells needs a counting build (ci/kcount/README.md)."""
+    import netCDF4 as nc
+    import numpy as np
+
+    found = files_at(forecast, f"warm.{STAMP}.nc")
+    if offsets(found, start) != [timedelta(seconds=n * plan["dt_seconds"]) for n in range(plan["forecast_steps"] + 1)]:
+        raise ValueError(f"forecast/ {[p.name for p in found]} do not hold the state of every step")
+    cells = []
+    for path in found:
+        with nc.Dataset(path) as data:
+            data.set_auto_maskandscale(False)
+            theta, pressure, qc, _, qs, qg = (np.asarray(data.variables[name][0], "f8") for name in WARM_FIELDS)
+        warm = theta * (pressure / 1.0e5) ** (287.0 / 1004.5) > 273.65
+        cells.append(int((warm & (qc >= 1.0e-6) & (np.maximum(qs, qg) >= 1.0e-6)).sum()))
+    print(f"{plan['case']}: cells above 0 C with cloud water and snow or graupel, by step:", *cells, flush=True)
+    if not any(cells[:-1]):  # the state after the last step enters no call
+        raise ValueError(f"{plan['case']}: no cell had cloud water with snow or graupel above 0 C")
+
+
 def validate_nca(forecast, plan, start):
     """Kain-Fritsch must have triggered: a run without convection is no evidence for the scheme. The time steps its tendencies still
     last are printed (columns by number of steps); right after a trigger that is the closure time itself."""
@@ -2794,6 +2955,9 @@ def validate(trial):
     plan = json.loads((trial / "plan.json").read_text())
     if plan["case"] in STREAMS_CASES:
         validate_streams(trial)
+        if plan["case"] in ("RGPOG", "RGPOGP4"):
+            validate_gocart(trial, plan, (STREAMS_PHASE,))
+            validate_first_record(trial, plan)
         return
     dt = plan["dt_seconds"]
     if plan.get("thompson_tables"):
@@ -2963,6 +3127,8 @@ def validate(trial):
                 raise ValueError(f"forecast/{found[-1].name} lacks {missing}")
     if plan.get("nca_interval_seconds"):
         validate_nca(forecast, plan, start)
+    if plan.get("warm_fields"):
+        validate_warm(forecast, plan, start)
 
     ugwp = plan.get("ugwp")
     if ugwp:
@@ -2996,31 +3162,8 @@ def validate(trial):
     elif any(path.name.startswith("diag_ugwp.") for phase in plan_phases(plan) for path in (trial / phase).iterdir()):
         raise ValueError("A case without the UGWP diagnostics wrote a diag_ugwp file")
 
-    gocart = plan.get("gocart")
-    if gocart:
-        import numpy
-
-        # init_atmosphere read the climatology (the package's copy) and wrote nwfa and nifa, finite and not all zero, so
-        # the cold-start model runs log the GOCART branch of init_thompson_aerosols_forMPAS for both aerosols (the
-        # restart run returns before it, mpas_atmphys_init_microphysics.F:142)
-        if (trial / "init" / gocart["file"]).resolve() != (trial / "package" / gocart["file"]).resolve():
-            raise ValueError(f"init/{gocart['file']} is not the package's copy")
-        init_log = (trial / "init" / "log.init_atmosphere.0000.out").read_text()
-        if "was not found in local directory" in init_log:
-            raise ValueError(f"init_atmosphere did not find {gocart['file']}")
-        with nc.Dataset(init_path) as data:
-            data.set_auto_maskandscale(False)
-            for name in ("nwfa", "nifa"):
-                if name not in data.variables:
-                    raise ValueError(f"{plan['init_file']} lacks {name}")
-                values = data.variables[name][...]
-                if not values.any() or not numpy.isfinite(values).all() or (values < 0).any():
-                    raise ValueError(f"{plan['init_file']} {name} is zero, negative or not finite")
-        for phase in (p for p in plan_phases(plan) if p in ("steps", "forecast")):
-            text = (trial / phase / "log.atmosphere.0000.out").read_text()
-            missing = [line for line in gocart["log"] if line not in text]
-            if missing:
-                raise ValueError(f"{phase}/log.atmosphere.0000.out lacks {missing}")
+    if plan.get("gocart"):
+        validate_gocart(trial, plan, ("steps", "forecast"))
     elif (trial / "init" / GOCART_FILE).exists():
         raise ValueError(f"A case without GOCART_CASES has init/{GOCART_FILE}")
 

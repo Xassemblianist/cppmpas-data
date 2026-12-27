@@ -26,3 +26,13 @@ line a step (steps 10, forecast 15, restart 7) and every column in every line; i
 
 The result is `kcount.txt`: for each phase the most sub-steps with their call and column, and the columns by number of sub-steps. The
 limit for CPPMPAS is the largest `most sub-steps` over the phases of a case, for each level count and precision.
+
+**SCSED63T** (`ci/rgdt3/README.md`): the same, `source` `mpas842-dbl-scsed63t-001` or `mpas842-sgl-scsed63t-001`; steps 10, forecast 10, restart 4.
+
+# Thompson's branch for calls above 120 s (has not run)
+
+DT130 and DT130A (`ci/rgdt3/README.md`). `thompson_count.patch` adds integers to `module_mp_thompson.F` and one line a call in `warm_count.txt`:
+the levels that entered the branch `dt > 120`, and those where snow (`snow`) or graupel (`graupel`) had collected cloud water for it to move. No
+real variable changes. `ci/kcount/warm.py` requires 0 differences from the published reference, one line for each call of the scheme, and in each of
+the three runs at least one level where the branch moved something. It then prints `THE BRANCH MOVED CLOUD WATER IN EVERY RUN`. Case `DT130` or `DT130A`, `source` its published
+reference, both precisions.

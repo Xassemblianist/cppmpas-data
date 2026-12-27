@@ -44,18 +44,10 @@ def summary(phase, calls):
             f"  most sub-steps by call:    {' '.join(str(c[0]) for c in calls)}"]
 
 
-def main():
+def same_files(counted, published):
+    """Every NetCDF file of the counting run is the published one, or the counts are not usable."""
     import nc_same
 
-    import netCDF4 as nc
-
-    counted, published, restart = (Path(x) for x in sys.argv[1:4])
-    plan = json.loads((counted / "plan.json").read_text())
-    with nc.Dataset(counted / "init" / plan["init_file"]) as data:
-        columns = len(data.dimensions["nCells"])
-    # the time steps of each phase: one call of kessler a step on one rank
-    phases = {"steps": (counted / "steps", plan["bisection_steps"]), "forecast": (counted / "forecast", plan["forecast_steps"]),
-              "restart": (restart, plan["forecast_steps"] - plan["restart_seconds"] // plan["dt_seconds"])}
     sides = [{p.relative_to(root).as_posix(): p for p in root.rglob("*.nc")} for root in (counted, published)]
     different = sorted(sides[0].keys() ^ sides[1].keys())
     for name in sorted(sides[0].keys() & sides[1].keys()):
@@ -65,6 +57,19 @@ def main():
     print(f"{len(sides[0])} NetCDF files against the published reference, {len(different)} differences {different or ''}")
     if different or not sides[0]:
         sys.exit("The counts are not usable: the counting run is not the published one")
+
+
+def main():
+    import netCDF4 as nc
+
+    counted, published, restart = (Path(x) for x in sys.argv[1:4])
+    plan = json.loads((counted / "plan.json").read_text())
+    with nc.Dataset(counted / "init" / plan["init_file"]) as data:
+        columns = len(data.dimensions["nCells"])
+    # the time steps of each phase: one call of kessler a step on one rank
+    phases = {"steps": (counted / "steps", plan["bisection_steps"]), "forecast": (counted / "forecast", plan["forecast_steps"]),
+              "restart": (restart, plan["forecast_steps"] - plan["restart_seconds"] // plan["dt_seconds"])}
+    same_files(counted, published)
     most = 0
     for phase, (directory, steps) in phases.items():
         calls = read_counts(directory / "kessler_count.txt", steps, columns)
