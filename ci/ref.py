@@ -268,7 +268,8 @@ def main():
         case_path.mkdir()
         replicas = WORK / "trials" / case
         timings, peaks = {}, {}
-        for trial in ("A", "B"):
+        trials = ("A",) if case in cases.ONE_TRIAL_CASES else ("A", "B")
+        for trial in trials:
             trial_path = replicas / trial
             cases.prepare(case, downloads, build, trial_path)
             timings[trial], peaks[trial] = {}, {}
@@ -289,7 +290,10 @@ def main():
                     phase in json.loads((trial_path / "plan.json").read_text()).get("allow_errors", []))
             cases.validate(trial_path)
 
-        compare_trials(replicas / "A", replicas / "B", case_path / "determinism.txt", phases)
+        if len(trials) == 2:
+            compare_trials(replicas / "A", replicas / "B", case_path / "determinism.txt", phases)
+        else:
+            (case_path / "determinism.txt").write_text(cases.ONE_TRIAL_NOTE)
         if cases.PARALLEL_CASES.get(case, (case, 1))[0] in cases.RESTART_CASES:
             # MPAS's restarted run against its own uninterrupted forecast, recorded (cases.continuity; a multi-rank
             # case's restart phase is its one-rank case's)
@@ -309,7 +313,7 @@ def main():
                 "one_rank_phases": [p for p in ("static", "init") if p in cases.plan_phases(plan)]}),
             "package_files_sha256": {
                 p.relative_to(case_path / "package").as_posix(): sha256(p) for p in package_files(case_path / "package")},
-            "seconds": timings, "peak_rss_kib": peaks, "plan": plan,
+            "trials": len(trials), "seconds": timings, "peak_rss_kib": peaks, "plan": plan,
         }
         # a multi-rank case's inputs are its one-rank case's
         base = cases.PARALLEL_CASES.get(case, (case, 1))[0]

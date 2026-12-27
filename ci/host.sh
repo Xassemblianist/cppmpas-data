@@ -199,17 +199,21 @@ docker run --rm --platform linux/amd64 --shm-size 1g "${memory_cap[@]}" -v "$rep
         # The image must hold exactly the packages the executables were built against.
         cmp /opt/mpas-packages.tsv /work/build/metadata/packages.tsv
         python3 /repo/ci/ref.py
-        tar --sort=name --mtime=@1788553670 --owner=0 --group=0 --numeric-owner -C /work/reference -cf - . \
-            | zstd -q -T2 -10 -o "/work/$REF_TAG.tar.zst"
     '
 
-# The container is gone: free the swap file and the NetCDF files already in the archive (trials and reference;
-# their logs and receipts stay for the diagnostics), so that the parts fit beside the archive (run 46076631636,
-# RG60: "No space left on device" with the 40 GiB swap file still on the disk).
+# The model runs are over: free the swap file before the archive is written (run 46076631636, RG60: "No space left on
+# device" with the 40 GiB swap file still on the disk; the 76 GiB of the largest cases leave no room for the archive).
 if (( swap_gib > 0 )); then
     sudo swapoff /swapfile.mpasref
     sudo rm -f /swapfile.mpasref
 fi
+docker run --rm --network none --platform linux/amd64 -v "$work:/work" -e REF_TAG "$IMAGE_ID" bash -euo pipefail -c '
+        tar --sort=name --mtime=@1788553670 --owner=0 --group=0 --numeric-owner -C /work/reference -cf - . \
+            | zstd -q -T2 -10 -o "/work/$REF_TAG.tar.zst"
+    '
+
+# The NetCDF files are in the archive (trials and reference; their logs and receipts stay for the diagnostics): free them, so
+# that the parts fit beside it.
 sudo find "$work/trials" "$work/reference" -name '*.nc' -type f -delete
 df -h "$work"
 

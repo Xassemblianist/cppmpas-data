@@ -1367,6 +1367,11 @@ LONG_CASES["RG60H"] = (5760, LONG_CASES["RG60L"][1])
 FORECAST_RESTART_SECONDS["RG60H"] = 5760
 NO_STEPS_CASES += ("RG60H",)
 SWAP_GIB["RG60H"] = SWAP_GIB["RG60L"]
+# Cases whose two trials do not fit in one job: one trial, no comparison inside the job. Such a release is a reference only
+# together with a second one of the same case, made on the other CPU vendor, and a refcompare run without a difference.
+ONE_TRIAL_CASES = ()
+ONE_TRIAL_NOTE = ("One trial, compared with nothing in this job. Valid only with a second release of this case from the other "
+                  "CPU vendor and a refcompare run of the two without a difference.\n")
 # JWDT (README.md): JW with another time step, six seconds per km of its 120-km mesh; the package has 450 s.
 TIME_STEP_CASES = {"JWDT": "720.0"}
 CASES["JWDT"] = CASES["JW"]
