@@ -87,7 +87,20 @@ class Scripts(unittest.TestCase):
         self.assertEqual(cases.parse_cases("RG480 RGCP480"), ["RG480", "RGCP480"])
         with self.assertRaises(ValueError):
             cases.parse_cases("RG30 RG480")
+        self.assertEqual(cases.parse_cases("RGRE12C"), ["RGRE12C"])
         self.assertEqual(set(cases.DISK_GIB), set(cases.ONE_TRIAL_CASES))
+
+    def test_icosahedron(self):
+        sys.path.insert(0, str(CI / "rg12"))
+        import icosahedron
+        g = (1 + 5 ** 0.5) / 2
+        corners = icosahedron.unit(np.array([p for a in (1, -1) for b in (g, -g) for p in ((0, a, b), (a, b, 0), (b, 0, a))], "f8"))
+        m = icosahedron.build(corners)
+        self.assertEqual((len(m["dcEdge"]), len(m["areaTriangle"]), set(m["nEdgesOnCell"])), (30, 20, {5}))
+        for name in ("areaCell", "areaTriangle"):
+            self.assertAlmostEqual(m[name].sum(), 4 * np.pi, 12)
+        with self.assertRaises(ValueError):
+            icosahedron.build(icosahedron.unit(np.array([(a, b, c) for a in (1, -1) for b in (1, -1) for c in (1, -1)], "f8")))  # squares
 
     def test_too_late(self):
         log = self.path / "log"

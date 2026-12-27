@@ -1394,6 +1394,19 @@ RG_CASES += tuple(MESH_CASES)
 RG_PACKAGES.update({case: ("rg60", f"{mesh}.graph.info") for case, (mesh, _, _) in MESH_CASES.items()})
 CP_CASES += ("RGCP480",)
 THOMPSON_CASES += ("RGCP480",)
+# RGRE12C: RG480 with RGRE's option on the 12 cells of the icosahedron (ci/rg12/README.md). ci/rg12/icosahedron.py takes the 12 pentagons of
+# x1.2562.static.nc as the cells of a grid file; the phase `operators` (init_atmosphere's case 2) computes MPAS's operators on it; the
+# static file has those and the surface fields of the same 12 cells
+TINY_CASES = {"RGRE12C": ("x1.2562_static.tar.gz", "x1.2562.static.nc", "x1.12")}
+OPERATORS_PHASE = "operators"
+for _case, (_archive, _source, _mesh) in TINY_CASES.items():
+    MESH_CASES[_case] = (_mesh, "1800.0", "7053897.7")
+    CASES[_case] = (7, _archive, f"{_mesh}.static.nc")
+    RG_CASES += (_case,)
+    RG_PACKAGES[_case] = ("rg60", f"{_mesh}.graph.info")
+    OPTION_CASES[_case] = (("config_microp_re", "true"),)
+    LONG_CASES[_case] = (6 * 3600, 3 * 3600)
+    RESTART_CASES[_case] = (9000, 9000, 9000)
 LONG_CASES.update({case: (6 * 3600, 3 * 3600) for case in ("RG480", "RGCP480")})
 RESTART_CASES.update({case: (9000, 9000, 9000) for case in ("RG480", "RGCP480")})  # 03:30 to 06:00, 5 steps
 # Short runs of large meshes, one trial a job: the second radiation call is in the step that starts at 00:30, and one more step
@@ -1671,7 +1684,7 @@ INITDUMP_FIELDS = (
 PHASES = ("init", "steps", "forecast")
 CP_PHASES = ("tables",) + PHASES
 STATIC_PHASES = ("static",) + PHASES
-INIT_CORE_PHASES = ("static", "init", "lbc", "sfc", "iau")  # run by init_atmosphere_model
+INIT_CORE_PHASES = (OPERATORS_PHASE, "static", "init", "lbc", "sfc", "iau")  # run by init_atmosphere_model
 
 
 def plan_phases(plan):
@@ -1839,11 +1852,13 @@ def stage_rg(case, downloads, package):
         with tarfile.open(downloads / archive, "r:gz") as source:
             for member in source.getmembers():
                 name = Path(member.name).name
-                if member.isfile() and name in {mesh, graph}:
+                if member.isfile() and name in ({mesh, graph} if case not in TINY_CASES else {TINY_CASES[case][1]}):
                     with source.extractfile(member) as data, (package / flat_name(name)).open("xb") as out:
                         shutil.copyfileobj(data, out)
     if case in make_mesh.ROTATED:
         make_mesh.rotate_mesh(downloads / make_mesh.TOOLS_ARCHIVE, case, package / mesh)
+    if case in TINY_CASES:
+        mesh = TINY_CASES[case][1]
     if not (package / mesh).is_file():
         raise ValueError(f"{archive} lacks the static file {mesh}")
     shutil.copyfile(downloads / RG_MET[0], package / flat_name(met_name(case)))
@@ -2663,6 +2678,14 @@ def prepare_one(case, downloads, build, trial):
                                  "diagnostics_template": flat_name(diagnostics.get("filename_template")),
                                  "start_time": stamp_of(restart_start),
                                  "input_restart": expand(restart_template, restart_start)})
+    if case in TINY_CASES:
+        plan.update(phases=[OPERATORS_PHASE] + list(plan_phases(plan)), operators={"source": TINY_CASES[case][1]})
+        operators = trial / OPERATORS_PHASE
+        operators.mkdir()
+        for name in ("namelist.init_atmosphere", "streams.init_atmosphere"):
+            shutil.copyfile(CI_DIR / "rg12" / name, operators / name)
+        icosahedron("grid", package / TINY_CASES[case][1], package / "x1.12.grid.nc")
+        (operators / "x1.12.grid.nc").symlink_to(Path("..") / "package" / "x1.12.grid.nc")
     if case in LBC_CASES:
         phases = ["init", LBC_PHASE] + [p for p in plan_phases(plan) if p != "init"]
         if case in STATIC_CASES:  # the init reads the static phase's file, so the lbc phase follows it in place
@@ -2947,6 +2970,10 @@ def make_increments(trial):
                 variable[0] = np.zeros((len(a.dimensions[element]), len(a.dimensions["nVertLevels"])))
 
 
+def icosahedron(*args):
+    subprocess.run([sys.executable, str(CI_DIR / "rg12" / "icosahedron.py"), *map(str, args)], check=True)
+
+
 def before_phase(trial, phase):
     """Staging that needs an earlier phase's output, done just before `phase` runs: an IAU case's increment file
     (make_increments) before the run after the iau phase; the restart phase of a clock case
@@ -2955,6 +2982,9 @@ def before_phase(trial, phase):
     run's own checkpoint replaces the file (status='replace')."""
     plan = json.loads((trial / "plan.json").read_text())
     phases = plan_phases(plan)
+    if plan.get("operators") and phase == "init":
+        icosahedron("static", trial / "package" / plan["operators"]["source"], trial / OPERATORS_PHASE / "x1.12.jw.nc",
+                    trial / "package" / plan["mesh"])
     if plan.get("iau") and IAU_PHASE in phases and phases.index(phase) == phases.index(IAU_PHASE) + 1:
         make_increments(trial)  # after the iau phase's init, before the first model run
     if plan["case"] in RAIN_CASES and phases.index(phase) == phases.index("init") + 1:
