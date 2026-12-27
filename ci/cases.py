@@ -1490,8 +1490,8 @@ def same_set_up(case, base):
 # DT130, DT130A: config_dt = 130 s with convection_permitting, DT130A with the aerosol-aware Thompson scheme. The scheme then
 # takes one call of 130 s a step (NINT(130 / 90)), and its branch `dt > 120` (module_mp_thompson.F:2558-2562) is true: only steps of
 # 121 to 134 s have it. WARM_CASES: the state of every step of the forecast, for the check that the branch had work (validate_warm).
-# DT3, CPDT3: config_dt = 3 s with either suite, 200 steps
-STEP_CASES = {"DT130": ("RGCP", "130.0", 14), "DT130A": ("RGCPTHA", "130.0", 14),
+# 60 steps: the branch first has work in call 21 (README). DT3, CPDT3: config_dt = 3 s with either suite, 200 steps
+STEP_CASES = {"DT130": ("RGCP", "130.0", 60), "DT130A": ("RGCPTHA", "130.0", 60),
               "DT3": ("RG", "3.0", 200), "CPDT3": ("RGCP", "3.0", 200)}
 WARM_CASES = ("DT130", "DT130A")
 for _case, (_base, _dt, _steps) in STEP_CASES.items():

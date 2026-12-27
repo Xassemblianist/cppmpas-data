@@ -4,7 +4,7 @@ Definitions: the block of this name in `ci/cases.py`. Mesh x1.10242 (240 km) but
 
 | Case | What it is | Phases |
 | --- | --- | --- |
-| DT130 | RGCP (`convection_permitting`) with `config_dt` 130 s | steps 0-10; 14 steps, history every 7, checkpoint at step 8; restart to step 14 |
+| DT130 | RGCP (`convection_permitting`) with `config_dt` 130 s | steps 0-10; 60 steps (2:10), history every 30, checkpoint at step 31; restart to step 60 |
 | DT130A | the same with `mp_thompson_aerosols` | as DT130 |
 | DT3, CPDT3 | RG and RGCP with `config_dt` 3 s | steps 0-10; 200 steps, history every 100, checkpoint at step 101; restart to step 200 |
 | RGTHAW, RGTHAI | RGTHAG (`ci/rgtha`) with `nifa` or `nwfa` of the init file set to zero | steps 0-10; 6 h, checkpoint at 03:12; restart to 06:00 |
@@ -16,6 +16,10 @@ Definitions: the block of this name in `ci/cases.py`. Mesh x1.10242 (240 km) but
 `module_mp_thompson.F:2558`, only for steps of 121 to 134 s. The branch then gives the cloud water that snow and graupel collect above 0 C to the
 rain. The stream `warm` holds the state of every step. The job fails when no cell above 0.5 C has cloud water together with snow or graupel. That
 shows the conditions, not the branch itself: the workflow `kcount` counts the levels it changed (`ci/kcount/README.md`).
+
+**Length of DT130.** 30 minutes from the cold start are not enough: the start has no cloud or snow. A run of CPPMPAS with a counter in the branch
+(DT130's namelist, FP64) had no level with something to move in calls 1 to 20, one in call 21 (after 43 min), 23 in call 33 and 63 in call 41. The case therefore runs
+60 steps and restarts at step 31, so that the forecast and the restarted run both pass through the branch.
 
 **RGTHAW, RGTHAI.** MPAS decides for each aerosol by itself whether the init holds a climatology (`mpas_atmphys_init_microphysics.F:180, 211`): one
 gets the exponential profile, the other keeps GOCART's values. The job requires those two lines in the logs, and the zero field in the init file.
