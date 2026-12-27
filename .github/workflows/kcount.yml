@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Counts the sub-steps of Kessler's split sedimentation in a published case (ci/kcount/README.md). Nothing is published.
+name: kcount
+run-name: ${{ inputs.case }} ${{ inputs.flavour }}
+on:
+  workflow_dispatch:
+    inputs:
+      flavour:
+        description: Build precision
+        type: choice
+        options: [double, single]
+        default: double
+      case:
+        description: Kessler case
+        type: choice
+        options: [SCSED26, SCSED45, SCSED63, SCSED]
+        default: SCSED63
+      source:
+        description: Its published reference, e.g. mpas842-dbl-scsed63-001
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  count:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FLAVOUR: ${{ inputs.flavour }}
+      CASE_ID: ${{ inputs.case }}
+      SOURCE_TAG: ${{ inputs.source }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ci/kcount/count.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: kcount-${{ inputs.case }}-${{ inputs.flavour }}
+          path: |
+            .ci-work/kcount.txt
+            .ci-work/reference/*/*/kessler_count.txt
+            .ci-work/logs/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14

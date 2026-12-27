@@ -1,0 +1,71 @@
+--- a/src/core_atmosphere/physics/physics_wrf/module_mp_kessler.F
++++ b/src/core_atmosphere/physics/physics_wrf/module_mp_kessler.F
+@@ -74,6 +74,10 @@
+ !----------------------------------------------------------------
+ 
+    INTEGER :: imax, kmax
++   ! counting only (cppmpas-data ci/kcount/README.md): no real variable is written
++   INTEGER, SAVE :: ncall = 0
++   INTEGER :: npass, nfirst, ngrow, maxpass, imaxpass, ku
++   INTEGER, DIMENSION(0:32) :: hpass, hfirst
+ 
+     dt = dt_in
+ 
+@@ -94,6 +98,13 @@
+ ! outer J loop for entire microphysics, outer i loop for sedimentation
+ !-----------------------------------------------------------------------------
+ 
++  ncall = ncall + 1
++  hpass = 0
++  hfirst = 0
++  ngrow = 0
++  maxpass = 0
++  imaxpass = 0
++
+   microphysics_outer_j_loop: DO j = jts, jte
+ 
+   sedimentation_outer_i_loop: DO i = its,ite
+@@ -131,7 +142,10 @@
+ ! Do a time split loop on this for stability.
+ !------------------------------------------------------------------------------
+ 
++   npass = 0
++   nfirst = nfall
+    column_sedimentation: DO WHILE ( nfall > 0 )
++   npass = npass + 1
+ 
+    time_sediment = time_sediment - dtfall
+    DO k = 1, kte-1
+@@ -176,6 +190,7 @@
+         ENDDO
+ 
+         nfall_new = max(1,nint(0.5+crmax/max_cr_sedimentation))
++        if (nfall_new > nfall ) ngrow = ngrow + 1
+         if (nfall_new /= nfall ) then
+           nfall = nfall_new
+           dtfall = time_sediment/nfall
+@@ -191,6 +206,12 @@
+       END IF
+ 
+    ENDDO column_sedimentation
++   hpass(min(npass,32)) = hpass(min(npass,32)) + 1
++   hfirst(min(nfirst,32)) = hfirst(min(nfirst,32)) + 1
++   if (npass > maxpass) then
++     maxpass = npass
++     imaxpass = i
++   end if
+ 
+    ENDDO sedimentation_outer_i_loop
+ 
+@@ -238,6 +259,11 @@
+ 
+   ENDDO  microphysics_outer_j_loop
+ 
++  OPEN(newunit=ku, file='kessler_count.txt', position='append', action='write')
++  WRITE(ku,'(4(A,I0),2(A,33(1X,I0)))') 'call ', ncall, ' max_passes ', maxpass, ' column ', imaxpass, ' grew ', ngrow, &
++       ' passes', hpass, ' first', hfirst
++  CLOSE(ku)
++
+   RETURN
+ 
+   END SUBROUTINE kessler
