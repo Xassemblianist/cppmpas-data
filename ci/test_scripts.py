@@ -322,6 +322,23 @@ class Scripts(unittest.TestCase):
         self.assertEqual((large.SESSIONS["x15"][5], large.SESSIONS["x15"][3]), ("series", (1, 2)))
         self.assertLess(max(large.forecast("x15", 120).values()), 19800 - 1800)
 
+    def test_large_several_alone(self):
+        """The programs on several ranks run one after another and beside nothing, FP32 last; x30i ends inside its limit."""
+        sys.path.insert(0, str(CI / "large"))
+        self.addCleanup(sys.path.remove, str(CI / "large"))
+        import large
+        order = large.plan("x30i")
+
+        def before(program):
+            direct = {d.split(":")[0] for d in order[program][0]}
+            return direct.union(*map(before, direct))
+        several = ["mpas_double48", "cppmpas_double48", "mpas_single48", "cppmpas_single48"]
+        self.assertEqual([p for p in order if p.endswith("48")], several)
+        one = {p for p in order if p.endswith("1") or p.startswith("init")}
+        for i, program in enumerate(several):
+            self.assertEqual(before(program), one | set(several[:i]), program)
+        self.assertLess(max(large.forecast("x30i", 26).values()), 10200 - 600)
+
     def test_large_guard(self):
         code, log = self.large_session("x480b", "0.01")
         self.assertEqual(code, 0, log)
@@ -335,7 +352,7 @@ class Scripts(unittest.TestCase):
         self.assertEqual(code, 0, log)
         words = self.order(log)
         self.assertIn("mpas_single1!", words)
-        self.assertEqual(words[-4:], ["mpas_single1+", "mpas_single1-", "cppmpas_single1+", "cppmpas_single1-"])
+        self.assertEqual(words[-8:], [f"{p}_single{n}{x}" for n in (1, 4) for p in ("mpas", "cppmpas") for x in "+-"])
         self.assertNotIn("mpas_double1!", words)
 
     def test_large_different(self):

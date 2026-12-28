@@ -43,7 +43,8 @@ PLANS = {
                ("mpas_doubleN", ("mpas_double1", "cppmpas_double1"), None), ("cppmpas_doubleN", ("mpas_doubleN",), "next")),
     "lanes": (("init_double", (), None), ("mpas_double1", ("init_double",), None), ("cppmpas_double1", ("mpas_double1",), None),
               ("mpas_doubleN", ("cppmpas_double1", "cppmpas_single1"), None), ("cppmpas_doubleN", ("mpas_doubleN",), None),
-              ("init_single", (), None), ("mpas_single1", ("init_single",), "last"), ("cppmpas_single1", ("mpas_single1",), "last"))}
+              ("init_single", (), None), ("mpas_single1", ("init_single",), "last"), ("cppmpas_single1", ("mpas_single1",), "last"),
+              ("mpas_singleN", ("cppmpas_doubleN", "cppmpas_single1"), "last"), ("cppmpas_singleN", ("mpas_singleN",), "last"))}
 # Measured at 30 km on an AMD EPYC 7H12 with 60 CPUs, 28 December 2026: peak GiB (resident, the sum over the ranks), seconds to the first
 # state file, of steps 1, 2 and 3, and after the last file. Other meshes: in proportion to the cells.
 CELLS = 655362
@@ -51,8 +52,9 @@ MEASURED = {
     "init_double": (23.9, 1233, (), 0), "init_single": (12.5, 1147, (), 0),
     "mpas_double1": (129.7, 232, (1364, 855, 1003), 61), "cppmpas_double1": (87.2, 92, (920, 539, 542), 29),
     "mpas_double48": (170.8, 44, (74, 65, 65), 43), "cppmpas_double48": (108.4, 60, (77, 63, 62), 30),
-    # to the first file 1025 s, beside two other runs; CPPMPAS was stopped after its first file (35.8 GiB): both estimated from FP64
-    "mpas_single1": (65.3, 232, (1070, 628, 530), 18), "cppmpas_single1": (44.0, 92, (920, 539, 542), 29)}
+    "mpas_single1": (65.3, 228, (1070, 628, 530), 18), "cppmpas_single1": (43.9, 54, (779, 418, 419), 15),
+    # CPPMPAS in FP32 on 48 ranks has not run: estimated from FP64
+    "mpas_single48": (90.5, 22, (41, 31, 31), 20), "cppmpas_single48": (55.0, 48, (62, 50, 50), 24)}
 FIRST_GUESS = "rg-gfs-20261012T00.wps"
 # The state after every step, and what each scheme of the suite leaves
 NETCDF = threading.Lock()  # the library is not safe with threads

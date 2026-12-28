@@ -6,7 +6,7 @@ namelist and first-guess file (`ci/rg60`), started by MPAS's `init_atmosphere_mo
 | Session | Mesh | `config_dt` | Steps | Machine | Programs |
 | --- | --- | --- | --- | --- | --- |
 | `x15` | x1.2621442, 15 km | 90 s | 1 on one rank, 2 on 48 | 800 GiB, 120 CPUs | FP64, one program at a time: MPAS, then CPPMPAS on one rank; MPAS, then CPPMPAS on 48 |
-| `x30i` | x1.655362, 30 km | 180 s | 3 | Intel, 225 GiB, 26 CPUs | one rank, FP64 and FP32 side by side, in each MPAS, then CPPMPAS; then FP64 on 48 ranks alone |
+| `x30i` | x1.655362, 30 km | 180 s | 3 | Intel, 225 GiB, 26 CPUs | one rank, FP64 and FP32 side by side, in each MPAS, then CPPMPAS; then 48 ranks alone, FP64, then FP32 |
 | `x30` | the same | 180 s | 3 | 442 GiB | as `x30i` |
 | `x480` | x1.2562, 480 km | 1800 s | 1 and 2 | GitHub runner | the rehearsal of `x15`, 4 ranks for 48 |
 | `x480b` | x1.2562 | 1800 s | 3 | GitHub runner | CPPMPAS beside MPAS on one rank from its first file on, to rehearse the guard |
@@ -18,7 +18,7 @@ when the next one is there, and always before a file is deleted. `digests.py com
 
 **Preloaded library.** Some of glibc's vector functions take `rcpps` or `rsqrtps`, whose results AMD and Intel define differently. Every program gets Intel's results from the library of its precision, as in `ci/ref.py`:
 `libmvec_double.so` (`ci/mvec_intel`: log, log10), `libmvec_single.so` (`ci/mvec_intel_r4`: also powf, acos, asin, tan and their float forms). `kit.sh` reads the calls from MPAS's executables and stops when one of these functions is missing (`large.py preload KIT`).
-The kits before this rule gave FP32 the FP64 library: **MPAS's FP32 files of the 30-km session on AMD (28 December 2026, `init_single`, `single1`) are not references**. A single exception is allowed by name: `init_atmosphere_model` in FP64
+The kits before this rule gave FP32 the FP64 library: **MPAS's first FP32 run of the 30-km session on AMD (28 December 2026, `single1`) is not a reference**; it was made again with the right library. The FP32 initial file is the same with either. A single exception is allowed by name: `init_atmosphere_model` in FP64
 calls acos (Gaussian first guesses) and asin (static stage), which no session reaches.
 
 **Memory guard.** `large.py` prints what each program is expected to need before the start and looks at the memory in use (MemTotal less MemAvailable) twice a second.
@@ -30,16 +30,18 @@ for 2.5 times the expected time (at least 10 min), or less than 30 s of CPU time
 
 **Expected** (30 km as measured on an AMD EPYC 7H12, times the cells; GiB resident at the peak, minutes):
 
-| Program | 15 km GiB | 15 km min | ends at | 30 km GiB | 30 km min |
-| --- | --- | --- | --- | --- | --- |
-| `init_double` | 96 | 82 | 82 | 24 | 21 |
-| `mpas_double1` | 519 | 110 | 193 | 130 | 59 |
-| `cppmpas_double1` | 349 | 69 | 262 | 87 | 35 |
-| `mpas_double48` | 683 | 15 | 277 | 171 | 9 |
-| `cppmpas_double48` | 434 | 15 | 292 | 108 | 9 |
-| `init_single` | - | - | - | 12 | 19 |
-| `mpas_single1` | - | - | - | 65 | 41 |
-| `cppmpas_single1` | - | - | - | 44 | 35 |
+| Program | 15 km GiB | 15 km min | ends at | 30 km GiB | 30 km min | ends at (`x30i`) |
+| --- | --- | --- | --- | --- | --- | --- |
+| `init_double` | 96 | 82 | 82 | 24 | 21 | 21 |
+| `mpas_double1` | 519 | 110 | 193 | 130 | 59 | 79 |
+| `cppmpas_double1` | 349 | 69 | 262 | 87 | 35 | 114 |
+| `mpas_double48` | 683 | 15 | 277 | 171 | 9 | 123 |
+| `cppmpas_double48` | 434 | 15 | 292 | 108 | 9 | 132 |
+| `init_single` | - | - | - | 12 | 19 | 19 |
+| `mpas_single1` | - | - | - | 65 | 41 | 60 |
+| `cppmpas_single1` | - | - | - | 44 | 28 | 88 |
+| `mpas_single48` | - | - | - | 90 | 4 | 137 |
+| `cppmpas_single48` | - | - | - | 55 | 7 | 144 |
 
 These minutes hold neither unpacking nor the last comparisons (at 30 km about 6 s a file).
 
@@ -97,7 +99,7 @@ gh run download <run> -R Xassemblianist/cppmpas-data -n large-x15 -D kit-x15    
 **The commit need not be on GitHub**, where only main is. `submit.sh` sends what main lacks as a git bundle to the release `jobs`, starts the workflow with its name and SHA-256, and deletes it
 once the run has fetched it (it looks every 5 minutes). `source.sh` clones main, checks the SHA-256, takes the commit from the bundle and stops when it holds another one. By hand: `kit.sh SESSION COMMIT OUT BUNDLE SHA256`.
 
-The kit holds the image as a file, both programs, the inputs and the partition. The commit must accept the mesh (1.3.0 refuses more than 163,842 cells)
+The kit holds the image as a file, both programs, the inputs and the partition. For `x30i` and `x480i` the commit must have the FP32 rows of `RG30P48 in session x30` and `RG480P4 in session x480` (234a1a33 has only FP64: FP32 on several ranks stops there). The commit must accept the mesh (1.3.0 refuses more than 163,842 cells)
 and gather in pieces. `kit.sh` builds it with `CPPMPAS_PENDING_RUNS=ON`, which accepts the sessions' own configurations before they have matched.
 
 `x15` needs its static file (1,396,860,114 bytes) in the release `inputs` and its SHA-256 in `ci/upstream.sha256`. The workflow `static` brings it there from NCAR and prints the line; `kit.sh` refuses the file until the line is committed:
@@ -113,7 +115,7 @@ On the rented machine (Ubuntu 24.04, x86 with AVX2 and FMA). `$HOST` is `user@ad
 tar -C kit-x15 -cf - . | ssh "$HOST" 'mkdir -p kit && tar -xf - -C kit'
 ssh -n "$HOST" 'cd kit && sudo env NO_STOP=1 nohup bash run.sh x15 > nohup.log 2>&1 < /dev/null &'
 mkdir -p results-x15 && ssh -n "$HOST" 'tar -C kit/results -cf - .' | tar -xf - -C results-x15    # at any time, and at the end
-python3 ci/large/digests.py compare results-x30i/digests.txt "$X30/digests.txt" "$X30/extra/digests.txt"    # after x30i; $X30: the results of the AMD session
+python3 ci/large/digests.py compare results-x30i/digests.txt "$AMD"    # after x30i; $AMD: the file AMD_30km.digests
 ```
 
 With `NO_STOP=1` the machine is left on so that the results can be fetched: whoever rented it must delete it with the provider's own command, on a timer of their own. Without it, `run.sh` runs `STOP_COMMAND` and powers the machine off;
