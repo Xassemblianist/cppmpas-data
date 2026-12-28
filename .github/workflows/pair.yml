@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# MPAS (trials A and B) and CPPMPAS from the same inputs in one job, compared while both sets of files are there. What stays of a case is its digests,
+# recipe, log and verdict; both sides stay for 14 days when the verdict is not SAME (ci/pair/README.md). ci/pair/submit.sh starts it.
+name: pair
+run-name: pair ${{ inputs.name }} ${{ inputs.cppmpas_commit }}
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: Name of the batch
+        type: string
+        required: true
+      cppmpas_commit:
+        description: Full hash of the CPPMPAS commit
+        type: string
+        required: true
+      bundle:
+        description: For a commit that is not on CPPMPAS's main, the git bundle in this repository's jobs release
+        type: string
+        default: ''
+      bundle_sha256:
+        description: The bundle's SHA-256
+        type: string
+        default: ''
+      jobs:
+        description: 'ci/pair/plan.py: JSON list of {"id", "flavour", "vendor", "cases", "minutes"}'
+        type: string
+        required: true
+      archive_cases:
+        description: Cases whose full archive is published too, as mpasref does
+        type: string
+        default: ''
+      plant:
+        description: 'CASE:PHASE/FILE:VARIABLE:RECORD, one flipped bit that the comparison must find'
+        type: string
+        default: ''
+      max_parallel:
+        description: Jobs at once
+        type: number
+        default: 6
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CPPMPAS_COMMIT: ${{ inputs.cppmpas_commit }}
+      BUNDLE: ${{ inputs.bundle }}
+      BUNDLE_SHA256: ${{ inputs.bundle_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: CPPMPAS bundle
+        run: |
+          mkdir .ci-work
+          [[ -z "$BUNDLE" ]] || gh release download jobs --repo "$GITHUB_REPOSITORY" --pattern "$BUNDLE" --dir .ci-work
+      - run: bash ci/pair/host.sh build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cppmpas
+          path: .ci-work/cppmpas.tar.gz
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+  run:
+    needs: build
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.max_parallel) }}
+      matrix:
+        job: ${{ fromJSON(inputs.jobs) }}
+    name: ${{ matrix.job.id }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ matrix.job.minutes }}
+    permissions:
+      actions: read
+      contents: write  # for archive_cases only; the container of the runs has neither the token nor a network
+    env:
+      FLAVOUR: ${{ matrix.job.flavour }}
+      CPU_VENDOR: ${{ matrix.job.vendor }}
+      CASE_LIST: ${{ matrix.job.cases }}
+      JOB_MINUTES: ${{ matrix.job.minutes }}
+      CPPMPAS_COMMIT: ${{ inputs.cppmpas_commit }}
+      ARCHIVE_CASES: ${{ inputs.archive_cases }}
+      ARCHIVE_NUMBER: ${{ inputs.archive_cases != '' && matrix.job.number || '' }}
+      PLANT: ${{ inputs.plant }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: mkdir .ci-work && gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name cppmpas --dir .ci-work
+      - run: bash ci/pair/host.sh run
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pair-${{ matrix.job.id }}
+          path: .ci-work/result/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 90
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: failed-${{ matrix.job.id }}
+          path: .ci-work/failed.tar.zst
+          include-hidden-files: true
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 14
+      - name: Archive as mpasref
+        if: always() && inputs.archive_cases != ''
+        run: '[[ ! -d .ci-work/archive ]] || bash ci/pair/host.sh archive'
