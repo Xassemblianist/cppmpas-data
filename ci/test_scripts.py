@@ -88,6 +88,8 @@ if mpas:
     Path("log.atmosphere.0000.out").write_text(" Timing for integration step: 1.0 s\\n")
 for step in range(steps() + 1):
     write((Path.cwd() if mpas else Path(sys.argv[3])) / f"state.{step}.nc", step + (not mpas and step == 3 and "DIFFERENT" in os.environ))
+    if not mpas and "EXTRA" in os.environ:
+        write(Path(sys.argv[3]) / "state.99.nc", 0)
     time.sleep(float(os.environ.get("PACE", 0.3 if several else 1.5)))
     if mpas and several and step == 1 and "FAIL" in os.environ and os.environ["FAIL"] in str(Path.cwd()):
         sys.exit(9)
@@ -336,6 +338,12 @@ class Scripts(unittest.TestCase):
             run("! read -r line")
         finally:
             os.dup2(mine, 0)
+        # by hand: also a rank that its launcher has left behind
+        threading.Timer(1.5, (self.path / "CANCEL_t").touch).start()
+        with self.assertRaisesRegex(RuntimeError, "stopped by hand"):
+            run("(setsid sleep 63.75 &); exec sleep 62.75", times=(50, 0))
+        self.assertNotRegex(subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout, r"(?m)^sleep 6[23]\.75$")
+        self.assertFalse((self.path / "CANCEL_t").exists())
         for name, value in (("STALL_SECONDS", 2), ("STALL_FACTOR", 1)):
             self.addCleanup(setattr, large, name, getattr(large, name))
             setattr(large, name, value)
@@ -394,6 +402,10 @@ class Scripts(unittest.TestCase):
         self.assertFalse((self.path / "results" / "GUARD").exists())
         self.assertEqual(list((self.path / "work").glob("double*/**/state.*.nc")), [])
         lines = (self.path / "results" / "digests.txt").read_text().splitlines()
+        both = lambda other: sorted(x.replace("/cppmpas/", "/").split()[0] for x in lines if ("/cppmpas/" in x) == other and "init" not in x)
+        self.assertEqual(both(True), both(False))  # the digests of both programs
+        self.assertEqual(len({x.replace("/cppmpas/", "/") for x in lines if "/state." in x}), len(both(True)))
+        lines = [x for x in lines if "/cppmpas/" not in x]
         self.assertEqual(sorted({x.split()[0] for x in lines}), sorted([f"double{r}/state.{n}.nc" for r in (1, 4) for n in range(4)]
                                                                        + ["init_double/x1.2562.init.nc"]))
 
@@ -407,7 +419,7 @@ class Scripts(unittest.TestCase):
         for ranks, steps in ((1, 1), (4, 2)):
             record = json.loads((self.path / "results" / f"double{ranks}.json").read_text())
             self.assertEqual((record["steps"], record["files"], record["different"]), (steps, steps + 1, 0))
-        files = {x.split()[0] for x in (self.path / "results" / "digests.txt").read_text().splitlines()}
+        files = {x.split()[0] for x in (self.path / "results" / "digests.txt").read_text().splitlines() if "/cppmpas/" not in x}
         self.assertEqual(files, {"init_double/x1.2562.init.nc", *(f"double1/state.{n}.nc" for n in range(2)), *(f"double4/state.{n}.nc" for n in range(3))})
         sys.path.insert(0, str(CI / "large"))
         import large
@@ -453,13 +465,14 @@ class Scripts(unittest.TestCase):
         self.assertEqual(code, 1, log)
         results = self.path / "results"
         self.assertEqual(self.verdicts(), ["x480cp: not complete or different: cppmpas_double4, double4, mpas_double4", "x480ml: every file the same"], log)
-        files = lambda part: {x.split()[0] for x in (results / part / "digests.txt").read_text().splitlines()}
+        files = lambda part: {x.split()[0] for x in (results / part / "digests.txt").read_text().splitlines() if "/cppmpas/" not in x}
         states = lambda run, steps: {f"{run}/state.{n}.nc" for n in range(steps + 1)}
         inits = {f"init_{f}/x1.2562.init.nc" for f in ("double", "single")}
         self.assertEqual(files("x480ml"), inits | states("double4", 12) | states("single4", 12))
         # the file that was being written when the run failed may be cut off: no digest of it
         self.assertEqual(files("x480cp"), inits | states("double1", 3) | states("single1", 3) | states("double4", 0) | states("single4", 12))
         self.assertEqual(log.count("init_single: ended with 0"), 1, log)
+        self.assertRegex(log, r"ALL OF x480pb: 1 of 2 parts .*files kept in work: x480cp/double4 and x480cp/double4/cppmpas")
         self.assertEqual(log.count("init_single: made before"), 1, log)
         self.assertEqual(len(list((self.path / "work" / "inits" / "x1.2562").glob("init_*/DONE"))), 2)
 
@@ -471,7 +484,7 @@ class Scripts(unittest.TestCase):
         self.assertEqual(self.order(log), [p + x for p in ("init_single", "mpas_single4", "cppmpas_single4", "mpas_single1", "cppmpas_single1") for x in "+-"
                                            ] [:6] + ["init_single+"] + [p + x for p in ("mpas_single1", "cppmpas_single1") for x in "+-"])
         for part, run, steps in (("x480s", "single4", 2), ("x480s1", "single1", 1)):
-            files = {x.split()[0] for x in (self.path / "results" / part / "digests.txt").read_text().splitlines()}
+            files = {x.split()[0] for x in (self.path / "results" / part / "digests.txt").read_text().splitlines() if "/cppmpas/" not in x}
             self.assertEqual(files, {"init_single/x1.2562.init.nc", *(f"{run}/state.{n}.nc" for n in range(steps + 1))})
 
     def verdicts(self):
@@ -484,6 +497,7 @@ class Scripts(unittest.TestCase):
         self.assertEqual([v.split(":")[0] for v in self.verdicts()], ["x480cp", "x480ml"], log)
         self.assertTrue(all("not complete" in v for v in self.verdicts()))
         self.assertEqual(log.count("is not run"), 2, log)
+        self.assertIn("ALL OF x480pb: 0 of 2 parts with every file the same, NOT COMPLETE", log)
         # none of this session's programs is left; other tests and other users of this machine may run theirs
         self.assertNotIn(str(self.path / "kit"), subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout)
 
@@ -499,7 +513,7 @@ class Scripts(unittest.TestCase):
             self.assertLess(end, 5.7 * 3600)
             self.assertLess(1.3 * end / 3600 * 3.98, 30)
             limit = int(re.search(rf"{session}\) limit=(\d+)", (CI / "large" / "run.sh").read_text())[1])
-            self.assertTrue(1.2 * end < limit < 1.3 * end + 600, (session, end, limit))
+            self.assertTrue(1.3 * end < limit < 1.35 * end, (session, end, limit))
             for part in large.PARTS[session]:
                 order = list(large.plan(part))
                 most = max(large.expected(part, p, 60)[0] for p in order)
@@ -517,6 +531,13 @@ class Scripts(unittest.TestCase):
         self.assertEqual(code, 1, log)
         self.assertIn("double1 state.3.nc: DIFFERENT DATA-DIFF u value bytes differ", log)
         self.assertEqual(len(list((self.path / "work" / "double1").glob("state.*.nc"))), 4)
+
+    def test_large_extra(self):
+        """A file that only CPPMPAS wrote is a difference, and nothing is deleted."""
+        code, log = self.large_session("x480b", EXTRA="1", PACE="0.1")
+        self.assertEqual(code, 1, log)
+        self.assertIn("only from CPPMPAS: ['state.99.nc']", log)
+        self.assertGreater(len(list((self.path / "work" / "double1").glob("state.*.nc"))), 0)
 
     def test_large_failed(self):
         code, log = self.large_session("x480b", FAIL="double4")
@@ -571,7 +592,7 @@ class Scripts(unittest.TestCase):
                                      (text + text[:-3] + "xx\n", 1, "listed twice"), (text[:-9], 1, "not a line")):
             old.write_text(changed)
             if "only in the" in found and ".nc: only" in found and changed:
-                self.assertEqual(run("common", new, old).returncode, 0, found)  # files of one side do not count
+                self.assertEqual(run("common:1", new, old).returncode, 0, found)  # files of one side do not count
             done = run("compare", new, old)
             self.assertEqual((done.returncode, found in done.stdout + done.stderr), (code, True), (found, done.stdout, done.stderr))
 
@@ -611,6 +632,12 @@ class Scripts(unittest.TestCase):
         done = shell("bash run.sh x480", LASTS="1", REQUIRE_CPU_VENDOR=other)
         self.assertEqual(done.returncode, 3)
         self.assertIn("nothing was run", done.stdout)
+        done = shell("bash run.sh x442", LASTS="1")
+        self.assertEqual((done.returncode, "x442a and x442b" in done.stderr), (2, True))
+        done = shell("mkdir work; bash run.sh x480; c=$?; rmdir work; exit $c", LASTS="1")
+        self.assertEqual((done.returncode, "earlier session" in done.stdout), (3, True))
+        done = shell("bash run.sh x480; c=$?; rm -r kit; exit $c", LASTS="1", SAVE_COMMAND="false")
+        self.assertEqual(done.returncode, 6, done.stdout)
         done = shell("bash run.sh x15", LASTS="1")
         self.assertEqual(done.returncode, 3)
         self.assertIn("Less than 770 GiB", done.stdout)

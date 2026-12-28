@@ -60,14 +60,14 @@ bash "$work/src/ci/data.sh" fetch common "$work/common" > /dev/null
 cp "$work"/common/rrtmg_{lw,sw}_tables{,_r4}.bin "$kit/rrtmg/"
 in_image bash -euo pipefail -c '
     bash /kit/repo/ci/large/preload.sh /kit/repo/ci /kit
-    python3 /kit/repo/ci/large/large.py preload /kit
     cmake -S /build/src -B /build/b -DCMAKE_BUILD_TYPE=Release -DCPPMPAS_MPI=ON -DCPPMPAS_FP32=ON -DCPPMPAS_PENDING_RUNS=ON > /build/cmake.log
     cmake --build /build/b -j "$(nproc)" --target cppmpas_cli cppmpas_fp32_cli cppmpas_mpi cppmpas_fp32_mpi > /build/make.log 2>&1 \
         || { tail -40 /build/make.log; exit 1; }
     mkdir /kit/cppmpas/double /kit/cppmpas/single
     cp /build/b/cppmpas /build/b/cppmpas_mpi /kit/cppmpas/double/
     cp /build/b/cppmpas_fp32 /kit/cppmpas/single/cppmpas
-    cp /build/b/cppmpas_fp32_mpi /kit/cppmpas/single/cppmpas_mpi'
+    cp /build/b/cppmpas_fp32_mpi /kit/cppmpas/single/cppmpas_mpi
+    python3 /kit/repo/ci/large/large.py preload /kit'
 for mesh in $meshes; do
     in_image python3 /kit/repo/ci/large/large.py partition "/kit/inputs/$mesh.static.nc" "$ranks" "/kit/inputs/$mesh.graph.info.part.$ranks"
 done
@@ -98,6 +98,7 @@ if [[ -n "$bundle" ]]; then
 else
     printf 'CPPMPAS %s\non main of https://github.com/Xassemblianist/CPPMPAS\n' "$commit" > SOURCE
 fi
+printf 'cppmpas-data %s\n' "$(cat "$kit/repo/COMMIT")" >> SOURCE
 sha256sum "large-$session.tar.zst.part"* docker-static.tgz run.sh SOURCE "${sources[@]}" > SHA256SUMS
 ls -l
 cat SHA256SUMS

@@ -28,9 +28,9 @@ calls acos (Gaussian first guesses) and asin (static stage), which no session re
 Above 760 GiB (`x15`) or 210 GiB (`x30i`) with more than one program running it stops the least valuable one that may be stopped, at 30 km the FP32 run. It runs again from its start, alone, after the 48 ranks. Nothing is dropped.
 `x15` never has two running, so there the guard only writes a line: on one rank MPAS holds 120 to 127 GiB at 30 km for more than half of the time, so about 480 to 508 at 15 km, and CPPMPAS beside it would need 283 to 349 more.
 
-In a session of parts (`x442a`, `x442b`) the guard (430 GiB) ends the part, also with one program running; the next part goes on.
+In a session of parts (`x442a`, `x442b`) the guard (415 GiB of 442) ends the part, also with one program running; the next part goes on.
 
-**Limits.** `run.sh`: `x15` 6 h 40 min, second timer 30 min later; `x30i` 2 h 50 min, `x442a` 6 h, `x442b` 5 h, each with the second timer 10 min later.
+**Limits.** `run.sh`: `x15` 6 h 40 min, second timer 30 min later; `x30i` 2 h 50 min, each with the second timer 10 min later; `x442a` 6 h 20 min and `x442b` 5 h 25 min (30 % over the expected time, with preparation, digests and comparisons), the second timer 15 min later.
 
 **The limit can be moved while the session runs**: `LIMIT_END` beside `run.sh` holds its end in epoch seconds; both timers read it every 20 s, and `run.log` says when it was moved. Two more hours from now:
 
@@ -38,11 +38,18 @@ In a session of parts (`x442a`, `x442b`) the guard (430 GiB) ends the part, also
 ssh -n "$HOST" 'echo $(($(date +%s) + 7200)) | sudo tee kit/LIMIT_END'
 ```
 
-The kill timer of whoever rented the machine is another one and must be moved too. Never stop a `sleep` of `run.sh`.
+The kill timer of whoever rented the machine is another one: set it 15 min after `LIMIT_END`, so that the results can be fetched, and move it first. Never stop a `sleep` of `run.sh`.
 
 **A stalled program** is stopped in two cases: less than 30 s of CPU time in 10 min; or no new state file for 3 times the expected time (at least 10 min) and less than half of one CPU
-in the last 10 min. A program that keeps a core busy goes on until the session's limit, and the log says that it takes longer than expected. A rank of MPI that hangs spins, so it counts as busy; to end only that program and go on with the next part:
-`sudo docker exec cppmpas-large pkill -KILL atmosphere_model` (or `cppmpas`).
+in the last 10 min. A program that keeps a core busy goes on until the session's limit, and the log says that it takes longer than expected. A rank of MPI that hangs spins, so it counts as busy; to end only that program, its ranks included, and go on with the next part:
+
+```bash
+ssh -n "$HOST" 'sudo touch kit/results/x15s/CANCEL_mpas_single48'    # results/<part>/CANCEL_<program>, the names as in session.log
+```
+
+**What is kept.** Digests of every file of both programs; the record of a comparison is on the disk before the files are deleted; the settings, printed output and error logs of every run, also of `init_atmosphere_model`.
+Files that differ stay in `work`, and the last line of `session.log` (`ALL OF x442a: ...`) names them: fetch them before the machine is deleted. `SAVE_COMMAND` is called after every change of the digests, records and verdicts, and again when it fails;
+a session whose last save fails ends with 6. `work` must not be there when `run.sh` starts.
 
 **MPAS's start on one rank** grows with the square of the cells: it searches lists of its cells, edges and vertices in a hash table of 27,183 lists whatever the mesh (`mpas_hash.F`).
 Its timer `initialize` without `read_ICs`: 1.0 s at 240 km, 3.0 s at 120 km, 126 s (Intel) and 198 s (AMD) at 30 km. At 15 km this gives 53 min and the reading 2 min; on 28 December 2026
@@ -65,7 +72,7 @@ the rule of that time (2.5 times an expectation in proportion to the cells) ende
 
 These minutes hold neither unpacking nor the last comparisons (at 30 km about 6 s a file).
 
-**Expected for `x442a` and `x442b`** (AMD EPYC 7H12, 60 CPUs; without unpacking and the last comparisons). A program may be silent for the last two columns, before the first file and between two, before it must show a busy core:
+**Expected for `x442a` and `x442b`** (AMD EPYC 7H12, 60 CPUs; the ends with preparation, digests and comparisons). A program may be silent for the last two columns, before the first file and between two, before it must show a busy core:
 
 | Part | Program | GiB | min | of it to the first file | silent, start | silent, between |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -74,7 +81,7 @@ These minutes hold neither unpacking nor the last comparisons (at 30 km about 6 
 | `x15s` | `cppmpas_single48` | 224 | 11 | 3 | 10 | 13 |
 | `x15s1` | `mpas_single1` | 261 | 127 | 55 | 164 | 214 |
 | `x15s1` | `cppmpas_single1` | 176 | 57 | 4 | 11 | 156 |
-| `x442a` | **ends** at 95 and 279 min; 18.5 USD at 3.98 an hour, 24.1 with 30 % more | | | | | |
+| `x442a` | **ends** at 102 and 290 min; 19.3 USD at 3.98 an hour, 25.0 with 30 % more | | | | | |
 | `x30cp` | `init_double` | 24 | 21 | 21 | 62 | - |
 | `x30cp` | `mpas_double1` | 153 | 70 | 5 | 14 | 82 |
 | `x30cp` | `cppmpas_double1` | 103 | 42 | 2 | 10 | 55 |
@@ -89,7 +96,7 @@ These minutes hold neither unpacking nor the last comparisons (at 30 km about 6 
 | `x30ml` | `cppmpas_double48` | 108 | 14 | 1 | 10 | 10 |
 | `x30ml` | `mpas_single48` | 90 | 7 | 0 | 10 | 10 |
 | `x30ml` | `cppmpas_single48` | 56 | 10 | 1 | 10 | 10 |
-| `x442b` | **ends** at 189 and 235 min; 15.6 USD at 3.98 an hour, 20.3 with 30 % more | | | | | |
+| `x442b` | **ends** at 196 and 248 min; 16.5 USD at 3.98 an hour, 21.4 with 30 % more | | | | | |
 
 convection_permitting takes 1.18 (FP64) and 1.15 (FP32) times the memory of mesoscale_reference, measured in MPAS at 120 and 240 km, and 0.35 GiB a process for the tables of the Thompson scheme.
 
@@ -172,4 +179,4 @@ With `NO_STOP=1` the machine is left on so that the results can be fetched: whoe
 a provider may charge for a machine that is only powered off.
 
 `run.sh` checks every SHA-256, prints the CPU's vendor, loads the image and runs the session. `REQUIRE_CPU_VENDOR=AuthenticAMD` or `GenuineIntel` (the default of `x30i`) stops before any work on the other vendor,
-and `x15` stops on less than 770 GiB, `x442a` and `x442b` on less than 435, `x30i` on less than 215. Without `NO_STOP=1` the machine is stopped at the end, on an error, after the limit, and by the second timer.
+and `x15` stops on less than 770 GiB, `x442a` and `x442b` on less than 435 GiB of memory or 150 and 600 GiB of free disk, `x30i` on less than 215. Without `NO_STOP=1` the machine is stopped at the end, on an error, after the limit, and by the second timer.

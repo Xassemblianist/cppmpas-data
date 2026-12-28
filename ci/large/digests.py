@@ -3,7 +3,7 @@
 """SHA-256 of the raw values of every variable, one line each: `file variable type shape sha256` (file: relative to ROOT).
     digests.py write ROOT OUT FILE...        appends the lines of finished files to OUT, those of one file at once
     digests.py compare NEW REFERENCE...      variable by variable; 0 only if both sides hold the same files and variables with equal digests
-    digests.py common NEW REFERENCE...       the same for the files that both sides hold; the others are named and do not count
+    digests.py common:N NEW REFERENCE...     the same for the files that both sides hold; the others are named and do not count; at least N variables
 compare leaves out what CPPMPAS wrote (directories cppmpas), and a leading extra/ of a file's name (the 30-km session of 28 December 2026)."""
 import hashlib
 import os
@@ -61,7 +61,7 @@ def read(paths):
     return table
 
 
-def compare(new, references, common=False):
+def compare(new, references, common=False, least=1):
     new, old = read([new]), read(references)
     bad = same = 0
     for name in sorted(new.keys() | old.keys()):
@@ -76,13 +76,16 @@ def compare(new, references, common=False):
         bad += len(wrong)
         print(f"{name}: " + (f"{len(a)} variables, the same" if not wrong else f"{len(wrong)} of {len(b)} DIFFERENT: " + "; ".join(wrong)))
     print(f"{same} variables the same, {bad} differences or missing files")
-    return bad > 0 or same == 0
+    if same < least:
+        print(f"FEWER than the {least} that were asked for")
+    return bad > 0 or same < least
 
 
 if __name__ == "__main__":
     if len(sys.argv) >= 5 and sys.argv[1] == "write":
         write(Path(sys.argv[2]), sys.argv[3], sys.argv[4:])
-    elif len(sys.argv) >= 4 and sys.argv[1] in ("compare", "common"):
-        sys.exit(compare(sys.argv[2], sys.argv[3:], sys.argv[1] == "common"))
+    elif len(sys.argv) >= 4 and (sys.argv[1] == "compare" or sys.argv[1].startswith("common:")):
+        common = sys.argv[1].startswith("common:")
+        sys.exit(compare(sys.argv[2], sys.argv[3:], common, int(sys.argv[1].split(":")[1]) if common else 1))
     else:
         sys.exit(__doc__)

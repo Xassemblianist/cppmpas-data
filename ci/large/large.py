@@ -7,6 +7,7 @@
     large.py acted OUT FILE...                 what each scheme did in files of a published reference
 KIT holds mpas/{double,single}/{bin,tables}, cppmpas/{double,single}/{cppmpas,cppmpas_mpi}, thompson/{double,single}/ (convection_permitting), rrtmg/, libmvec_{double,single}.so, inputs/."""
 from collections import deque
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -34,10 +36,10 @@ SESSIONS = {
     "x30i": ("x1.655362", "180.0", "30000.0", (3, 3), 48, "lanes", 210),
     "x15": ("x1.2621442", "90.0", "15000.0", (1, 2), 48, "series", 760),
     # the parts of x442a and x442b
-    "x15s": ("x1.2621442", "90.0", "15000.0", (1, 2), 48, "several32", 430),
-    "x15s1": ("x1.2621442", "90.0", "15000.0", (1, 2), 48, "one32", 430),
-    "x30cp": ("x1.655362", "180.0", "30000.0", (3, 12), 48, "lanes", 430),
-    "x30ml": ("x1.655362", "180.0", "30000.0", (3, 12), 48, "several", 430),
+    "x15s": ("x1.2621442", "90.0", "15000.0", (1, 2), 48, "several32", 415),
+    "x15s1": ("x1.2621442", "90.0", "15000.0", (1, 2), 48, "one32", 415),
+    "x30cp": ("x1.655362", "180.0", "30000.0", (3, 12), 48, "lanes", 415),
+    "x30ml": ("x1.655362", "180.0", "30000.0", (3, 12), 48, "several", 415),
     "x480s": ("x1.2562", "1800.0", "480000.0", (1, 2), 4, "several32", None),
     "x480s1": ("x1.2562", "1800.0", "480000.0", (1, 2), 4, "one32", None),
     "x480cp": ("x1.2562", "1800.0", "480000.0", (3, 12), 4, "lanes", None),
@@ -169,12 +171,27 @@ def forecast(session, cpus, struck=False, there=()):
     return ends
 
 
+# Seconds beside the programs, for a file in FP64 at 15 km (x15 on 28 December 2026: 306 s for three comparisons, 67 s between a program and the next):
+# to compare a pair of files (and CPPMPAS's digest, estimated at 60 more), and after a program. PREPARE: from run.sh's start to the first program (37 there).
+COMPARE, BETWEEN, PREPARE = 160, 67, 60
+
+
+def beside(session):
+    """Seconds of a part that no program accounts for: after each program, and the comparison of the last pair, which nothing overlaps."""
+    size = int(SESSIONS[session][0].split(".")[1]) / 2621442
+    order = plan(session)
+    half = lambda p: size * (0.5 if "single" in p else 1)
+    last = list(order)[-1]
+    ranks = split(last.partition("_")[2])[1]
+    return sum(BETWEEN * half(p) for p in order) + COMPARE * half(last) * (steps_of(session, ranks) + 1)
+
+
 def forecast_parts(name, cpus):
-    """{part: expected seconds from the start of the session to its end}, without unpacking and the last comparison of each part."""
-    ends, now, made = {}, 0.0, set()
+    """{part: expected seconds from the start of run.sh to its end}, with preparation, digests and comparisons."""
+    ends, now, made = {}, float(PREPARE), set()
     for part in PARTS[name]:
         inits = {(SESSIONS[part][0], p[5:]) for p in plan(part) if p.startswith("init_")}
-        now += max(forecast(part, cpus, there=[f for _, f in inits & made]).values())
+        now += max(forecast(part, cpus, there=[f for _, f in inits & made]).values()) + beside(part)
         made |= inits
         ends[part] = now
     return ends
@@ -215,8 +232,11 @@ def stage(kit, work, session, flavour, ranks):
 
 
 def limits():
+    """Once, before any thread: the children inherit the limits (preexec_fn is not safe beside threads). In words, for the log."""
     soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
     resource.setrlimit(resource.RLIMIT_STACK, (hard, hard))
+    word = lambda x: "unlimited" if x == resource.RLIM_INFINITY else str(x)
+    return f"stack {word(hard)}, file size {word(resource.getrlimit(resource.RLIMIT_FSIZE)[0])}"
 
 
 def tree(pid):
@@ -238,12 +258,31 @@ def tree(pid):
     return pids, *(sum(rows[n][i] for n in pids) for i in range(3))
 
 
-def kill(process):
-    for _ in range(3):  # a process may be started between the look and the signal
-        for number in tree(process.pid)[0]:
+MARK = "CPPMPAS_LARGE_RUN"  # in the environment of every process of a run, also of a rank whose launcher is gone
+
+
+def marked(value):
+    found, entry = [], f"{MARK}={value}".encode()
+    for directory in Path("/proc").glob("[0-9]*"):
+        try:
+            if entry in (directory / "environ").read_bytes().split(b"\0"):
+                found.append(int(directory.name))
+        except OSError:  # gone, or another user's
+            pass
+    return found
+
+
+def kill(process, value):
+    """Every process of a run, until none is left. What is left after 30 s is returned."""
+    end = time.monotonic() + 30
+    while True:
+        left = set(marked(value)) | {n for n in tree(process.pid)[0] if process.poll() is None}
+        if not left or time.monotonic() > end:
+            return left
+        for number in left:
             try:
                 os.kill(number, signal.SIGKILL)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
                 pass
         time.sleep(0.1)
 
@@ -271,11 +310,12 @@ def execute(command, directory, env, results, label, progress, times=(0, 0), sto
     the first file and between two. stop: an event of the guard. mark(count) is called after each new file."""
     began = last = time.monotonic()
     seen, highest, between, reason = 0, (0, 0), [], None
+    mark_of_run, cancel = uuid.uuid4().hex, results / f"CANCEL_{label}"
     looks, told = deque([(began, 0)]), False  # CPU seconds in the last STALL_SECONDS
     with (directory / f"{label}.out").open("wb") as out:
         # never the caller's stdin: mpiexec reads it, and with it the rest of a `while read` loop or of a script that is piped to a shell
-        process = subprocess.Popen(command, cwd=directory, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
-                                   env={**os.environ, **env}, preexec_fn=limits)
+        process = subprocess.Popen(command, cwd=directory, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True,
+                                   env={**os.environ, **env, MARK: mark_of_run})
         while process.poll() is None:
             time.sleep(0.5)
             _, now_kib, peak_kib, used = tree(process.pid)
@@ -297,6 +337,9 @@ def execute(command, directory, env, results, label, progress, times=(0, 0), sto
             cpu = (used - looks[0][1]) / span if span else 1
             if stop is not None and stop.is_set():
                 reason = "stopped by the memory guard"
+            elif cancel.exists():
+                cancel.unlink()
+                reason = f"stopped by hand ({cancel.name})"
             elif span >= STALL_SECONDS and cpu < IDLE:
                 reason = f"stalled: under {IDLE * STALL_SECONDS:.0f} s of CPU time in {STALL_SECONDS} s"
             elif now - last > allowed and span >= STALL_SECONDS and cpu < BUSY:
@@ -305,8 +348,10 @@ def execute(command, directory, env, results, label, progress, times=(0, 0), sto
                 told = True
                 say(results, f"{label}: no new file for {allowed:.0f} s, longer than expected, but {cpu:.1f} CPUs busy: it goes on")
             if reason:
-                kill(process)
+                left = kill(process, mark_of_run)
                 process.wait()
+                if left:
+                    say(results, f"{label}: processes that did not end: {sorted(left)}")
     seconds = time.monotonic() - began
     say(results, f"{label}: " + (reason or f"ended with {process.returncode}") + f" after {seconds:.1f} s, peak {highest[1] / 2 ** 20:.2f} GiB")
     if stop is not None and stop.is_set() and reason:
@@ -346,19 +391,43 @@ def vector_functions(path, which):
     return set(re.findall(r"\b_ZGV\w+", done.stdout))
 
 
+def check_loaded(kit):
+    """The loader really maps each library into a program (it only warns when it cannot); its SHA-256, for the log."""
+    lines = []
+    for flavour in ("double", "single"):
+        path = preload(kit, flavour)
+        maps = subprocess.run(["cat", "/proc/self/maps"], stdin=subprocess.DEVNULL, capture_output=True, text=True, env={**os.environ, "LD_PRELOAD": path})
+        if path not in maps.stdout or maps.stderr:
+            raise SystemExit(f"{path} is not loaded: {maps.stderr}")
+        lines.append(f"{Path(path).name} is loaded, SHA-256 {hashlib.sha256(Path(path).read_bytes()).hexdigest()}")
+    return lines
+
+
+def cgroup_gib():
+    """What the container may use, inf without a limit."""
+    try:
+        text = Path("/sys/fs/cgroup/memory.max").read_text().strip()
+        return float("inf") if text == "max" else int(text) / 2 ** 30
+    except (OSError, ValueError):
+        return float("inf")
+
+
 def check_preload(kit):
     """Every function of HARDWARE that a program of MPAS calls must be defined by the library its precision gets."""
     bad = []
     for flavour in ("double", "single"):
         held = vector_functions(preload(kit, flavour), "--defined-only")
-        for program in ("init_atmosphere_model", "atmosphere_model"):
-            called = vector_functions(kit / "mpas" / flavour / "bin" / program, "--undefined-only")
+        programs = [kit / "mpas" / flavour / "bin" / p for p in ("init_atmosphere_model", "atmosphere_model", "build_tables")]
+        programs += [kit / "cppmpas" / flavour / p for p in ("cppmpas", "cppmpas_mpi")]
+        for path in (p for p in programs if p.is_file()):
+            program = path.name
+            called = vector_functions(path, "--undefined-only")
             missing = (called & HARDWARE) - held
             allowed = missing & NOT_REACHED.get((flavour, program), set())
             other = {name for name in called if not name.startswith("_ZGVb")}  # AVX variants: not looked at
             print(f"{flavour} {program}: calls {' '.join(sorted(called)) or 'none'}; from the library: {' '.join(sorted(called & held)) or 'none'}"
                   + (f"; not reached: {' '.join(sorted(allowed))}" if allowed else ""))
-            if not called:
+            if not called and program in ("init_atmosphere_model", "atmosphere_model"):
                 bad.append(f"{flavour} {program}: no vector function found")
             bad += [f"{flavour} {program}: {Path(preload(kit, flavour)).name} does not define {name}" for name in sorted(missing - allowed | other)]
     print(*bad, sep="\n")
@@ -399,8 +468,11 @@ def make_initial(kit, run, mesh, flavour, results, times, stop):
     (run / f"{mesh}.static.nc").symlink_to(kit / "inputs" / f"{mesh}.static.nc")
     (run / "FILE:2026-10-12_00").symlink_to(kit / "inputs" / FIRST_GUESS)
     launcher, env = mpi(1)
-    execute([*launcher, str(kit / "mpas" / flavour / "bin" / "init_atmosphere_model")], run,
-            {**env, "LD_PRELOAD": preload(kit, flavour)}, results, f"init_{flavour}", lambda: 0, times, stop)
+    try:
+        execute([*launcher, str(kit / "mpas" / flavour / "bin" / "init_atmosphere_model")], run,
+                {**env, "LD_PRELOAD": preload(kit, flavour)}, results, f"init_{flavour}", lambda: 0, times, stop)
+    finally:
+        keep(run, results / f"init_{flavour}.log", "log.init_atmosphere.0000.out")
     path = run / f"{mesh}.init.nc"
     if not path.is_file() or list(run.glob("log.*.err")):
         raise RuntimeError(f"init_atmosphere_model failed in {run}")
@@ -451,6 +523,18 @@ def settled(path, seconds=2):
         return False
 
 
+def keep(run, target, *names):
+    """The logs of a run in the results: names, one behind the other in target, and what the program printed, its error logs and settings beside it."""
+    texts = [run / n for n in names if (run / n).is_file()]
+    if texts:
+        shutil.copy(texts[0], target)
+    beside = target.with_suffix("")
+    beside.mkdir(exist_ok=True)
+    for path in (*run.glob("log.*.err"), *run.glob("*.out"), *run.glob("namelist.*"), *run.glob("streams.*")):
+        if path not in texts:
+            shutil.copy(path, beside)
+
+
 def mpas(kit, work, inits, session, flavour, ranks, results, times, stop):
     """MPAS's run. The digests of a file are taken as soon as the next one is there, or 3 minutes after its last change, so that a run that
     ends early leaves them too."""
@@ -464,7 +548,7 @@ def mpas(kit, work, inits, session, flavour, ranks, results, times, stop):
     launcher, env = mpi(ranks)
     log = run / "log.atmosphere.0000.out"
     states = lambda: sorted(run.glob("state.*.nc"))
-    done, wrong, ready = [], [], threading.Condition()
+    done, wrong, early, ready = [], [], {}, threading.Condition()
     ended = False
 
     def follow():
@@ -474,6 +558,8 @@ def mpas(kit, work, inits, session, flavour, ranks, results, times, stop):
                 files, last = states(), ended
             files = [p for p in files if p not in done and (last or p != files[-1] or settled(p, 180))]
             if files:
+                if not last:
+                    early.update({p: (p.stat().st_size, p.stat().st_mtime_ns) for p in files})
                 try:
                     digest(work, results, files)
                 except (OSError, subprocess.CalledProcessError) as error:
@@ -499,18 +585,19 @@ def mpas(kit, work, inits, session, flavour, ranks, results, times, stop):
         if stopped:
             for path in states()[-1:]:
                 if path not in done and not settled(path, 30):  # it may be cut off
-                    path.unlink()
+                    path.rename(path.with_name(f"unfinished.{path.name}"))
         with ready:
             ended = True
             ready.notify()
         follower.join()
-        if log.is_file():
-            shutil.copy(log, results / f"mpas_{label}.log")
+        keep(run, results / f"mpas_{label}.log", log.name)
     files = states()
     if list(run.glob("log.*.err")) or len(files) != steps + 1:
         raise RuntimeError(f"mpas_{label}: {len(files)} state files, or error messages")
-    if wrong:
-        raise RuntimeError(f"mpas_{label}: no digests: {wrong[0]}")
+    changed = [p.name for p, was in early.items() if (p.stat().st_size, p.stat().st_mtime_ns) != was]
+    if wrong or changed:  # the run itself is good, and CPPMPAS's can be compared with it
+        record["digest_error"] = "; ".join([*map(str, wrong), *(f"{n} changed after its digest" for n in changed)])
+        say(results, f"mpas_{label}: DIGESTS NOT COMPLETE: {record['digest_error']}")
     record["step_seconds"] = [float(x) for x in re.findall(r"Timing for integration step:\s*([0-9.]+)", log.read_text(errors="replace"))]
     with NETCDF:
         record["acted"] = acted(files, results, f"mpas_{label}", schemes_of(session))
@@ -546,6 +633,11 @@ def together(work, session, label, records, results):
     record = {"run": label, "steps": steps_of(session, split(label)[1]), "mpas": records[f"mpas_{label}"], "cppmpas": records[f"cppmpas_{label}"]}
     record["acted"] = record["mpas"].pop("acted")
     files, failures = sorted(run.glob("state.*.nc")), 0
+    extra = sorted({p.name for p in (run / "cppmpas").glob("state.*.nc")} - {p.name for p in files})
+    if extra or len(files) != record["steps"] + 1:
+        failures += 1
+        say(results, f"{label}: {len(files)} files of MPAS for {record['steps']} steps; only from CPPMPAS: {extra or 'none'}")
+    digest(work, results, sorted((run / "cppmpas").glob("state.*.nc")))  # MPAS's are there already
     for path in files:
         other = run / "cppmpas" / path.name
         if other.is_file():
@@ -558,10 +650,16 @@ def together(work, session, label, records, results):
         failures += not same
         say(results, f"{label} {path.name}: " + ("the same" if same else "DIFFERENT " + "; ".join(found)))
     record["files"], record["different"] = len(files), failures
-    if failures == 0:
+    failures += "digest_error" in record["mpas"]
+    whole = results / f"{label}.json.new"  # table() reads the .json files at any time
+    with whole.open("w") as out:
+        out.write(json.dumps(record, indent=1) + "\n")
+        out.flush()
+        os.fsync(out.fileno())
+    whole.rename(results / f"{label}.json")
+    if failures == 0:  # only now, with the record on the disk
         for path in (*files, *(run / "cppmpas").glob("state.*.nc")):
             path.unlink()
-    (results / f"{label}.json").write_text(json.dumps(record, indent=1) + "\n")
     return failures
 
 
@@ -585,7 +683,7 @@ def parts(name, kit, work, results):
     cpus = os.cpu_count()
     ends = forecast_parts(name, cpus)
     say(results, f"session {name}: " + ", ".join(f"{part} expected to end at {end / 60:.0f} min" for part, end in ends.items()))
-    bad = 0
+    bad, done, kept = 0, 0, []
     for part in PARTS[name]:
         for directory in (work / part, results / part):
             directory.mkdir()
@@ -600,7 +698,12 @@ def parts(name, kit, work, results):
             out.write((verdict or [f"session {part}: not complete"])[0] + "\n")
             out.flush()
             os.fsync(out.fileno())
+        done += not wrong
+        left = sorted({str(p.parent.relative_to(work)) for p in (work / part).glob("*/state.*.nc")})
+        kept += [f"{x} and {x}/cppmpas" for x in left]
         say(results, f"part {part} is over: " + ("every file the same" if not wrong else "not complete or different"))
+    say(results, f"ALL OF {name}: {done} of {len(PARTS[name])} parts with every file the same" + (", COMPLETE" if not bad else ", NOT COMPLETE OR DIFFERENT")
+        + (f"; files kept in work: {', '.join(kept)}" if kept else ""))
     return bad
 
 
@@ -728,6 +831,8 @@ def session(name, kit, work, results, inits=None):
     text = write_table(runs, results)
     if text:
         say(results, "seconds a step (the step and one state file) and peak memory (resident, the sum over the ranks)\n" + text)
+    if given_up:
+        bad.add("memory guard")
     bad |= {p for p in order if state[p] != "done"} | {r for r in runs if not (results / f"{r}.json").is_file()}
     say(results, f"session {name}: " + ("every file the same" if not bad else "not complete or different: " + ", ".join(sorted(bad))))
     return len(bad)
@@ -754,6 +859,13 @@ if __name__ == "__main__":
         name, kit, work, results = rest
         for directory in (work, results):
             Path(directory).mkdir(parents=True, exist_ok=True)
+        text = [limits(), f"memory of the container: {cgroup_gib():g} GiB; in use before the start: {in_use():.1f} GiB"]
+        if (Path(kit) / "libmvec_double.so").is_file():  # the stand-ins of ci/test_scripts.py have none
+            text += check_loaded(Path(kit).resolve())
+        say(Path(results), "; ".join(text))
+        need = max(SESSIONS[p][6] or 0 for p in PARTS.get(name, (name,)))
+        if cgroup_gib() < need:
+            sys.exit(f"The container has less than {need} GiB")
         sys.exit((parts if name in PARTS else session)(name, Path(kit).resolve(), Path(work).resolve(), Path(results).resolve()) > 0)
     elif mode == "partition":
         static, ranks, out = rest
