@@ -614,7 +614,7 @@ class Scripts(unittest.TestCase):
 
     def test_other_suite(self):
         """The cases that run a suite where only the other one ran: suite, tables, lengths, and a mesh checksum for each regional one."""
-        for case, base in (("RGCP60", "RG60L"), ("RGCP60H", "RG60H")):
+        for case, base in (("RGCP60", "RG60L"), ("RGCP60H", "RG60H"), ("RGCPL60", "RGL60")):
             self.assertEqual((case in cases.CP_CASES, case in cases.THOMPSON_CASES, base in cases.CP_CASES), (True, True, False), case)
             self.assertEqual((cases.LONG_CASES[case], cases.RG_PACKAGES[case]), (cases.LONG_CASES[base], cases.RG_PACKAGES[base]), case)
             self.assertIn(case, cases.NO_STEPS_CASES)

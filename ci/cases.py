@@ -1372,6 +1372,17 @@ LBC_CASES["RGL60"] = (21600, LBC_CASES["RGL"][1][:2])
 LONG_CASES["RGL60"] = (3 * 3600, 3 * 3600)
 NO_STEPS_CASES += ("RGL60",)
 SWAP_GIB["RGL60"] = 24
+# RGCPL60: RGL60 with convection_permitting (not run yet)
+REGION_CASES["RGCPL60"], REGION_DT["RGCPL60"] = REGION_CASES["RGL60"], REGION_DT["RGL60"]
+CASES["RGCPL60"] = CASES["RGL60"]
+RG_CASES += ("RGCPL60",)
+CP_CASES += ("RGCPL60",)
+THOMPSON_CASES += ("RGCPL60",)
+RG_PACKAGES["RGCPL60"] = RG_PACKAGES["RGL60"]
+LBC_CASES["RGCPL60"] = LBC_CASES["RGL60"]
+LONG_CASES["RGCPL60"] = LONG_CASES["RGL60"]
+NO_STEPS_CASES += ("RGCPL60",)
+SWAP_GIB["RGCPL60"] = SWAP_GIB["RGL60"]
 # RG60H (ci/rg60/README.md): the first 16 steps of RG60L, to 01:36, the time of RG60L's only checkpoint; RG60L's streams, so the
 # output alarm (every 3 h) rings at 00:00 only and the checkpoint is RG60L's but for config_run_duration.
 CASES["RG60H"] = CASES["RG60L"]
@@ -1552,6 +1563,31 @@ for _case, _base in {"RGCP60": "RG60L", "RGCP60H": "RG60H"}.items():
     CP_CASES += (_case,)
     THOMPSON_CASES += (_case,)
     SWAP_GIB[_case] = 44  # RG60's 36.5 to 37.7 GiB in double precision, and the suite's own fields
+
+# Several ranks where a suite has run one only (rg_partition's longitude sectors, not run yet): 15 s on 4 ranks, and the 81,921 cells a rank
+# of the 60-km mesh on two (ci/rg60/README.md)
+for _case, _base, _ranks in (("RG480S15P4", "RG480S15", 4), ("RGCP480S15P4", "RGCP480S15", 4), ("RG60LP2", "RG60L", 2), ("RGCP60P2", "RGCP60", 2)):
+    PARALLEL_CASES[_case] = (_base, _ranks)
+    CASES[_case] = CASES[_base]
+    if _base in SWAP_GIB:
+        SWAP_GIB[_case] = SWAP_GIB[_base]
+
+# Options a suite has run at one step or on one mesh only (not run yet): the aerosol-aware Thompson scheme with
+# mesoscale_reference at 15 and 1200 s (RGCPTHAS15's and RGCPTHADT20's phases) and with either suite on x1.40962 (24 h), Kain-Fritsch with
+# convection_permitting at 240 s (6 h, the checkpoint at 03:12) and 1200 s (RGCPDT20's phases)
+for _case, _base in (("RGTHAS15", "RGTHA"), ("RGTHADT20", "RGTHA"), ("RGTHA120", "RG120L"), ("RGCPTHA120", "RGCP120"), ("RGCPKFDT4", "RGCPKF"), ("RGCPKFDT20", "RGCPDT20")):
+    same_set_up(_case, _base)
+for _case in ("RGTHAS15", "RGTHADT20"):
+    _twin = _case.replace("RGTHA", "RGCPTHA")
+    for _table in (INTERVAL_CASES, LONG_CASES, RESTART_CASES):
+        _table[_case] = _table[_twin]
+    FORECAST_RESTART_SECONDS.pop(_case, None)
+OPTION_CASES.update({_case: OPTION_CASES["RGCPTHA"] for _case in ("RGTHA120", "RGCPTHA120")})
+THOMPSON_CASES += ("RGTHA120",)
+LONG_CASES["RGTHA120"], FORECAST_RESTART_SECONDS["RGTHA120"] = (86400, 3 * 3600), 43920  # as RGCPTHA120
+OPTION_CASES["RGCPKFDT20"] = OPTION_CASES["RGCPKF"]
+INTERVAL_CASES["RGCPKFDT4"] = (("config_dt", "240.0"),)
+LONG_CASES["RGCPKFDT4"], FORECAST_RESTART_SECONDS["RGCPKFDT4"], RESTART_CASES["RGCPKFDT4"] = (6 * 3600, 3 * 3600), 11520, (10080, 10080, 10080)
 
 # RGPOG, RGPOGP4: RGCPTHAG and RGCPTHAGP4 with RGPOT's streams: taod5502d and taod5503d from GOCART's aerosols (validate_first_record)
 STREAMS_CASES.update({"RGPOG": "RGCPTHAG", "RGPOGP4": "RGCPTHAGP4"})

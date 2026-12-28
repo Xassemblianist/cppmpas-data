@@ -74,3 +74,8 @@ as failed, because RGCP60 has files of 03:00 that RGCP60H has not and `config_ru
 no other difference. RG60L's times and memory (single: 2600 s a trial, 21.7 GiB) are for the other suite: this
 one costs more a step, how much was not measured at this size. Swap: 44 GiB. The watchdog of `ci/ref.py` stops a run that cannot end in time; then
 RGCP60H is the case for that vendor too.
+
+## RG60LP2, RGCP60P2, RG480S15P4, RGCP480S15P4: several ranks (not run yet)
+
+RG60L and RGCP60 on 2 ranks (81921 cells each; the largest block that ran is RG30P48's 13654), and `ci/rg12`'s RG480S15 and RGCP480S15 (15 s) on 4 ranks
+of 640 and 641 cells. The shortest step `mesoscale_reference` has run on several ranks is RGLT15P4's 90 s. Same inputs and lengths as their one-rank cases.

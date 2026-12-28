@@ -63,3 +63,6 @@ RGL60 is RGL's recipe on a region of 74554 cells (224402 edges, 149849 vertices)
 files the tool writes (`REGION_CASES` in `ci/cases.py`). Changes from RGL: `config_dt = 360`, as RG60's, the boundaries at 00 and
 06 UTC, no steps phase, and a 3 h forecast as RG60L's: history at 00:00 and 03:00, diagnostics at the same times, one restart at 01:36.
 It shows the port on a limited area of many more cells than RGL's 3621.
+
+RGCPL60 (not run yet) is RGL60 with `convection_permitting`: the same region, step, boundaries and lengths, and the phase `tables`. The largest
+limited area that suite has run is RGCPVL's 5743 cells.
