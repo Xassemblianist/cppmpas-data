@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Does MPAS read memory that it never set (ci/unset/README.md)? Nothing is published: the results are the workflow's artifacts.
+name: unset
+run-name: unset memory, ${{ inputs.modes }}
+on:
+  workflow_dispatch:
+    inputs:
+      modes:
+        description: JSON list of the runs, from malloc and memcheck
+        type: string
+        default: '["malloc", "memcheck"]'
+permissions:
+  contents: read
+concurrency:
+  group: unset
+  cancel-in-progress: false
+jobs:
+  unset:
+    strategy:
+      fail-fast: false
+      max-parallel: 1  # never more than one job of this workflow in the queue
+      matrix:
+        mode: ${{ fromJSON(inputs.modes) }}
+        flavour: [double, single]
+    name: ${{ matrix.mode }} ${{ matrix.flavour }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MODE: ${{ matrix.mode }}
+      FLAVOUR: ${{ matrix.flavour }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ci/unset/unset.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: unset-${{ matrix.mode }}-${{ matrix.flavour }}
+          path: .ci-work/result/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 30
