@@ -17,7 +17,7 @@
 set -uo pipefail
 trap '' PIPE  # a log that nobody reads any more ends nothing
 session=${1:?session} mode=${2:-run}
-here=$(cd "$(dirname "$0")" && pwd)
+here=$(cd "$(dirname "$0")" && pwd -P)
 cd "$here" || exit 2
 exec < /dev/null  # nothing here may read the rest of a script or of a loop that starts this one
 RESULTS=$here/results LIMIT_END=$here/LIMIT_END LOCK=${LOCK:-/run/cppmpas-large.lock} LOOK=${LOOK_SECONDS:-10}
@@ -28,11 +28,13 @@ put() {  # put FILE TEXT: whole or not at all
 }
 if [ "$session" = limit ]; then
     [[ "$mode" =~ ^[1-9][0-9]*$ ]] || { echo "run.sh limit SECONDS" >&2; exit 2; }
+    runs() { grep -qsF " $here " "$LOCK/owner"; }
+    runs || { echo "NOT TAKEN: no session of $here holds $LOCK" >&2; exit 1; }
     new=$(($(date +%s) + mode))
     put "$LIMIT_END" "$new" || { echo "$LIMIT_END cannot be written" >&2; exit 1; }
-    for ((n = 0; n < 90; )); do
-        grep -qs ' preparing;' "$RESULTS/STATUS" || n=$((n + 1))  # it is read once the container runs
+    for ((n = 0; n < 150; n++)); do
         if grep -qs "limit $new " "$RESULTS/STATUS"; then echo "The session ends at $(date -u -d "@$new" +%FT%TZ)"; exit 0; fi
+        runs || break
         sleep 1
     done
     echo "NOT TAKEN: $(cat "$RESULTS/STATUS" 2>&1)" >&2
@@ -44,7 +46,7 @@ case $session in
     x442a) limit=23700 memory=435 disk=150 cpus=48 ;;  # x15s, x15s1: 15 km in FP32 on 48 ranks, then on one
     x442b) limit=19500 memory=435 disk=600 cpus=48 ;;  # x30cp, x30ml: 30 km, either suite, 12 steps on 48 ranks
     x30i) limit=10200 memory=215 REQUIRE_CPU_VENDOR=${REQUIRE_CPU_VENDOR:-GenuineIntel} ;;
-    x480|x480b|x480i|x480d90|x480pa|x480pb|x30) ;;
+    x480|x480d90|x480pa|x480pb|x30) ;;
     *) echo "No session $session (the kit x442 has x442a and x442b, x480p has x480pa and x480pb)" >&2; exit 2 ;;
 esac
 [[ "$mode" =~ ^(run|again)$ ]] || { echo "run.sh SESSION [again]" >&2; exit 2; }
@@ -69,20 +71,23 @@ if [ "$mode" = run ]; then
     for old in results work; do [ ! -e "$here/$old" ] || refuse "$here/$old is there from an earlier session: move it away first"; done
 else
     for old in results work kit; do [ -d "$here/$old" ] || refuse "$here/$old is not there"; done
+    for old in STATUS container.log; do  # how the session was interrupted stays
+        [ ! -e "$RESULTS/$old" ] || mv "$RESULTS/$old" "$RESULTS/$old.before.$(date +%s)" || refuse "$RESULTS/$old cannot be moved"
+    done
 fi
 mkdir -p "$RESULTS" "$here/work" || refuse "$here cannot be written"
 
-id='' daemon='' step='' phase=preparing end=0 trouble=''
+id='' over='' daemon='' step='' phase=preparing end=0 trouble=''
 say() { local line; line="$(date -u +%T) $1"; echo "$line" 2> /dev/null; echo "$line" 2> /dev/null >> "$RESULTS/run.log"; }
 status() { put "$RESULTS/STATUS" "$(date -u +%FT%TZ) $session $phase; limit $end $(date -u -d "@$end" +%FT%TZ)${1:+; $1}" 2> /dev/null || say "STATUS cannot be written"; }
-# finish WHY CODE: ends the container that THIS start made, and no other; the lock goes only when it is gone.
+# finish WHY CODE: ends the container that THIS start made, and no other, unless it is known to have ended (over); the lock goes only when it is gone.
 finish() {
     trap '' TERM INT HUP
     local gone=1
     [ -z "$step" ] || kill "$step" 2> /dev/null
     if [ -n "$id" ]; then
-        timeout -k 5 60 docker kill "$id" > /dev/null 2>&1
-        [ "$(running)" = no ] || gone=0
+        [ -n "$over" ] || timeout -k 5 60 docker kill "$id" > /dev/null 2>&1
+        [[ "$(running)" == no* ]] || gone=0
         timeout -k 5 20 docker inspect -f 'container {{.Id}}: exit {{.State.ExitCode}}, out of memory: {{.State.OOMKilled}}, {{.State.Error}}' "$id" >> "$RESULTS/run.log" 2>&1
         timeout -k 5 60 docker logs --tail 200 "$id" > "$RESULTS/container.log" 2>&1
         [ "$gone" = 0 ] || timeout -k 5 60 docker rm "$id" > /dev/null 2>&1
@@ -92,15 +97,20 @@ finish() {
     say "the end: $1"
     [ "$2" -le 1 ] || say "What is on the disk can still be compared: sudo env NO_STOP=1 bash run.sh $session again"
     phase="ended with $2"
-    status "$1; $(tail -n 1 "$RESULTS/session.log" 2> /dev/null | cut -c 1-2000)"
+    status "$1; $(tail -n 1 "$RESULTS/verdicts.txt" 2> /dev/null | cut -c 1-2000)"
     sync -f "$RESULTS" 2> /dev/null
     if [ "$gone" = 1 ]; then rm -rf "$LOCK"; else say "WARNING: the container $id is still there, and so is $LOCK"; fi
     exit "$2"
 }
-running() {  # yes, no, or unknown when Docker does not answer
-    local answer
-    answer=$(timeout -k 5 30 docker inspect -f '{{.State.Running}}' "$id" 2>&1)
-    case $answer in true) echo yes ;; false|*"o such "*) echo no ;; *) echo unknown ;; esac
+running() {  # yes; no and the exit status; or unknown: Docker does not answer, or says anything else than that this very container is not there
+    local answer code
+    answer=$(timeout -k 5 30 docker inspect -f '{{.State.Running}} {{.State.ExitCode}}' "$id" 2>&1); code=$?
+    case $code:$answer in
+        0:true\ *) echo yes ;;
+        0:false\ *) echo "no ${answer#false }" ;;
+        *"o such object: $id"*|*"o such container: $id"*) echo "no gone" ;;
+        *) echo unknown ;;
+    esac
 }
 trap 'finish "stopped by a signal" 7' TERM INT HUP
 # The limit: `end` holds the last good value. A file that is missing, empty or not readable, or a time that is over or more than two days away,
@@ -140,7 +150,11 @@ if [ "$mode" = run ]; then
     done
     command -v zstd > /dev/null || finish "No zstd on this image" 3
 fi
-prepare() { timeout -k 10 1800 "$@" >> "$RESULTS/run.log" 2>&1 & step=$!; wait "$step"; local code=$?; step=''; return "$code"; }  # each step of the preparation is over after half an hour
+prepare() {  # each step of the preparation is over after half an hour, and the session's limit holds here too
+    timeout -k 10 1800 "$@" >> "$RESULTS/run.log" 2>&1 & step=$!
+    while kill -0 "$step" 2> /dev/null; do follow_limit || finish "the time limit" 6; sleep 0.3; done
+    wait "$step"; local code=$?; step=''; return "$code"
+}
 prepare sha256sum --strict -c SHA256SUMS || finish "SHA256SUMS: a damaged or missing file" 4
 cat SOURCE | tee -a "$RESULTS/run.log"; cp SOURCE "$RESULTS/"  # the commit, and where its source is
 if [ "$mode" = run ]; then
@@ -171,15 +185,15 @@ status
 say "container $id runs"
 while :; do
     state=$(running)
-    [ "$state" != no ] || break
+    [[ "$state" != no* ]] || { over=1; break; }
     [ "$state" = yes ] || say "WARNING: Docker does not answer; the session is left alone"
     follow_limit || finish "the time limit" 6
     awk -v t="$(date -u +%T)" '/^MemTotal:/ {m = $2} /^MemAvailable:/ {a = $2} END {print t, m - a}' /proc/meminfo 2> /dev/null >> "$RESULTS/memory.log"
     sleep "$LOOK" & wait $!
 done
-code=$(timeout -k 5 30 docker inspect -f '{{.State.ExitCode}}' "$id" 2> /dev/null)
+code=${state#no }
 case $code in
     0|1) finish "session $session ended with $code" "$code" ;;
-    137|143|'') finish "the container was ended from outside (${code:-it is gone})" 8 ;;
+    137|143|gone) finish "the container was ended from outside ($code)" 8 ;;
     *) finish "session $session ended with $code" 1 ;;
 esac

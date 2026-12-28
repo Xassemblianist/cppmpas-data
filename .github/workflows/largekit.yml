@@ -70,7 +70,7 @@ jobs:
               keep "$1" "$2" "$code"
           }
           keep() {
-              sudo cp -a results "../results/$1" || true
+              if ! sudo cp -a results "../results/$1"; then echo "$1: its results could not be copied"; return 1; fi
               if [ "$3" != "$2" ]; then
                   sudo rsync -a --exclude='*.nc' --exclude='*.DBL' work/ "../results/$1-work/" || true
                   echo "$1 ended with $3, not $2: $(sudo cat results/STATUS)"; return 1
@@ -94,6 +94,7 @@ jobs:
               export SSH=/tmp/ssh_here EVERY=10 AGAIN=5
               $fetch once machine ../mirror  # before the start
               # 1. a limit of 60 s, shorter than the session, is moved; a second start is refused meanwhile; the mirror has an outage of a minute
+              began=$(date +%s)
               LIMIT=60 go bash run.sh x480pa & first=$!
               await STATUS ' preparing;| running;'
               sudo bash run.sh limit 1800
@@ -101,21 +102,23 @@ jobs:
               code=0; go bash run.sh x480pb || code=$?
               [ "$code" = 3 ]
               touch /tmp/outage; (sleep 60; rm /tmp/outage) &
-              timeout 1500 $fetch mirror machine ../mirror
+              timeout 1500 $fetch mirror machine ../mirror | tee ../results/mirror.log
+              grep -q 'NOT RECEIVED' ../results/mirror.log
               code=0; wait "$first" || code=$?
+              [ "$(sudo stat -c %Y results/STATUS)" -gt $((began + 60)) ]  # it ran on past its first limit
               keep x480pa 0 "$code"
               said x480pa 'ALL OF x480pa: 2 of 2 parts with every file the same, COMPLETE'
               cmp ../mirror/results/verdicts.txt ../results/x480pa/verdicts.txt
               rehearse x480pb 0 x480pb
               said x480pb 'ALL OF x480pb: 2 of 2 parts with every file the same, COMPLETE'
-              for part in x480pa/x480s:4 x480pa/x480s1:1 x480pb/x480cp:4 x480pb/x480ml:4; do  # the library was seen in every rank
-                  sudo grep -q "mpas_[a-z]*${part#*:}: ${part#*:} ranks, each with libmvec_" "../results/${part%:*}/session.log"
-              done
-              if sudo grep -r 'the library was not seen in its' ../results --include=session.log; then exit 1; fi
+              # its verdicts ask for the library in every rank; only a kit without one has null there
+              if grep -r '"ranks_with_library": null' ../results; then exit 1; fi
               # 2. the guard strikes late in both parts: the pairs before it keep their records
               rehearse x480pb-guard 1 x480pb GUARD_GIB=1 GUARD_FROM=cppmpas_double4
-              said x480pb-guard/x480cp 'memory guard: .* more than 1: cppmpas_double4 stopped'
-              for part in x480cp x480ml; do test -e "../results/x480pb-guard/$part/GUARD"; done
+              for part in x480cp x480ml; do
+                  said "x480pb-guard/$part" 'memory guard: .* more than 1: cppmpas_double4 stopped'
+                  test -e "../results/x480pb-guard/$part/GUARD"
+              done
               for run in double1 single1; do grep -q '"status": "same"' "../results/x480pb-guard/x480cp/$run.json"; done
               # 3. evidence that cannot be written for a while, then can: no run is lost
               go bash run.sh x480pa & first=$!
@@ -126,12 +129,14 @@ jobs:
               code=0; wait "$first" || code=$?
               keep x480pa-evidence 0 "$code"
               said x480pa-evidence 'pieces of evidence failed at first'
+              grep -q 'ended with 0; .*ALL OF x480pa: 2 of 2 parts .*COMPLETE' ../results/x480pa-evidence/STATUS
               # 4. the container is killed from outside once the first pair is there; `again` says the truth without running a program
               go bash run.sh x480pa & first=$!
               await x480s1/session.log ' mpas_single1: starts'
               docker kill "$(sudo cat "$LOCK/container")"
               code=0; wait "$first" || code=$?
               [ "$code" = 8 ]
+              sudo cp -a results ../results/x480pa-killed-before
               code=0; go bash run.sh x480pa again || code=$?
               keep x480pa-killed 1 "$code"
               said x480pa-killed 'ALL OF x480pa: 1 of 2 parts'
@@ -154,22 +159,12 @@ jobs:
               exit 0
           fi
           rehearse "$SESSION" 0 "$SESSION"
-          [ "$SESSION" = x480 ] || exit 0
-          # the guard of 1 GiB strikes as soon as two programs run: CPPMPAS beside MPAS, then x30i's plan
-          rehearse x480b 0 x480b
-          rehearse x480b-guard 0 x480b GUARD_GIB=1
-          said x480b-guard 'cppmpas_double1: stopped by the memory guard'
-          rehearse x480i 0 x480i
-          rehearse x480i-guard 0 x480i GUARD_GIB=1
-          said x480i-guard 'mpas_single1: stopped by the memory guard'
-          digests=$GITHUB_WORKSPACE/ci/large/digests.py
-          python3 "$digests" compare ../results/x480b-guard/digests.txt ../results/x480b/digests.txt
-          python3 "$digests" compare ../results/x480i-guard/digests.txt ../results/x480i/digests.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && startsWith(inputs.session, 'x480')
         with:
           name: rehearsal
           path: .ci-work/results
+          if-no-files-found: error
       - name: Files of the kit
         if: ${{ !startsWith(inputs.session, 'x480') }}
         run: mkdir .ci-work/upload && find .ci-work/kit -maxdepth 1 -type f -exec mv -t .ci-work/upload {} + && ls -l .ci-work/upload

@@ -12,11 +12,9 @@ namelist and first-guess file (`ci/rg60`), started by MPAS's `init_atmosphere_mo
 | `x442b` | x1.655362, 30 km | 180 s | 12 on 48 ranks, 3 on one | the same | `x30cp`: convection_permitting, as `x30i`; then `x30ml`: mesoscale_reference on 48 ranks. FP64 and FP32 |
 | `x480pa`, `x480pb` | x1.2562 | 1800 s | the same | GitHub runner | the rehearsals of `x442a` and `x442b`, kit `x480p` |
 | `x480` | x1.2562, 480 km | 1800 s | 1 and 2 | GitHub runner | the rehearsal of `x15`, 4 ranks for 48 |
-| `x480b` | x1.2562 | 1800 s | 3 | GitHub runner | CPPMPAS beside MPAS on one rank from its first file on, to rehearse the guard |
-| `x480i` | x1.2562 | 1800 s | 3 | GitHub runner | the rehearsal of `x30i` |
 | `x480d90` | x1.2562 | 90 s | 3 | GitHub runner | which schemes act within three steps of 90 s |
 
-**Digests.** `results/digests.txt`: the SHA-256 of the raw values of every variable of every file MPAS wrote and CPPMPAS wrote (initial and state files; `digests.py`), taken when the program has ended, beside the next one, and always before a file is deleted. `digests.py compare NEW REFERENCE...` compares two machines variable by variable.
+**Digests.** `results/<part>/digests/<program>.txt`, and all of them in `results/<part>/digests.txt` (a session without parts is its own part): the SHA-256 of the raw values of every variable of every file MPAS wrote and CPPMPAS wrote (initial and state files; `digests.py`), taken when the program has ended, beside the next one, and always before a file is deleted. `digests.py compare NEW REFERENCE...` compares two machines variable by variable.
 
 **Preloaded library.** Some of glibc's vector functions take `rcpps` or `rsqrtps`, whose results AMD and Intel define differently. Every program gets Intel's results from the library of its precision, as in `ci/ref.py`:
 `libmvec_double.so` (`ci/mvec_intel`: log, log10), `libmvec_single.so` (`ci/mvec_intel_r4`: also powf, acos, asin, tan and their float forms). `kit.sh` reads the calls from MPAS's executables and stops when one of these functions is missing (`large.py preload KIT`).
@@ -24,10 +22,7 @@ The kits before this rule gave FP32 the FP64 library: **MPAS's first FP32 run of
 calls acos (Gaussian first guesses) and asin (static stage), which no session reaches.
 
 **Memory guard.** `large.py` prints what each program is expected to need before the start and looks at the memory in use (MemTotal less MemAvailable) twice a second.
-Above 760 GiB (`x15`) or 210 GiB (`x30i`) with more than one program running it stops the least valuable one that may be stopped, at 30 km the FP32 run. It runs again from its start, alone, after the 48 ranks. Nothing is dropped.
-`x15` never has two running, so there the guard only writes a line: on one rank MPAS holds 120 to 127 GiB at 30 km for more than half of the time, so about 480 to 508 at 15 km, and CPPMPAS beside it would need 283 to 349 more.
-
-In a session of parts (`x442a`, `x442b`) the guard (415 GiB of 442) ends the part, also with one program running; the next part goes on.
+Above its limit (`x15` 760 GiB, `x30` 420, `x30i` 210, `x442a` and `x442b` 415 of 442) it ends the part, whatever runs; the next part goes on.
 
 **One deadline.** `LIMIT_END` beside `run.sh` holds the end of the session in epoch seconds; `run.sh` reads it every 10 s and ends the container then. `x15` 6 h 40 min, `x30i` 2 h 50 min,
 `x442a` 6 h 35 min, `x442b` 5 h 25 min (30 % over the expected time, with preparation, digests and comparisons). A file that is missing, empty or unreadable, or a time that is over or more than two days away, changes nothing: the last good limit stays, and `run.log` says so.
@@ -44,10 +39,12 @@ in the last 10 min. A program that keeps a core busy goes on until the session's
 ssh -n "$HOST" 'sudo touch kit/results/x15s/CANCEL_mpas_single48'    # results/<part>/CANCEL_<program>, the names as in session.log
 ```
 
-**Evidence and runs are separate.** No program waits for a digest, a record, a comparison or a copy of a log, or fails with one. What fails is tried again three times, once more at the end of the part and of the session, and otherwise stands in the last line as `EVIDENCE MISSING`.
+**Evidence and runs are separate.** No program waits for a digest, a record, a comparison or a copy of a log, or fails with one. What fails is tried again three times and once more at the end of the session; what is then missing stands in the last line. A digest or a comparison that takes more than 30 min is ended and counts as failed.
 The comparison can be repeated from the files at any later time, also after a session that was cut off: `sudo env NO_STOP=1 bash run.sh x442a again` runs no program.
 
 **The verdict** is given against what the plan alone says (`inventory.py`, `init_variables.txt`), printed before the start: the files, their `xtime`, every variable with type and shape, the numbers of comparisons and digests. Two programs that agree on another experiment do not pass.
+One function gives it, `inventory.judge`, and from the results on the disk alone: the comparisons, the digests of both programs, their logs and the library seen in every rank. It is asked before state files are deleted, after each part, for every part again at the end, by `again`,
+and by `fetch.sh` about the copy it has received: a session that ended with 0 is not acknowledged while its copy lacks anything. By hand: `python3 ci/large/inventory.py x442a got-x442a/results`.
 
 | Part | Comparisons | Digests | GiB of all files |
 | --- | --- | --- | --- |
@@ -168,7 +165,7 @@ gh run download <run> -R Xassemblianist/cppmpas-data -n large-x15 -D kit-x15    
 **The commit need not be on GitHub**, where only main is. `submit.sh` sends what main lacks as a git bundle to the release `jobs`, starts the workflow with its name and SHA-256, and deletes it
 once the run has fetched it (it looks every 5 minutes). `source.sh` clones main, checks the SHA-256, takes the commit from the bundle and stops when it holds another one. By hand: `kit.sh SESSION COMMIT OUT BUNDLE SHA256`.
 
-The kit holds the image as a file, both programs, the inputs and the partition. For `x30i` and `x480i` the commit must have the FP32 rows of `RG30P48 in session x30` and `RG480P4 in session x480` (234a1a33 has only FP64: FP32 on several ranks stops there). The commit must accept the mesh (1.3.0 refuses more than 163,842 cells)
+The kit holds the image as a file, both programs, the inputs and the partition. For `x30i` the commit must have the FP32 rows of `RG30P48 in session x30` (234a1a33 has only FP64: FP32 on several ranks stops there). The commit must accept the mesh (1.3.0 refuses more than 163,842 cells)
 and gather in pieces. `kit.sh` builds it with `CPPMPAS_PENDING_RUNS=ON`, which accepts the sessions' own configurations before they have matched.
 
 `x15` needs its static file (1,396,860,114 bytes) in the release `inputs` and its SHA-256 in `ci/upstream.sha256`. The workflow `static` brings it there from NCAR and prints the line; `kit.sh` refuses the file until the line is committed:
@@ -182,15 +179,15 @@ On the rented machine (Ubuntu 24.04, x86 with AVX2 and FMA). `$HOST` is `user@ad
 
 ```bash
 tar -C kit-x15 -cf - . | ssh "$HOST" 'mkdir -p kit && tar -xf - -C kit'
-ssh -n "$HOST" 'cd kit && sudo env NO_STOP=1 nohup bash run.sh x15 >> nohup.log 2>&1 < /dev/null &'
 bash ci/large/fetch.sh once "$HOST" got-x15      # BEFORE the start: this way of fetching works with this user and sudo
+ssh -n "$HOST" 'cd kit && sudo env NO_STOP=1 nohup bash run.sh x15 >> nohup.log 2>&1 < /dev/null &'
 bash ci/large/fetch.sh mirror "$HOST" got-x15    # every 4 min until the session has ended; each copy is checked against its SHA-256, outages are waited out
 bash ci/large/fetch.sh kept "$HOST" got-x15      # what a mismatch left, if anything (62 GiB for x15s, 149 for the FP64 pair of x30cp on 48 ranks)
-python3 ci/large/digests.py compare got-x30i/results/digests.txt "$AMD"    # after x30i; $AMD: the file AMD_30km.digests
+python3 ci/large/digests.py compare got-x30i/results/x30i/digests.txt "$AMD"    # after x30i; $AMD: the file AMD_30km.digests
 ```
 
 `run.sh` refuses to start without `NO_STOP=1`: the machine is left on so that the results can be fetched, and whoever rented it must delete it with the provider's own command, on a timer of their own.
 
 `run.sh` checks every SHA-256, prints the CPU's vendor, loads the image and runs the session. `REQUIRE_CPU_VENDOR=AuthenticAMD` or `GenuineIntel` (the default of `x30i`) stops before any work on the other vendor,
-and `x15` stops on less than 770 GiB, `x442a` and `x442b` on less than 435 GiB of memory or 48 CPUs, on more than 10 GiB in use by others, or less than 150 and 600 GiB of free disk after unpacking (30 more before), `x30i` on less than 215.
+and `x15` stops on less than 770 GiB, `x442a` and `x442b` on less than 435 GiB of memory or 48 CPUs, on less than 425 GiB of it available, or less than 150 and 600 GiB of free disk after unpacking (30 more before), `x30i` on less than 215.
 In each rank of every program `large.py` looks whether the library is really mapped, and ends a program without it.

@@ -94,6 +94,10 @@ import numpy as np
 stamp = "2026-10-12_00:00:00"
 if name == "init_atmosphere_model":
     mesh = os.readlink(next(Path.cwd().glob("*.static.nc"))).split("/")[-1].replace(".static.nc", "")
+    once = Path(os.environ.get("FAIL_INIT", "/"))
+    if not once.exists():
+        once.touch()
+        sys.exit("this one fails")
     if "RANKS" in os.environ:
         assert Path(f"{mesh}.graph.info.part.{os.environ['RANKS']}").exists()
     sys.exit(write(Path.cwd() / f"{mesh}.init.nc", 0.5, inventory.initial(mesh, FLAVOUR)))
@@ -110,9 +114,9 @@ for step, (file, table) in enumerate(files.items()):
         del table["cldfrac"]
     if wrong == "precision":
         table["rho"] = ("float32" if FLAVOUR == "double" else "float64", *table["rho"][1:])
-    write((Path.cwd() if mpas else Path(sys.argv[3])) / file, step + (not mpas and step == 3 and "DIFFERENT" in os.environ), table)
+    write((Path.cwd() if mpas else Path(sys.argv[3])) / file, step + (not mpas and step == 1 and "DIFFERENT" in os.environ), table)
     if not mpas and "EXTRA" in os.environ:
-        write(Path(sys.argv[3]) / "state.99.nc", 0, table)
+        write(Path(sys.argv[3]) / "state.99.nc", 0, table if os.environ["EXTRA"] == "1" else {})
     time.sleep(float(os.environ.get("PACE", 0.3 if several else 1.5)))
     if mpas and several and step == 1 and "FAIL" in os.environ and os.environ["FAIL"] in str(Path.cwd()):
         sys.exit(9)
@@ -411,7 +415,7 @@ class Scripts(unittest.TestCase):
         self.assertIn("no new file for 3 s, longer than expected", (self.path / "session.log").read_text())
         stop = threading.Event()
         threading.Timer(1, stop.set).start()
-        with self.assertRaises(large.Stopped):
+        with self.assertRaisesRegex(RuntimeError, "stopped by the memory guard"):
             run("sleep 61.25 & wait", times=(50, 0), stop=stop)
         self.assertNotIn("61.25", subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout)
 
@@ -460,35 +464,18 @@ class Scripts(unittest.TestCase):
                 words.append(parts[1][:-1] + {"starts,": "+", "ended": "-", "stopped": "!"}[parts[2]])
         return words
 
-    def test_large_beside(self):
-        code, log = self.large_session("x480b")
-        self.assertEqual(code, 0, log)
-        words = self.order(log)
-        self.assertLess(words.index("cppmpas_double1+"), words.index("mpas_double1-"))
-        self.assertGreater(words.index("mpas_double4+"), max(words.index("mpas_double1-"), words.index("cppmpas_double1-")))
-        self.assertGreater(words.index("cppmpas_double4+"), words.index("mpas_double4-"))
-        self.assertFalse((self.path / "results" / "GUARD").exists())
-        self.assertEqual(list((self.path / "work").glob("double*/**/state.*.nc")), [])
-        lines = (self.path / "results" / "digests.txt").read_text().splitlines()
-        both = lambda other: sorted(x.replace("/cppmpas/", "/").split()[0] for x in lines if ("/cppmpas/" in x) == other and "init" not in x)
-        self.assertEqual(both(True), both(False))  # the digests of both programs
-        self.assertEqual(len({x.replace("/cppmpas/", "/") for x in lines if "/state." in x}), len(both(True)))
-        lines = [x for x in lines if "/cppmpas/" not in x]
-        self.assertEqual(sorted({x.split()[0] for x in lines}), sorted([f"double{r}/{state(n)}" for r in (1, 4) for n in range(4)]
-                                                                       + ["init_double/x1.2562.init.nc"]))
-
     def test_large_series(self):
-        """x15's plan: one program at a time, one step on one rank and two on several; the guard stops nothing that runs alone."""
-        code, log = self.large_session("x480", "0.01")
+        """x15's plan: one program at a time, one step on one rank and two on several; the digests of both programs; no state file is left."""
+        code, log = self.large_session("x480", PACE="0.15")
         self.assertEqual(code, 0, log)
         self.assertEqual(self.order(log), [p + x for p in ("init_double", "mpas_double1", "cppmpas_double1", "mpas_double4", "cppmpas_double4") for x in "+-"])
-        self.assertIn("mpas_double4 runs alone: it goes on", log)
-        self.assertFalse((self.path / "results" / "GUARD").exists())
+        self.assertEqual(list((self.path / "work").glob("**/state.*.nc")), [])
+        self.assertEqual((self.path / "results" / "KEPT").read_text(), "")
         for ranks, steps in ((1, 1), (4, 2)):
-            record = json.loads((self.path / "results" / f"double{ranks}.json").read_text())
-            self.assertEqual((record["steps"], record["files"], record["different"]), (steps, steps + 1, 0))
-        files = {x.split()[0] for x in (self.path / "results" / "digests.txt").read_text().splitlines() if "/cppmpas/" not in x}
-        self.assertEqual(files, {"init_double/x1.2562.init.nc", *(f"double1/{state(n)}" for n in range(2)), *(f"double4/{state(n)}" for n in range(3))})
+            record = json.loads((self.path / "results" / "x480" / f"double{ranks}.json").read_text())
+            self.assertEqual((record["steps"], len(record["files"]), record["different"]), (steps, steps + 1, 0))
+        files = {x.split()[0] for x in (self.path / "results" / "x480" / "digests.txt").read_text().splitlines()}
+        self.assertEqual(files, {"init_double/x1.2562.init.nc", *(f"double{r}/{c}{state(n)}" for r, k in ((1, 2), (4, 3)) for n in range(k) for c in ("", "cppmpas/"))})
         sys.path.insert(0, str(CI / "large"))
         import large
         self.assertEqual((large.SESSIONS["x15"][5], large.SESSIONS["x15"][3]), ("series", (1, 2)))
@@ -500,10 +487,7 @@ class Scripts(unittest.TestCase):
         self.addCleanup(sys.path.remove, str(CI / "large"))
         import large
         order = large.plan("x30i")
-
-        def before(program):
-            direct = {d.split(":")[0] for d in order[program][0]}
-            return direct.union(*map(before, direct))
+        before = lambda program: set(order[program]).union(*map(before, order[program]))
         several = ["mpas_double48", "cppmpas_double48", "mpas_single48", "cppmpas_single48"]
         self.assertEqual([p for p in order if p.endswith("48")], several)
         one = {p for p in order if p.endswith("1") or p.startswith("init")}
@@ -511,28 +495,12 @@ class Scripts(unittest.TestCase):
             self.assertEqual(before(program), one | set(several[:i]), program)
         self.assertLess(max(large.forecast("x30i", 26).values()), 10200 - 600)
 
-    def test_large_guard(self):
-        code, log = self.large_session("x480b", "0.01")
-        self.assertEqual(code, 0, log)
-        words = [w for w in self.order(log) if "4" not in w and "init" not in w]
-        self.assertEqual(words, ["mpas_double1+", "cppmpas_double1+", "cppmpas_double1!", "mpas_double1-", "cppmpas_double1+", "cppmpas_double1-"])
-        self.assertLess(self.order(log).index("cppmpas_double1-"), self.order(log).index("mpas_double4+"))
-        self.assertTrue((self.path / "results" / "GUARD").exists())
-
-    def test_large_guard_last(self):
-        code, log = self.large_session("x480i", "0.01")
-        self.assertEqual(code, 0, log)
-        words = self.order(log)
-        self.assertIn("mpas_single1!", words)
-        self.assertEqual(words[-8:], [f"{p}_single{n}{x}" for n in (1, 4) for p in ("mpas", "cppmpas") for x in "+-"])
-        self.assertNotIn("mpas_double1!", words)
-
     def test_large_parts(self):
         """x442b's plan: each part has its digests, verdict and steps; the initial files are made once; a part that fails keeps none away."""
         code, log = self.large_session("x480pb", PACE="0.15", FAIL="x480cp/double4")
         self.assertEqual(code, 1, log)
         results = self.path / "results"
-        self.assertEqual(self.verdicts(), ["x480cp: not complete or different: double4 has no comparison, not the numbers of the plan (21 of 34 comparisons the same, 1486 of 2240 digests)",
+        self.assertEqual(self.verdicts(), ["x480cp: not complete or different: double4: no comparison, not the numbers of the plan (21 of 34 comparisons the same, 1486 of 2240 digests)",
                                            "x480ml: every file the same (26 of 26 comparisons the same, 1672 of 1672 digests)"], log)
         files = lambda part: {x.split()[0] for x in (results / part / "digests.txt").read_text().splitlines() if "/cppmpas/" not in x}
         states = lambda run, steps: {f"{run}/{state(n)}" for n in range(steps + 1)}
@@ -558,7 +526,7 @@ class Scripts(unittest.TestCase):
             self.assertEqual(files, {"init_single/x1.2562.init.nc", *(f"{run}/{state(n)}" for n in range(steps + 1))})
 
     def verdicts(self):
-        return [line.removeprefix("session ") for line in (self.path / "results" / "verdicts.txt").read_text().splitlines()]
+        return [line.removeprefix("session ") for line in (self.path / "results" / "verdicts.txt").read_text().splitlines() if line.startswith("session ")]
 
     def test_large_parts_guard(self):
         """The guard ends a part, also with one program running, and the next part goes on."""
@@ -566,7 +534,7 @@ class Scripts(unittest.TestCase):
         self.assertEqual(code, 1, log)
         self.assertEqual([v.split(":")[0] for v in self.verdicts()], ["x480cp", "x480ml"], log)
         self.assertTrue(all("not complete" in v and "memory guard" in v for v in self.verdicts()))
-        self.assertEqual(log.count("is not run"), 2, log)
+        self.assertEqual(log.count(" stopped, the rest of x480"), 2, log)
         self.assertIn("ALL OF x480pb: 0 of 2 parts with every file the same, NOT COMPLETE", log)
         # none of this session's programs is left; other tests and other users of this machine may run theirs
         self.assertNotIn(str(self.path / "kit"), subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout)
@@ -620,11 +588,11 @@ class Scripts(unittest.TestCase):
         for wrong, found in (("xtime", f"mpas {state(1)} xtime: not the time of the plan"), ("variable", f"cppmpas {state(0)} cldfrac: missing"),
                              ("precision", "rho: float32"), ("time", "not the files of the plan")):
             with self.subTest(wrong):
-                code, log = self.large_session("x480b", WRONG=wrong, PACE="0.05")
+                code, log = self.large_session("x480", WRONG=wrong, PACE="0.05")
                 self.assertEqual(code, 1, log)
                 self.assertIn(found, log)
                 self.assertNotIn("every file the same (", log)
-                self.assertEqual(len(list((self.path / "work" / "double1").glob("state.*.nc"))), 4)
+                self.assertEqual(len(list((self.path / "work" / "x480" / "double1").glob("state.*.nc"))), 2)
                 for name in ("kit", "bin", "work", "results"):
                     shutil.rmtree(self.path / name)
 
@@ -654,7 +622,7 @@ class Scripts(unittest.TestCase):
         code, log = self.large_session("x480pa", meanwhile=for_ever, PACE="0.05", EVIDENCE_RETRY_SECONDS="0.5")
         self.assertEqual(code, 1, log)
         self.assertEqual([x for x in self.order(log) if x.endswith("-")], ["init_single-", "mpas_single4-", "cppmpas_single4-", "mpas_single1-", "cppmpas_single1-"])
-        self.assertRegex(log, r"ALL OF x480pa: 1 of 2 parts .*EVIDENCE MISSING comparison of single4")
+        self.assertRegex(log, r"ALL OF x480pa: 1 of 2 parts .*x480s: single4: ")
         self.assertEqual(len(list((self.path / "work" / "x480s").glob("**/state.*.nc"))), 6)
         self.assertRegex((self.path / "results" / "KEPT").read_text(), r"GiB x480s/single4\n.*GiB x480s/single4/cppmpas\n")
         block.unlink()
@@ -666,16 +634,16 @@ class Scripts(unittest.TestCase):
         self.assertEqual(list((self.path / "work").glob("**/state.*.nc")), [])
 
     def test_large_cut_off(self):
-        """The session is killed while it compares: `again` finishes that pair and says that the other part never ran."""
+        """The session is killed after the first file of a comparison: `again` finishes that pair and says that the other part never ran."""
         def cut(process, seen):
-            record = self.path / "work" / "x480s" / "single4" / "cppmpas_single4.done.json"  # written just after the line `ended`
-            self.until(lambda: record.is_file() or process.poll() is not None)
+            seen(f"single4 {state(0)}: the same")
             process.kill()
+            self.assertFalse((self.path / "results" / "x480s" / "single4.json").exists())
         self.large_session("x480pa", meanwhile=cut, PACE="0.05")
         done = self.again()
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
         self.assertRegex(done.stdout, r"session x480s: every file the same \(3 of 3")
-        self.assertRegex(done.stdout, r"ALL OF x480pa: 1 of 2 parts .*NOT COMPLETE OR DIFFERENT; x480s1: .*single1 has no comparison")
+        self.assertRegex(done.stdout, r"ALL OF x480pa: 1 of 2 parts .*NOT COMPLETE OR DIFFERENT; x480s1: .*single1: no comparison")
         self.assertIn("single1: not compared, there is no record that these ended well: mpas_single1, cppmpas_single1", done.stdout)
 
     def test_large_late_guard(self):
@@ -686,8 +654,110 @@ class Scripts(unittest.TestCase):
         self.assertEqual([json.loads((results / "x480cp" / f"{r}.json").read_text())["status"] for r in ("double1", "single1")], ["same", "same"])
         self.assertIn("cppmpas_double4: stopped by the memory guard", log)
         self.assertTrue(all((results / part / "GUARD").exists() for part in ("x480cp", "x480ml")))
-        self.assertRegex(self.verdicts()[0], r"x480cp: not complete .*double4 has no comparison, memory guard.*\(8 of 34 ")
+        self.assertRegex(self.verdicts()[0], r"x480cp: not complete .*memory guard, double4: no comparison.*\(8 of 34 ")
         self.assertRegex(log, r"mpas_double4: ended with 0")
+
+    def judged(self, name="x480pa", results=None):
+        """fetch.sh's question about a copy, without the libraries that only the machine has."""
+        return subprocess.run([sys.executable, "-S", str(CI / "large" / "inventory.py"), name, str(results or self.path / "results")], capture_output=True, text=True,
+                              env={**os.environ, "STAND_IN_CELLS": "4"})
+
+    def test_large_evidence_lost(self):
+        """After a complete session: whatever is lost or exchanged in the results, neither `again` nor the question about a copy says complete."""
+        code, log = self.large_session("x480pb", PACE="0.02")
+        self.assertEqual((code, self.judged("x480pb").returncode), (0, 0), log)
+        results, saved = self.path / "results", self.path / "saved"
+        shutil.copytree(results, saved)
+        part = results / "x480ml"
+
+        def edit(path, change):
+            record = json.loads(path.read_text())
+            change(record)
+            path.write_text(json.dumps(record))
+        cases_of_loss = {
+            "no digests": (lambda: (part / "digests" / "cppmpas_single4.txt").unlink(), False),
+            "all digests": (lambda: (shutil.rmtree(part / "digests"), (part / "digests.txt").unlink()), False),
+            "another precision": (lambda: shutil.copy(part / "double4.json", part / "single4.json"), False),
+            "its digests too": (lambda: [shutil.copy(part / "digests" / f"{p}_double4.txt", part / "digests" / f"{p}_single4.txt") for p in ("mpas", "cppmpas")], False),
+            "both of another precision": (lambda: [(part / "digests" / f"{p}_single4.txt").write_text((part / "digests" / f"{p}_double4.txt").read_text().replace("double4/", "single4/"))
+                                                   for p in ("mpas", "cppmpas")], False),
+            "another part": (lambda: shutil.copy(results / "x480cp" / "double4.json", part / "double4.json"), False),
+            "the library": (lambda: edit(part / "single4.json", lambda r: r["mpas"].update(ranks_with_library=0)), False),
+            "a program": (lambda: edit(part / "single4.json", lambda r: r.pop("cppmpas")), False),
+            "a comparison": (lambda: edit(part / "single4.json", lambda r: r["files"].popitem()), False),
+            "one digest": (lambda: (part / "digests" / "mpas_single4.txt").write_text(re.sub(r"[0-9a-f]{64}\n$", "0" * 64 + "\n", (part / "digests" / "mpas_single4.txt").read_text())), False),
+            "the init's digests": (lambda: (part / "digests" / "init_single.txt").unlink(), True),  # its file is still there
+            "a log": (lambda: (part / "mpas_single4.log").unlink(), True),
+            "the sum": (lambda: (part / "digests.txt").write_text(""), True)}
+        for name, (lose, back) in cases_of_loss.items():
+            with self.subTest(name):
+                shutil.rmtree(results)
+                shutil.copytree(saved, results)
+                lose()
+                done = self.judged("x480pb")
+                self.assertEqual((done.returncode, "session x480cp: every file" in done.stdout), (1, True), done.stdout + done.stderr)
+                self.assertEqual("single4: not every file of the plan was compared" in done.stdout, name == "a comparison", done.stdout)
+                done = self.again()
+                self.assertEqual((done.returncode, "2 of 2 parts" in done.stdout), (0, True) if back else (1, False), done.stdout + done.stderr)
+
+    def test_large_lost_meanwhile(self):
+        """The first part's record goes while the second part runs: the last verdict is made from what is there at the end."""
+        def lose(process, seen):
+            seen("part x480s is over")
+            (self.path / "results" / "x480s" / "single4.json").unlink()
+        code, log = self.large_session("x480pa", meanwhile=lose, PACE="0.3")
+        self.assertEqual((code, self.verdicts()[1][:27]), (1, "x480s1: every file the same"), log)
+        self.assertRegex(log, r"ALL OF x480pa: 1 of 2 parts .*x480s: single4: no comparison")
+
+    def test_large_log_fails(self):
+        """A log that cannot be copied for a while keeps no program from running and no file from being deleted in the end."""
+        block = self.path / "results" / "x480s" / "mpas_single4"  # a file where the directory must be
+
+        def for_a_time(process, seen):
+            self.until(block.parent.is_dir)
+            block.touch()
+            seen("EVIDENCE comparison of single4: failed")
+            self.assertEqual(len(list((self.path / "work" / "x480s").glob("**/state.*.nc"))), 6)
+            block.unlink()
+        code, log = self.large_session("x480pa", meanwhile=for_a_time, PACE="0.05", EVIDENCE_RETRY_SECONDS="2")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(list((self.path / "work").glob("**/state.*.nc")), [])
+        self.assertRegex(log.splitlines()[-1], r"ALL OF x480pa: 2 of 2 parts .*COMPLETE")
+
+    def test_large_init_failed(self):
+        """An initial file that fails is tried again by the next part; what the first attempt left stays, its log with its own part."""
+        code, log = self.large_session("x480pa", PACE="0.05", FAIL_INIT=str(self.path / "once"))
+        self.assertEqual(code, 1, log)
+        self.assertRegex(log, r"ALL OF x480pa: 1 of 2 parts")
+        self.assertTrue((self.path / "work" / "inits" / "x1.2562" / "init_single.failed.x480s").is_dir())
+        self.assertIn("this one fails", (self.path / "results" / "x480s" / "init_single.log").read_text())
+        self.assertNotIn("this one fails", (self.path / "results" / "x480s1" / "init_single.log").read_text())
+
+    def test_large_scheduler_fails(self):
+        """The scheduler of a part breaks while a program runs: the program ends before the next part begins."""
+        sys.path.insert(0, str(CI / "large"))
+        self.addCleanup(sys.path.remove, str(CI / "large"))
+        import large
+        found = []
+
+        def session(name, kit, work, results, inits, evidence):
+            if found:
+                found.append(thread.is_alive())
+                return
+            stop = threading.Event()
+            thread.run = lambda: found.append(stop.wait(20))
+            large.LIVE.append((thread, stop))
+            thread.start()
+            found.append("begun")
+            raise ValueError("broken")
+        thread = threading.Thread(daemon=True)
+        for name, value in (("session", session), ("TOP", [self.path / "work", self.path / "results"]), ("LIVE", [])):
+            self.addCleanup(setattr, large, name, getattr(large, name))
+            setattr(large, name, value)
+        for name in ("work", "results"):
+            (self.path / name).mkdir()
+        self.assertEqual(large.parts("x480pa", None, *large.TOP), 1)
+        self.assertEqual(sorted(map(str, found)), ["False", "True", "begun"])
 
     def test_large_init_ranks(self):
         """The switch for init_atmosphere_model on several ranks: it gets the partition; ranks without one are refused."""
@@ -699,24 +769,27 @@ class Scripts(unittest.TestCase):
         self.assertEqual((code, "the kit has no x1.2562.graph.info.part.5" in log), (1, True), log)
 
     def test_large_different(self):
-        code, log = self.large_session("x480b", DIFFERENT="1")
+        code, log = self.large_session("x480", DIFFERENT="1")
         self.assertEqual(code, 1, log)
-        self.assertIn(f"double1 {state(3)}: DIFFERENT DATA-DIFF", log)
-        self.assertEqual(len(list((self.path / "work" / "double1").glob("state.*.nc"))), 4)
+        self.assertIn(f"double1 {state(1)}: DIFFERENT DATA-DIFF", log)
+        self.assertEqual(len(list((self.path / "work" / "x480" / "double1").glob("state.*.nc"))), 2)
 
     def test_large_extra(self):
         """A file that only CPPMPAS wrote is a difference, and nothing is deleted."""
-        code, log = self.large_session("x480b", EXTRA="1", PACE="0.1")
-        self.assertEqual(code, 1, log)
-        self.assertIn("cppmpas state.99.nc: not expected", log)
-        self.assertGreater(len(list((self.path / "work" / "double1").glob("state.*.nc"))), 0)
+        for extra in ("1", "empty"):
+            code, log = self.large_session("x480", EXTRA=extra, PACE="0.1")
+            self.assertEqual(code, 1, log)
+            self.assertIn("cppmpas state.99.nc: not expected", log)
+            self.assertGreater(len(list((self.path / "work" / "x480" / "double1").glob("state.*.nc"))), 0)
+            for name in ("kit", "bin", "work", "results"):
+                shutil.rmtree(self.path / name)
 
     def test_large_failed(self):
-        code, log = self.large_session("x480b", FAIL="double4")
+        code, log = self.large_session("x480", FAIL="double4")
         self.assertEqual(code, 1, log)
         self.assertIn("cppmpas_double4: not run", log)
-        self.assertNotIn(f"double4/{state(1)}", (self.path / "results" / "digests.txt").read_text())  # it may be cut off
-        self.assertIn(f"double4/{state(0)}", (self.path / "results" / "digests.txt").read_text())
+        self.assertNotIn(f"double4/{state(1)}", (self.path / "results" / "x480" / "digests.txt").read_text())  # it may be cut off
+        self.assertIn(f"double4/{state(0)}", (self.path / "results" / "x480" / "digests.txt").read_text())
 
     def test_large_preload(self):
         """The library of each precision defines what MPAS's programs of that precision call (their calls as read from mpas-8.4.2-*-7be24aab...)."""
@@ -789,8 +862,9 @@ case "$1" in
 create) id=c$$; mkdir "$id"; echo "$id" ;;
 start) echo x >> ../kit/results/session.log
     setsid bash -c 'sleep "$2"; [ -e "$1/code" ] || echo "${CODE:-0}" > "$1/code"' _ "$2" "$LASTS" > /dev/null 2>&1 < /dev/null & echo $! > "$2/pid" ;;
-inspect) [ -d "$4" ] || { echo "Error: No such object: $4" >&2; exit 1; }
-    case "$3" in *Running*) [ -e "$4/code" ] && echo false || echo true ;; *) cat "$4/code" ;; esac ;;
+inspect) [ ! -e no_docker ] || { echo "dial unix /run/docker.sock: connect: no such file or directory (no such host)" >&2; exit 1; }
+    [ -d "$4" ] || { echo "Error: No such object: $4" >&2; exit 1; }
+    case "$3" in *Running*) [ -e "$4/code" ] && echo "false $(cat "$4/code")" || echo "true 0" ;; *) cat "$4/code" ;; esac ;;
 kill) echo "$2" >> killed; end "$2" 137; kill -KILL -- "-$(cat "$2/pid")" 2> /dev/null ;;
 rm) mv "$2" "gone.$2" ;;
 esac
@@ -892,7 +966,54 @@ exit 0
         begin = time.monotonic()
         self.assertEqual(running.wait(30), 6)
         self.assertTrue(3 <= time.monotonic() - begin <= 12)
-        self.assertEqual(self.shell("timeout 3 bash run.sh limit 60").returncode, 124)  # nothing runs: never `taken`
+        end = file.read_text()
+        done = self.shell("bash run.sh limit 60")  # nothing runs: never `taken`, and nothing is written
+        self.assertEqual((done.returncode, "NOT TAKEN" in done.stderr, file.read_text()), (1, True, end))
+
+    def test_large_run_limit_early(self):
+        """The limit holds while the kit is prepared, and can be moved then; one that cannot be written ends the start before any container."""
+        machine = self.machine()
+        (machine / "bin" / "zstd").write_text(f"#!/bin/bash\nsleep 6\nexec {shutil.which('zstd')} \"$@\"\n")
+        (machine / "bin" / "zstd").chmod(0o755)
+        begin = time.monotonic()
+        self.assertEqual(self.shell("bash run.sh x480; c=$?; rm -rf results work kit; exit $c", LIMIT_SECONDS="2").returncode, 6)
+        self.assertLess(time.monotonic() - begin, 5)
+        running = self.start(LIMIT_SECONDS="4")
+        self.until(lambda: " preparing;" in self.status())
+        self.assertEqual(self.shell("bash run.sh limit 50").returncode, 0)
+        self.assertEqual(running.wait(30), 0)
+        self.shell("rm -rf results work kit LIMIT_END; mkdir LIMIT_END")
+        done = self.shell("bash run.sh x480")
+        self.assertEqual((done.returncode, "LIMIT_END cannot be written" in done.stdout), (3, True), done.stdout)
+        self.assertEqual(len(list((self.path / "dockers").glob("c*"))), 0)
+
+    def test_large_run_launcher_lost(self):
+        """run.sh itself is killed, its container lives: a second start is refused and ends nothing; when it is over, `again` has the results."""
+        self.machine()
+        running = self.start(LASTS="8")
+        self.until(lambda: " running;" in self.status())
+        running.kill()
+        running.wait()
+        name = (self.path / "lock" / "container").read_text().strip()
+        for command in ("x480", "x480 again"):
+            self.assertEqual(self.shell(f"bash run.sh {command}").returncode, 3)
+        self.assertFalse((self.path / "dockers" / "killed").exists())
+        self.until((self.path / "dockers" / name / "code").exists, 20)
+        self.shell(f"rm -r {self.path / 'lock'}")  # as the refusal says
+        self.assertEqual(self.shell("bash run.sh x480 again").returncode, 0)
+
+    def test_large_run_docker_silent(self):
+        """Docker does not answer for a while, and its error speaks of something that is not there: the container goes on and is not killed."""
+        machine = self.machine()
+        running = self.start(LASTS="9")
+        self.until(lambda: " running;" in self.status())
+        (self.path / "dockers" / "no_docker").touch()
+        self.until(lambda: "Docker does not answer" in (machine / "results" / "run.log").read_text())
+        time.sleep(2)
+        self.assertIsNone(running.poll())
+        (self.path / "dockers" / "no_docker").unlink()
+        self.assertEqual(running.wait(30), 0)
+        self.assertFalse((self.path / "dockers" / "killed").exists())
 
     def test_large_run_killed(self):
         """The container is ended from outside, or run.sh by a signal: only this start's container goes, and STATUS says it."""
@@ -908,6 +1029,7 @@ exit 0
         self.assertIn("run.sh x480 again", (machine / "results" / "run.log").read_text())
         done = self.shell("bash run.sh x480 again")
         self.assertEqual((done.returncode, "ended with 0" in self.status()), (0, True), done.stdout + done.stderr)
+        self.assertIn("ended with 8; ", next((machine / "results").glob("STATUS.before.*")).read_text())
         self.shell("rm -r results work kit")
         running = self.start(LASTS="60")
         self.until(lambda: " running;" in self.status())
@@ -924,11 +1046,22 @@ exit 0
         (machine / "bin" / "sudo").write_text('#!/bin/bash\nshift\nexec "$@"\n')
         (machine / "bin" / "ssh_here").write_text(f"""#!/bin/bash
 [ ! -e {away} ] || exit 255
+[ ! -e {self.path}/nosum ] || [[ "$2" != *" sum "* ]] || exit 255
 cd {self.path}; [ ! -e {self.path}/flip ] || {{ bash -c "$2" | sed s/twotwo/twoTwo/; exit 0; }}
 [ ! -e {self.path}/cut ] || {{ bash -c "$2" | head -c 5000; exit 0; }}
 exec bash -c "$2"
 """)
-        for name in ("sudo", "ssh_here"):
+        # cp on the machine: loses a file, or the session ends while it copies
+        (machine / "bin" / "cp").write_text(f"""#!/bin/bash
+if [ "$1" = -a ] && [ -e {self.path}/lose ]; then {shutil.which('cp')} "$@"; rm "$3/a"; exit 1; fi
+if [ "$1" = -a ] && [ -e {self.path}/late ]; then {shutil.which('cp')} "$@"; echo "x480 ended with 1; limit 1" | tee kit/results/STATUS > "$3/STATUS"; exit 0; fi
+exec {shutil.which('cp')} "$@"
+""")
+        (machine / "bin" / "mv").write_text(f"""#!/bin/bash
+[ ! -e {self.path}/stuck ] || [[ "$1" != *.incoming ]] || exit 1
+exec {shutil.which('mv')} "$@"
+""")
+        for name in ("sudo", "ssh_here", "cp", "mv"):
             (machine / "bin" / name).chmod(0o755)
         here = self.path / "here"
         fetch = lambda what, *more: self.shell(f"bash {CI / 'large' / 'fetch.sh'} {what} machine {here} {' '.join(more)}", SSH="ssh_here", EVERY="1", AGAIN="1")
@@ -941,14 +1074,21 @@ exec bash -c "$2"
         (results / "STATUS").write_text("x480 running; limit 1\n")
         self.assertEqual(fetch("once").returncode, 0)
         (results / "a").write_text("two" * 9000)
-        for trouble in (away, self.path / "cut", self.path / "flip"):
+        for trouble in (away, self.path / "cut", self.path / "flip", self.path / "lose", self.path / "stuck"):
             trouble.touch()
             done = fetch("once")
             self.assertEqual((done.returncode, (here / "results" / "a").read_text()), (1, "one"), done.stdout)
             trouble.unlink()
+        (self.path / "late").touch()  # the end comes during the copy: the copy does not say so, the next one does
+        self.assertEqual(fetch("once").returncode, 0)
+        self.assertEqual((here / "results" / "STATUS").read_text(), "x480 running; limit 1\n")
+        (self.path / "late").unlink()
+        (results / "STATUS").write_text("T x480 ended with 0; limit 1\n")  # but there is no evidence at all
+        done = fetch("once")
+        self.assertEqual((done.returncode, "DO NOT DELETE" in done.stdout, (here / "results" / "STATUS").read_text()), (1, True, "x480 running; limit 1\n"), done.stdout)
         away.touch()
         threading.Timer(3, away.unlink).start()
-        (results / "STATUS").write_text("x480 ended with 1; limit 1\n")
+        (results / "STATUS").write_text("T x480 ended with 1; limit 1\n")
         (results / "KEPT").write_text("0.01 GiB x480s/single4\n")
         done = fetch("mirror")
         self.assertEqual((done.returncode, "NOT RECEIVED" in done.stdout, "ARE KEPT THERE" in done.stdout), (0, True, True), done.stdout + done.stderr)
@@ -962,6 +1102,14 @@ exec bash -c "$2"
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         for name in (state(0), f"cppmpas/{state(0)}"):
             self.assertEqual((here / "work" / "x480s" / "single4" / name).read_bytes(), (run / name).read_bytes())
+        (here / "work" / "x480s" / "single4" / state(0)).write_bytes(b"x" * 20000)  # of an earlier machine, or damaged
+        done = fetch("kept", "x480s/single4")
+        self.assertEqual((done.returncode, "has other bytes" in done.stdout), (0, True), done.stdout + done.stderr)
+        self.assertEqual((here / "work" / "x480s" / "single4" / state(0)).read_bytes(), (run / state(0)).read_bytes())
+        (self.path / "nosum").touch()  # what cannot be checked now is neither right nor deleted
+        done = fetch("kept", "x480s/single4")
+        self.assertEqual((done.returncode, "right" in done.stdout), (1, False))
+        self.assertTrue((here / "work" / "x480s" / "single4" / state(0)).is_file())
         self.assertEqual(list(machine.glob("snapshot.*[!h]")), [])
 
     def test_too_late(self):

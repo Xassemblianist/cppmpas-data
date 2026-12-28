@@ -14,8 +14,20 @@ case ${1:-} in
     '')
         copy=$(mktemp -d "$here/snapshot.XXXXXX")
         trap 'rm -rf "$copy"' EXIT
-        mkdir "$copy/results"
-        [ ! -d "$here/results" ] || cp -a "$here/results/." "$copy/results/" 2> /dev/null || true  # a file may be renamed meanwhile; the next copy has it
+        # STATUS first: run.sh writes its last one when all else is there, so a copy that says `ended` has the rest. Whole or an error: a file may be
+        # renamed meanwhile, so it is tried again.
+        for n in 1 2 3 4 5; do
+            rm -rf "$copy/results" "$copy/STATUS"; mkdir "$copy/results"
+            [ -d "$here/results" ] || break
+            [ ! -e "$here/results/STATUS" ] || cp "$here/results/STATUS" "$copy/STATUS"
+            if cp -a "$here/results/." "$copy/results/"; then
+                rm -f "$copy/results/STATUS"
+                [ ! -e "$copy/STATUS" ] || mv "$copy/STATUS" "$copy/results/STATUS"
+                break
+            fi
+            [ "$n" -lt 5 ] || { echo "results could not be copied" >&2; exit 1; }
+            sleep 1
+        done
         cd "$copy/results"
         find . -type f ! -name MANIFEST ! -name '*.new' -print0 | sort -z | xargs -0 -r sha256sum > ../MANIFEST
         mv ../MANIFEST MANIFEST
