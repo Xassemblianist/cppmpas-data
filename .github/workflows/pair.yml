@@ -23,7 +23,7 @@ on:
         type: string
         default: ''
       jobs:
-        description: 'ci/pair/plan.py: JSON list of {"id", "flavour", "vendor", "cases", "minutes"}'
+        description: 'ci/pair/plan.py: JSON list of {"id", "flavour", "vendor", "cases", "minutes", "number"}'
         type: string
         required: true
       archive_cases:
