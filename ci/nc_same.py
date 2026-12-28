@@ -35,9 +35,10 @@ def global_attributes(dataset):
     for name in dataset.ncattrs():
         value = dataset.getncattr(name)
         if name == "file_id":
-            if not (isinstance(value, str) and RANDOM_ID.fullmatch(value)):
-                raise ValueError(f"Unexpected file_id {value!r}")
-            value = "<random>"
+            if value != "icosahedron":  # ci/rg12/icosahedron.py's constant, compared as it is
+                if not (isinstance(value, str) and RANDOM_ID.fullmatch(value)):
+                    raise ValueError(f"Unexpected file_id {value!r}")
+                value = "<random>"
         elif name == "parent_id" and isinstance(value, str):
             lines = value.split("\n")
             for i, line in enumerate(lines[:-1]):
