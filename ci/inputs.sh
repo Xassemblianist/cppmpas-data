@@ -32,9 +32,9 @@ case "$mode" in
                 RGVRH|RGCPVRH) ids=(RG RGVR GEOG) ;;
                 RGDT20|RGDT20P4|RGCPDT20P4|RGPOMP2|RGPOPP2|RGPOMP4|RGPOM|RGPOP) ids=(RG) ;;
                 RGNM|RGCPNM|RGLOG|RGMPTH|RGNL127|RGCPNL127|RGDAC|RGCPDAC|RGSTP|RGDUR|RGRAY|RGRAY2|RGCAMD|RGCAMD8|RGPDF) ids=(RG) ;;
-                RGLUS) ids=(RG RGL) ;;
+                RGLUS|RGLRK3) ids=(RG RGL) ;;
                 RGUGWPP4) ids=(RG UGWP) ;;
-                SCNM|SCMIX|SCRK3) ids=(SC) ;;
+                SCNM|SCMIX|SCRK3|SCMPT|SCBUK) ids=(SC) ;;
                 MWRK3) ids=(MW) ;;
                 RGTHAS15|RGTHADT20|RGCPKFDT4|RGCPKFDT20) ids=(RG) ;;
                 RGTHA120|RGCPTHA120) ids=(RG RG120) ;;

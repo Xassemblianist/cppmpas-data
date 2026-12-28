@@ -2312,7 +2312,8 @@ NO_STEPS_CASES += tuple(SHORT_ENDS)
 PARALLEL_CASES["RGUGWPP4"], CASES["RGUGWPP4"] = ("RGUGWP", 4), CASES["RGUGWP"]
 # Options outside the references' sets (ci/rgone/README.md): of &damping, each with the option its line follows; the transport by
 # config_positive_definite; the third-order Runge-Kutta scheme
-for _case, _base in {"RGRAY": "RGN", "RGRAY2": "RGN", "RGCAMD": "RGN", "RGCAMD8": "RGN", "RGPDF": "RGN", "MWRK3": "MW", "SCRK3": "SC"}.items():
+for _case, _base in {"RGRAY": "RGN", "RGRAY2": "RGN", "RGCAMD": "RGN", "RGCAMD8": "RGN", "RGPDF": "RGN", "MWRK3": "MW", "SCRK3": "SC",
+                     "RGLRK3": "RGDYL", "SCMPT": "SC", "SCBUK": "SC"}.items():
     if _case in CASES or _case in PARTITION_DIR_CASES:
         raise ValueError(f"{_case} is already a case")
     same_set_up(_case, _base)
@@ -2325,6 +2326,12 @@ DAMPING_CASES = {
 }
 DYN_CASES["RGPDF"] = (("config_monotonic", "false"), ("config_positive_definite", "true"))
 IDEAL_OPTIONS.update({case: ("config_time_integration_order", "3") for case in ("MWRK3", "SCRK3")})
+DYN_CASES["RGLRK3"], LBC_CASES["RGLRK3"] = (("config_time_integration_order", "3"),), LBC_CASES["RGDYL"]
+# options of &physics with Kessler's microphysics alone, each with the option its line follows
+IDEAL_PHYSICS = {
+    "SCMPT": (("config_microphysics_top", "8000.0", "config_microp_scheme"),),
+    "SCBUK": (("config_bucket_update", "'00:05:00'", None), ("config_bucket_rainnc", "0.1", "config_bucket_update")),
+}
 
 
 def stage_rg(case, downloads, package):
@@ -2622,6 +2629,12 @@ def stage_package(case, downloads, package):
         key, value = IDEAL_OPTIONS[case]
         text = path.read_text()
         path.write_text(set_nml(text, key, value) if assignment(text, key) else add_nml(text, "config_horiz_mixing", key, value))
+    if case in IDEAL_PHYSICS:
+        path = package / "namelist.atmosphere"
+        text = path.read_text()
+        for key, value, after in IDEAL_PHYSICS[case]:
+            text = add_nml(text, after, key, value) if after else set_nml(text, key, value)
+        path.write_text(text)
     if case in SC_LEVEL_CASES:
         path = package / "namelist.init_atmosphere"
         path.write_text(set_nml(path.read_text(), "config_nvertlevels", str(SC_LEVEL_CASES[case])))

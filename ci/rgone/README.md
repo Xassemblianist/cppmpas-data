@@ -1,5 +1,5 @@
 # RGNM, RGCPNM, SCNM, SCMIX, RGLUS, RGLOG, RGSTP, RGDUR, RGMPTH, RGNL127, RGCPNL127, RGDAC, RGCPDAC, RGUGWPP4,
-RGRAY, RGRAY2, RGCAMD, RGCAMD8, RGPDF, MWRK3, SCRK3
+RGRAY, RGRAY2, RGCAMD, RGCAMD8, RGPDF, MWRK3, SCRK3, RGLRK3, SCMPT, SCBUK
 
 One change each to a case that has been run. Not run yet.
 
@@ -21,6 +21,9 @@ One change each to a case that has been run. Not run yet.
 | RGCAMD8 | RGN | the same with `config_number_cam_damping_levels = 8` | the same in 8 levels |
 | RGPDF | RGN | `config_monotonic = false`, `config_positive_definite = true` | the monotonic transport by the second option, with `rqvdynten` = 0 (`mpas_atm_time_integration.F:2782-2786`, 3044) |
 | MWRK3, SCRK3 | MW, SC | `config_time_integration_order = 3` | the first Runge-Kutta step of a third, in one acoustic step, and the implicit coefficients made again (`mpas_atm_time_integration.F:2066-2078`, 2210-2223) |
+| RGLRK3 | RGL, with RGDYL's phases | the same | the lateral boundaries at a third of the step (2329-2332, 2451-2468, 2704) and the split transport's density weight of a third (4752) |
+| SCMPT | SC | `config_microphysics_top = 8000.0` | Kessler's `qc`, `qr` and `rt_diabatic_tend` set to 0 above it (`mpas_atmphys_interface.F:938-946`) |
+| SCBUK | SC | `config_bucket_update = '00:05:00'`, `config_bucket_rainnc = 0.1` | nothing: without a convection scheme `l_acrain` stays false (`mpas_atmphys_manager.F:344`, 709), so `rainnc` passes 0.1 mm and `i_rainnc` stays 0 |
 
 RGLUS at 360 s, its first form, is no reference: MPAS 8.4.2 fails (runs 52366004973 and 52366023255, exit status 139 in the longwave radiation at 01:00). The
 largest wind grows from 80 m/s to 68,000 m/s in the ten steps before it. RGL's dynamics take steps of 720 / 3 = 240 s on this mesh (97 to 127 km); without the
