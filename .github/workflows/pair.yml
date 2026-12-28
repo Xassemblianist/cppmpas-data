@@ -34,6 +34,10 @@ on:
         description: 'CASE:PHASE/FILE:VARIABLE:RECORD, one flipped bit that the comparison must find'
         type: string
         default: ''
+      expect:
+        description: 'A replay, both sides kept: CASE:dbl|sgl:SHA256 of the accepted manifest, ...'
+        type: string
+        default: ''
       max_parallel:
         description: Jobs at once
         type: number
@@ -78,7 +82,7 @@ jobs:
     timeout-minutes: ${{ matrix.job.minutes }}
     permissions:
       actions: read
-      contents: write  # for archive_cases only; the container of the runs has neither the token nor a network
+      contents: write  # the archives; the containers of the runs have neither the token nor a network
     env:
       FLAVOUR: ${{ matrix.job.flavour }}
       CPU_VENDOR: ${{ matrix.job.vendor }}
@@ -86,7 +90,8 @@ jobs:
       JOB_MINUTES: ${{ matrix.job.minutes }}
       CPPMPAS_COMMIT: ${{ inputs.cppmpas_commit }}
       ARCHIVE_CASES: ${{ inputs.archive_cases }}
-      ARCHIVE_NUMBER: ${{ inputs.archive_cases != '' && matrix.job.number || '' }}
+      ARCHIVE_NUMBER: ${{ matrix.job.number }}
+      EXPECT: ${{ inputs.expect }}
       PLANT: ${{ inputs.plant }}
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -95,6 +100,9 @@ jobs:
           persist-credentials: false
       - run: mkdir .ci-work && gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name cppmpas --dir .ci-work
       - run: bash ci/pair/host.sh run
+      - name: Archives as mpasref
+        if: always()
+        run: bash ci/pair/host.sh archive
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -112,6 +120,19 @@ jobs:
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 14
-      - name: Archive as mpasref
-        if: always() && inputs.archive_cases != ''
-        run: '[[ ! -d .ci-work/archive ]] || bash ci/pair/host.sh archive'
+  collect:
+    needs: run
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      JOBS: ${{ inputs.jobs }}
+      PLANT: ${{ inputs.plant }}
+      RUN_ID: ${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'pair-*' --dir results
+      - run: python3 ci/pair/accept.py collect "$JOBS" results
