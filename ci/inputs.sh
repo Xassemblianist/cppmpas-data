@@ -17,6 +17,7 @@ case "$mode" in
         for id in "$@"; do
             case "$id" in  # an option set on 48 ranks (SET_CASES) reads its one-rank case's inputs
                 RGNP48|RGCPNP48|RGNL41P48|RGCPNL41P48|SCP48) ;;
+                RGV48P48) id=RGV48B ;;  # with the published static file
                 *P48) id=${id%P48} ;;
             esac
             case "$id" in
@@ -60,9 +61,9 @@ case "$mode" in
                 RGVRHR|RGCPVRHR) ids=(RG RGVR GEOG) ;;
                 RGLF30|RGLF30I|RGCPLF30|RGCPLF30I) ids=(RG RGL RG30) ;;
                 RGLF15|RGLF15I|RGCPLF15|RGCPLF15I) ids=(RG RGL RG15) ;;
-                RGLSTR|RGCPLSTR|RGCPLP2) ids=(RG RGL) ;;
+                RGLSTR|RGCPLSTR|RGCPLP2|RGCPLRP2) ids=(RG RGL) ;;
                 RGPOM480|RGPOP480) ids=(RG RG480) ;;
-                RGYEV48|RGCPYEV48|RGPOMV48|RGPOPV48) ids=(RG RGV48); static=true ;;
+                RGYEV48|RGCPYEV48|RGPOMV48|RGPOPV48|RGV48B) ids=(RG RGV48); static=true ;;
                 RGIAUS15|RGIAUDT20) ids=(RG RGL) ;;
                 RGCPTHAGS15|RGCPTHAGDT20|RGTHAGP2) ids=(RG GOCART) ;;
                 JW642|JW642L41|JW642DT) ids=(JW RG480) ;;

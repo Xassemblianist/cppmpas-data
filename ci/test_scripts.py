@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -126,7 +127,11 @@ class Scripts(unittest.TestCase):
         with self.assertRaises(ValueError):
             cases.parse_cases("RG30 RG480")
         self.assertEqual(cases.parse_cases("RGRE12C"), ["RGRE12C"])
-        self.assertEqual(set(cases.DISK_GIB), set(cases.ONE_TRIAL_CASES))
+        # one trial goes with a job of its own, but for the sets on 48 ranks: they are small, several share a job
+        sets = {*cases.SET_CASES, *cases.MORE_SETS} - {"RGNMPP48"}
+        self.assertEqual(set(cases.DISK_GIB) | sets, set(cases.ONE_TRIAL_CASES))
+        self.assertFalse(sets & set(cases.DISK_GIB))
+        self.assertEqual(cases.parse_cases("RGKFP48 RGOFFP48"), ["RGKFP48", "RGOFFP48"])
 
     def test_icosahedron(self):
         sys.path.insert(0, str(CI / "rg12"))
@@ -655,6 +660,8 @@ class Scripts(unittest.TestCase):
             if case in cases.RG_CASES:
                 self.assertEqual([case in t for t in (cases.CP_CASES, cases.THOMPSON_CASES)], [case.startswith("RGCP")] * 2, case)
         for case, start in cases.START_CASES.items():
+            if case in cases.SET_FORMS:
+                continue
             self.assertEqual(cases.RG_MET_NAMES[case], f"FILE:{start[:13]}")
             begin = datetime.strptime(start, "%Y-%m-%d_%H:%M:%S")
             forecast = timedelta(seconds=cases.LONG_CASES[case][0])
@@ -818,6 +825,25 @@ class Scripts(unittest.TestCase):
             self.assertTrue(set(cases.SET_EVIDENCE.get(case, ("suite",))), case)
             if short in cases.RESTART_CASES and short in cases.FORECAST_RESTART_SECONDS and short in cases.LONG_CASES:
                 self.assertEqual(cases.FORECAST_RESTART_SECONDS[short] + cases.RESTART_CASES[short][0], cases.LONG_CASES[short][0], case)
+            self.assertEqual(case in cases.ONE_TRIAL_CASES, case != "RGNMPP48", case)
+            self.assertEqual(short in cases.SET_FORMS, base not in cases.SET_KEPT, case)
+        for short, base in cases.SET_FORMS.items():
+            dt, (forecast, _), first = cases.set_step(base), cases.LONG_CASES[short], cases.FORECAST_RESTART_SECONDS[short]
+            self.assertEqual((forecast % dt, first % dt, short in cases.RESTART_CASES), (0, 0, base in cases.RESTART_CASES), short)
+            self.assertGreaterEqual(forecast // dt, 12, short)
+            if short in cases.RESTART_CASES:
+                self.assertEqual(first + cases.RESTART_CASES[short][0], forecast, short)
+            if short in cases.START_CASES:  # midnight is in the forecast and in the restarted run
+                start = datetime.strptime(cases.START_CASES[short], "%Y-%m-%d_%H:%M:%S")
+                midnight = datetime(start.year, start.month, start.day) + timedelta(days=1)
+                self.assertTrue(start + timedelta(seconds=first) < midnight < start + timedelta(seconds=forecast), short)
+            if short in cases.SFC_CASES:
+                every, files = cases.SFC_CASES[short]
+                self.assertEqual(files[0][1][4:], cases.START_CASES.get(short, "2026-10-12_00")[:13], short)
+                self.assertGreater(every * len(files), forecast, short)
+        # a second call of hourly physics after the restart
+        for base in ("RGCPIV", "RGCPIVA", "RGCPIVB", "RGIVDY", "RGCPIVDY", "RGIV", "RGIVB"):
+            self.assertGreater(cases.RESTART_CASES[f"{base}SHORT"][0], 5400 if base == "RGIVB" else 3600, base)
         self.assertEqual(len(cases.MORE_SETS), 14)
         for case in cases.MORE_SETS:
             blocks = cases.SIZED_PARTITIONS.get(case) or cases.SIZED_PARTITIONS[cases.STREAMS_CASES[case]]
@@ -854,6 +880,27 @@ class Scripts(unittest.TestCase):
         with nc.Dataset(paths[2], "a") as data:
             data["sst"][0, 0], data["i_rainc"][0] = 3.0, 4.0
         cases.validate_set(self.path, {**plan, "set_evidence": ["sst", "buckets"]})
+
+        # the form of 12 steps: the state after step 10 is the forecast's, and both runs must have passed midnight
+        form = {**plan, "state_steps": [1, 2, 10], "restart_run": {"run_seconds": 1}, "restart_template": f"later.{cases.STAMP}.nc"}
+        shutil.rmtree(self.path / "steps")
+        state = self.path / "forecast" / cases.expand(plan["bisection_template"], end)
+        write(state, [end], fields)
+        with self.assertRaisesRegex(ValueError, "did not change"):
+            cases.validate_set(self.path, form)
+        with nc.Dataset(state, "a") as data:
+            data["qv"][0, 1] = 2.0
+        cases.validate_set(self.path, form)
+        for phase, hours in (("forecast", (1, 2)), (cases.RESTART_PHASE, (2,))):
+            for hour in hours:
+                write(self.path / phase / cases.expand(form["restart_template"], START + timedelta(hours=hour)), [START], ["tlag"])
+        lag = lambda phase: self.path / phase / cases.expand(form["restart_template"], START + timedelta(hours=2))
+        for phase in ("forecast", cases.RESTART_PHASE):
+            with self.assertRaisesRegex(ValueError, "did not move"):
+                cases.validate_set(self.path, {**form, "set_evidence": ["tlag"]})
+            with nc.Dataset(lag(phase), "a") as data:
+                data["tlag"][0, 1] = 2.0
+        cases.validate_set(self.path, {**form, "set_evidence": ["tlag"]})
 
     def test_disk_and_vendor_named_for_one_trial_cases(self):
         out = lambda *a: subprocess.run([sys.executable, str(CI / "cases.py"), *a], capture_output=True, text=True, check=True).stdout.strip()

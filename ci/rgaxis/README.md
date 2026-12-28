@@ -12,6 +12,7 @@ Definitions: the block of this name in `ci/cases.py`. Mesh x1.10242 unless it sa
 | RGCPTHAGS15, RGCPTHAGDT20 | RGCPTHAG at 15 and 1200 s | those of RGCPTHAS15 and RGCPTHADT20 |
 | RGTHAGP2 | RGTHAG on 2 ranks | RGTHAG's |
 | RGCPLP2 | RGCPL (`ci/rgcpl`, 3,621 cells, 120 km, 720 s) on RGLRP2's two blocks of 1,811 and 1,810 cells: `convection_permitting` on a limited area on 2 ranks | RGCPL's: steps 0-10; 24 h; no restart run |
+| RGCPLRP2 | RGCPLR (RGCPL with a restart) on the same two blocks: the restart of `convection_permitting` on a limited area on 2 ranks | 24 h; a restart run from 09:00, 15 h; two trials |
 | RGCPSTR | RGSTR's output forms (`ci/rgstr`) on RGCPNMP, with RGNMP's 720 s, which the streams' intervals are multiples of | 24 steps; restart from step 12, 24 steps |
 | JW642, JW642L41 | JW on 642 cells (the first cells of x1.2562, `ci/rg12/icosahedron.py`), 26 and 41 levels, 450 s; the package's length scale | JW's: steps 0-10; 48 h |
 | MWNL41 | MW with 41 levels in place of its own number | MW's: steps 0-10; 1 h |
@@ -62,6 +63,7 @@ RGOMLML 6, expected 10). The slower CPU is meant. Sizes: from published archives
 | RGCPTHAGS15, RGCPTHAGDT20 (double only) | 30 | 2.9 |
 | RGTHAGP2 (double only) | 75 | 2.6 |
 | RGCPLP2 (RGCPL on one rank: 24 and 29 in FP64) | 30 / 25 | 0.9 / 0.6 |
+| RGCPLRP2 | 40 / 35 | 1.0 / 0.7 |
 | RGCPSTR | 40 / 35 | 4.9 / 3.4 |
 | RGLSTR, RGCPLSTR | 15, 25 / 15, 25 | 1.8 / 1.3 |
 | RGPOM480, RGPOP480 | 10, 20 / 10, 15 | 0.8 / 0.5 |

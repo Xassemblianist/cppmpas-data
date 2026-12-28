@@ -1612,9 +1612,9 @@ LONG_CASES["SCSED63T"] = (1200, 600)  # 10 steps, the checkpoint at 00:12
 
 # ---- Every option set on 48 ranks (ci/rgsets48/README.md) ----------------------------------------------------------------
 # <case>P48: the option set of a one-rank case with every model run on RGNP48's kind of partition, one block of every size from 1 to 40
-# cells and eight large ones. The one-rank references are long; these run 6 h with the restart from about 03:10, and longer only where
-# the option acts later. SET_RUNS: (forecast, history, checkpoint, restart run) in seconds where that is not so; None: the one-rank case's
-# own runs, because they are short already or the option needs them.
+# cells and eight large ones. One form: a forecast of 12 steps that keeps the state after steps 1, 2 and 10 (OFF_STATES), 10 steps with the
+# suite's own options where these show that the set acted, and a restart run where the one-rank case has one. More steps, or another start, only
+# where the option acts later (SET_STEPS, SET_STARTS). RGNMP ran before this was so and keeps its four phases, SCLES and SCTKE have SC's.
 _SETS = (
     "RGKF", "RGNMP", "RGOV", "RGOFF", "RGTHA", "RGSST", "RGCPKF", "RGCPNMP", "RGCPTHA", "RGCPOV", "RGCPOFF", "RGCPSST", "RGTHAG",
     "RGCPTHAG", "RGIV", "RGCPIV", "RGTDK", "RGCFT", "RGSFC", "RGCAM", "RGRE", "RGMYNN", "RGCPTDK", "RGCPNTK", "RGCPCFT", "RGCPCAM",
@@ -1624,59 +1624,82 @@ _SETS = (
     "RGMYL", "RGMYP", "RGMYM", "RGMYB", "RGMYC", "RGMYT", "RGMY2", *NOAHMP_CASES,
     "RGOVLN", "RGOVLR", "RGOVLM", "RGOVLE", "RGOVLX", "RGOVLEL", "RGOVLXL", "RGMPT", "RGNMIC", "RGGRN",
     "RGXLW", "RGXMP", "RGXLSM", "RGCPXLW", "RGCPXMP", "RGCPXLSM", "SCLES", "SCTKE")
-_DEEP = (174240, 87120, 87120, 87120)  # 48:24, two steps past the second midnight; the restart from 24:12
-_SEA = (64800, 21600, 32400, 32400)  # 18 h: the surface file's 06:00 and, after the restart from 09:00, 12:00
-SET_RUNS = {
-    # the absorptivities every 6 h, at 00:00 and 06:00; the restart must be at such a time
-    **{case: (43200, 10800, 21600, 21600) for case in ("RGCAM", "RGCPCAM")},
-    # the deep-soil temperature changes in the first step after midnight; RGSU<S, D, T>: SST, diurnal cycle, deep soil
-    **{case: _DEEP if "config_deepsoiltemp_update" in on else _SEA for case, on in SURFACE_CASES.items()
-       if "config_deepsoiltemp_update" in on or "config_sst_update" in on},
-    "RGSST": _DEEP, "RGCPSST": _DEEP,
-    "RGGRN": (54000, 10800, 25800, 28200),  # the alarm every 5 h: 05:00, and 12:10 in the run restarted at 07:10
-    "RGIAU": (32400, 10800, 11400, 21000),  # the window of 6 h and what follows it
-    "RGCDBK": None, "RGCPCDBK": None,  # the default bucket sizes: no rain of a few hours fills them
-    "RGIV": (21600, 10800, 12000, 9600)}  # config_dt 1200 s
+# the cases with the phases `steps`, `forecast` and, RGNMP, a restart run: forecast, history, checkpoint, restart run in seconds
+SET_KEPT = {"RGNMP": (21600, 10800, 11520, 10080), "SCLES": (900, 300, 456, 0), "SCTKE": (900, 300, 456, 0)}
+_NIGHT = tuple(case for case, on in SURFACE_CASES.items() if "config_deepsoiltemp_update" in on) + ("RGSST", "RGCPSST")
+_YEAR = ("RGYE", "RGCPYE", "RGCPNMPYE", "RGCAMYE", "RGSSTYE")
+# (steps of the forecast, step the restart run starts from) where it is not (12, 6) at 720 s, (12, 7) at the other steps
+SET_STEPS = {
+    # from 23:00; midnight, when the day's and the year's means are taken, is in both runs
+    **{case: (12, 4) for case in (*_NIGHT, *_YEAR)},
+    # the absorptivities every 6 h; the restart must be at such a time
+    **{case: (42, 36) for case in ("RGCAM", "RGCPCAM")},
+    # the buckets are looked at every 50 minutes: four times, so that 2 mm of rain have fallen somewhere
+    **{case: (20, 10) for case in ("RGOV", "RGCPOV", "RGCDBS", "RGCPCDBS")},
+    "RGGRN": (31, 25),  # the alarm at 05:00
+    "RGIAU": (40, 34),  # the window's end at 06:00 in both runs
+    # hourly calls: a second one after the restart; RGIVB: convection every 90 minutes
+    **{case: (16, 7) for case in ("RGCPIV", "RGCPIVA", "RGCPIVB", "RGIVDY", "RGCPIVDY")}, "RGIVB": (26, 10)}
+SET_STARTS = {**{case: datetime(2026, 10, 11, 23) for case in _NIGHT}, **{case: datetime(2024, 12, 31, 23) for case in _YEAR}}
+SET_SURFACE = 3600  # s between the surface files: RGSST's six-hourly files under hourly names
 _GENERATED = ("rgkf", "rgnmp", "rgov", "rgoff", "rgtha", "rgcft", "rgsfc", "rgtdk", "rgre", "rgsst", "rgcpsst", "rgcpov", "rgcpoff",
               "rgurb")  # the packages with MPAS's generated namelist: config_dt 720 s; the others: 600 s
 SET_CASES = {}
+SET_FORMS = {}  # the one-rank set-up of a case with these lengths, no reference of its own: its case
 _RANK_TABLES = ("PARALLEL_CASES", "STREAMS_CASES", "POOL_RANK_CASES", "DEFAULT_STREAM_CASES", "SINGLE_PARALLEL", "RANK_PARALLEL",
-                "ONE_TRIAL_CASES", "NO_STEPS_CASES", "SET_RUNS", "_SETS", "KF_MESH_CASES", "FIELD_CASES", "SURFACE_PARALLEL")
+                "ONE_TRIAL_CASES", "NO_STEPS_CASES", "STATIC_CASES", "SET_STEPS", "SET_STARTS", "SET_CASES", "SET_FORMS", "SET_KEPT", "_SETS", "_NIGHT", "_YEAR",
+                "KF_MESH_CASES", "FIELD_CASES", "SURFACE_PARALLEL")
+
+
+def set_step(base):
+    """config_dt of a one-rank RG case: its own line, or its package's."""
+    text = (Path(__file__).resolve().parent / RG_PACKAGES[base][0] / "namelist.atmosphere").read_text()
+    return int(float(dict((*INTERVAL_CASES.get(base, ()), *DYN_CASES.get(base, ()))).get("config_dt") or re.search(r"config_dt *= *([0-9.]+)", text)[1]))
+
+
+def set_form(base, lengths=None):
+    """<base>SHORT: the one-rank case with the lengths and the start of its case on 48 ranks; `lengths`: forecast, history, checkpoint, restart run in s."""
+    short = f"{base}SHORT"
+    for name, table in list(globals().items()):
+        if name in _RANK_TABLES or name.strip("_") != name.strip("_").upper() or type(table) not in (dict, tuple) or base not in table:
+            continue
+        if type(table) is dict:
+            table[short] = table[base]
+        else:
+            globals()[name] = table + (short,)
+    if lengths is None:
+        dt = set_step(base)
+        steps, first = SET_STEPS.get(base, (12, 6 if dt == 720 else 7))
+        first = first if base in RESTART_CASES else steps
+        lengths = steps * dt, steps * dt, first * dt, (steps - first) * dt
+        SET_FORMS[short] = base
+    LONG_CASES[short], FORECAST_RESTART_SECONDS[short] = lengths[:2], lengths[2]
+    if base in RESTART_CASES:
+        RESTART_CASES[short] = (lengths[3],) * 3
+    if base in SFC_CASES:
+        start = SET_STARTS.get(base, datetime(2026, 10, 12))
+        SFC_CASES[short] = (SET_SURFACE, tuple((SFC_CASES["RGSST"][1][n][0], f"SST:{start + timedelta(hours=n):%Y-%m-%d_%H}")
+                                               for n in range(lengths[0] // SET_SURFACE + 1)))
+    return short
+
+
+def on_48_ranks(case, base, cells, lengths=None):
+    PARALLEL_CASES[case], CASES[case] = (set_form(base, lengths), 48), CASES[base]
+    SIZED_PARTITIONS[case], SWAP_GIB[case] = every_size(cells), 16
+
+
 for _base in _SETS:
     _case = f"{_base}P48"
-    _run = SET_RUNS.get(_base, (21600, 10800, 11520, 10080) if RG_PACKAGES.get(_base, ("",))[0] in _GENERATED else (21600, 10800, 11400, 10200))
-    if _run and LONG_CASES.get(_base, (0,))[0] > 21600:
-        _short = f"{_base}SHORT"  # the one-rank case with the other lengths: no reference of its own
-        for _name, _table in list(globals().items()):
-            if _name in _RANK_TABLES or _name.strip("_") != _name.strip("_").upper() or type(_table) not in (dict, tuple):
-                continue
-            if _base in _table:
-                if type(_table) is dict:
-                    _table[_short] = _table[_base]
-                else:
-                    globals()[_name] = _table + (_short,)
-        LONG_CASES[_short], FORECAST_RESTART_SECONDS[_short] = _run[:2], _run[2]
-        if _base in RESTART_CASES:
-            RESTART_CASES[_short] = (_run[3],) * 3
-        if _short in SFC_CASES:
-            SFC_CASES[_short] = (SFC_CASES[_base][0], SFC_CASES[_base][1][:_run[0] // SFC_CASES[_base][0] + 1])
-    else:
-        _short = _base
-    PARALLEL_CASES[_case] = (_short, 48)
-    CASES[_case] = CASES[_base]
-    SIZED_PARTITIONS[_case] = every_size(40962 if _base == "RGURB" else 28080 if _base.startswith("SC") else 10242)
-    SWAP_GIB[_case] = 16
+    on_48_ranks(_case, _base, 40962 if _base == "RGURB" else 28080 if _base.startswith("SC") else 10242, SET_KEPT.get(_base))
     SET_CASES[_case] = _base
 # What else CPPMPAS 1.2.2 ran on fewer than 18 cells, with the suites' own options or one change: the year end, steps of 1200 s, a mesh
-# of variable resolution, fields and forms of output streams outside MPAS's defaults. The one-rank cases' own lengths; the year-end runs
-# keep their 49 h, because the year ends after 48 h of them
+# of variable resolution, fields and forms of output streams outside MPAS's defaults. The same form of 12 steps,
+# the year ends from 23:00; the three with other output streams keep their two runs of 24 steps
 MORE_SETS = {f"{base}P48": base for base in ("RGYE", "RGCPYE", "RGCPNMPYE", "RGCAMYE", "RGSSTYE", "RGOVLELYE", "RGDT20", "RGCPDT20", "RGKFDT20",
-                                             "RGCPTHADT20", "RGV48")}
+                                             "RGCPTHADT20")}
 for _case, _base in MORE_SETS.items():
-    PARALLEL_CASES[_case] = (_base, 48)
-    CASES[_case] = CASES[_base]
-    SIZED_PARTITIONS[_case] = every_size(30210 if _base == "RGV48" else 10242)
-    SWAP_GIB[_case] = 16
+    on_48_ranks(_case, _base, 10242)
+MORE_SETS["RGV48P48"] = "RGV48"  # defined where the published static file is (RGV48B below)
 for _case, _base in (("RGPOMP48", "RGNP48"), ("RGPOPP48", "RGCPNP48"), ("RGSTRP48", "RGNMPP48")):
     STREAMS_CASES[_case] = _base
     CASES[_case] = CASES[_base]
@@ -1690,10 +1713,10 @@ SUITE_PHASE = "suite"
 SUITE_EVIDENCE = {"suite", "same"}
 SET_EVIDENCE = {f"{base}P48": ("sounding",) for base in ("RGSND", "RGCPSND", "RGKFSND")}
 SET_EVIDENCE["RGNMICP48"] = ("same",)
-SET_EVIDENCE["RGGRNP48"] = ("vegfra",)
+SET_EVIDENCE["RGGRNP48"] = ("green",)  # vegfra is that of the day: it does not change before midnight
 for _base, _on in {**SURFACE_CASES, "RGSST": tuple(SURFACE_SET.values()), "RGCPSST": tuple(SURFACE_SET.values())}.items():
     SET_EVIDENCE[f"{_base}P48"] = tuple(kind for key, kind in (("config_sstdiurn_update", "suite"), ("config_sst_update", "sst"),
-                                                               ("config_deepsoiltemp_update", "tmn")) if key in _on)
+                                                               ("config_deepsoiltemp_update", "tlag")) if key in _on)
 for _base in ("RGOV", "RGCPOV"):
     SET_EVIDENCE[f"{_base}P48"] = ("suite", "buckets")
 for _base in ("RGCDBS", "RGCPCDBS"):
@@ -2165,8 +2188,9 @@ for _case, _dt in (("RGIAUS15", "15.0"), ("RGIAUDT20", "1200.0")):
 GOCART_CASES += ("RGCPTHAGS15", "RGCPTHAGDT20")
 PARALLEL_CASES["RGTHAGP2"], CASES["RGTHAGP2"] = ("RGTHAG", 2), CASES["RGTHAG"]
 # RGCPL on RGLRP2's two blocks: convection_permitting on a limited area on 2 ranks
-SIZED_PARTITIONS["RGCPLP2"] = SIZED_PARTITIONS["RGLRP2"]
-PARALLEL_CASES["RGCPLP2"], CASES["RGCPLP2"] = ("RGCPL", 2), CASES["RGCPL"]
+for _case in ("RGCPLP2", "RGCPLRP2"):  # and its restart from 09:00
+    SIZED_PARTITIONS[_case] = SIZED_PARTITIONS["RGLRP2"]
+    PARALLEL_CASES[_case], CASES[_case] = (_case[:-2], 2), CASES[_case[:-2]]
 # RGSTR's output forms with convection_permitting; their intervals are whole steps of RGNMP's 720 s, not of RGCPNMP's 600 s
 STREAMS_CASES["RGCPSTR"], CASES["RGCPSTR"] = "RGCPNMP", CASES["RGCPNMP"]
 STREAMS_DT = {"RGCPSTR": 720}
@@ -2181,6 +2205,9 @@ STREAM_FORMS = ("RGSTR", "RGSTRP4", "RGSTRP48", "RGCPSTR", "RGLSTR", "RGCPLSTR")
 for _base, _long in (("RGV48B", "RGV48R"), ("RGCPV48B", "RGCPV48")):
     same_set_up(_base, _long)
     CASES[_base] = (*CASES["RGV48"][:2], OFF_STATIC)
+on_48_ranks("RGV48P48", "RGV48B", 30210)
+# One trial a job, as both CPU vendors run them anyway; RGNMPP48 has run with two
+ONE_TRIAL_CASES += tuple(case for case in (*SET_CASES, *MORE_SETS) if case != "RGNMPP48")
 for _case, _base in {"RGPOM480": "RG480", "RGPOP480": "RGCP480", "RGPOMV48": "RGV48B", "RGPOPV48": "RGCPV48B"}.items():
     POOL_RANK_CASES[_case] = STREAMS_CASES[_case] = _base
     CASES[_case] = CASES[_base]
@@ -2223,7 +2250,10 @@ for _km, (_mesh, _dt, _radius, _places) in FIVE_MESHES.items():
             if _case.startswith("RGCP"):
                 CP_CASES += (_case,)
                 THOMPSON_CASES += (_case,)
-AXIS_CASES = (*START_CASES, *FIVE_CASES, "RG60R", "RGVRHR", "RGCPVRHR", "RGLSTR", "RGCPLSTR", "RGPOM480", "RGPOP480", "RGPOMV48", "RGPOPV48", *PLANE_CASES, "RGIAUS15", "RGIAUDT20", "RGCPTHAGS15", "RGCPTHAGDT20", "RGTHAGP2", "RGCPLP2", "RGCPSTR", *JW_GRIDS, "MWNL41")
+AXIS_CASES = (*START_CASES, *FIVE_CASES, "RG60R", "RGVRHR", "RGCPVRHR", "RGLSTR", "RGCPLSTR", "RGPOM480", "RGPOP480", "RGPOMV48", "RGPOPV48", *PLANE_CASES, "RGIAUS15", "RGIAUDT20", "RGCPTHAGS15", "RGCPTHAGDT20", "RGTHAGP2", "RGCPLP2", "RGCPLRP2", "RGCPSTR", *JW_GRIDS, "MWNL41")
+for _short, _base in SET_FORMS.items():
+    if _base in SET_STARTS:
+        START_CASES[_short], RG_MET_NAMES[_short] = f"{SET_STARTS[_base]:%Y-%m-%d_%H}:00:00", f"FILE:{SET_STARTS[_base]:%Y-%m-%d_%H}"
 
 
 def stage_rg(case, downloads, package):
@@ -2305,12 +2335,8 @@ def stage_rg(case, downloads, package):
             if text.count(SURFACE_INPUT[0]) != 1:
                 raise ValueError(f"{case}: expected the 'surface' stream's {SURFACE_INPUT[0]} once")
             path.write_text(text.replace(*SURFACE_INPUT))
-    if case in OFF_CASES:
+    if case in OFF_CASES or (case in SET_FORMS and case in SFC_CASES):
         stage_off_mesh(case, package)
-    if case in SFC_CASES and case.endswith("SHORT"):  # the surface file to the last of its times the forecast reads
-        path = package / ("namelist.init_atmosphere" + SFC_SUFFIX)
-        last = SFC_CASES[case][1][-1][1].split(":", 1)[1]
-        path.write_text(set_nml(path.read_text(), "config_stop_time", f"'{last}:00:00'"))
     if case in SWITCH_CASES:
         path = package / "namelist.atmosphere"
         text = path.read_text()
@@ -2811,9 +2837,10 @@ def stage_set(case, trial, plan, base, evidence):
     if not SUITE_EVIDENCE & set(evidence):
         return
     run = trial / SUITE_PHASE
-    shutil.copytree(trial / "steps", run, symlinks=True)
+    source = "steps" if "steps" in plan_phases(plan) else "forecast"
+    shutil.copytree(trial / source, run, symlinks=True)
     path = run / "namelist.atmosphere"
-    text = path.read_text()
+    text = set_nml(path.read_text(), "config_run_duration", f"'{duration(STEPS * plan['dt_seconds'])}'")
     plain = suite_namelist(base, text)
     if plain == text:
         raise ValueError(f"{case}: the suite's options are the case's")
@@ -2821,7 +2848,11 @@ def stage_set(case, trial, plan, base, evidence):
     path = run / "streams.atmosphere"
     tree = ET.parse(path, parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
     root = tree.getroot()
-    if case not in OFF_CASES:
+    if source == "forecast":
+        for item in root:
+            if isinstance(item.tag, str) and "output" in item.get("type", "").split(";"):
+                item.set("output_interval", "none")
+    elif case not in OFF_CASES:
         root.remove(stream(root, "initdump"))
     state = stream(root, "bisection")
     state.set("output_interval", duration(STEPS * plan["dt_seconds"]))
@@ -2831,10 +2862,10 @@ def stage_set(case, trial, plan, base, evidence):
     tree.write(path, encoding="unicode")
     if SURFACE_INPUT[0] in (text := path.read_text()):  # without config_sst_update MPAS would still read the surface file
         path.write_text(text.replace(*SURFACE_INPUT))
-    if case in SFC_CASES:
+    if case in SFC_CASES or (source == "forecast" and PARALLEL_CASES[case][0] in SFC_CASES):
         set_surface_input(path, "none")
     phases = list(plan_phases(plan))
-    phases.insert(phases.index("steps") + 1, SUITE_PHASE)
+    phases.insert(phases.index(source) + 1, SUITE_PHASE)
     plan["phases"] = phases
 
 
@@ -3224,12 +3255,13 @@ def prepare_one(case, downloads, build, trial):
         plan.update(phases=sorted(plan_phases(plan), key=("tables", "static", "init", LBC_PHASE, SFC_PHASE, IAU_PHASE, "steps", "forecast",
                                                           RESTART_PHASE).index))
         del plan["initdump_template"], plan["initdump_fields"]  # the mesh's own case has it: it is written before the first step
-    if case in NO_STEPS_CASES:
+    one_phase = case in SET_FORMS or (case in OFF_CASES and case not in OFF_ALL_PHASES)
+    if case in NO_STEPS_CASES or one_phase:
         plan.update(phases=[phase for phase in plan_phases(plan) if phase != "steps"])
         for key in ("bisection_steps", "bisection_template", "bisection_fields", "initdump_template",
                     "initdump_fields"):
             plan.pop(key, None)
-    if case in OFF_CASES and case not in OFF_ALL_PHASES:
+    if one_phase:
         plan.update(state_steps=list(OFF_STATES), bisection_template=BISECTION_TEMPLATE, bisection_fields=[*BISECTION_FIELDS, "scalars"])
 
     restart_run = plan.get("restart_run")
@@ -3294,7 +3326,7 @@ def prepare_one(case, downloads, build, trial):
             restart.set("output_interval", duration(restart_seconds))
             if case in LONG_CASES:
                 stream(root, "output").set("output_interval", duration(history_seconds))
-            if case in OFF_CASES:
+            if case in OFF_CASES or one_phase:
                 stream(root, "diagnostics").set("output_interval", duration(forecast_seconds))
             if "state_steps" in plan:
                 add_bisection(root, dt)
@@ -3666,13 +3698,13 @@ def validate_set(trial, plan):
     case, evidence = plan["case"], plan["set_evidence"]
     if SUITE_EVIDENCE & set(evidence):
         without = files_at(trial / SUITE_PHASE, plan["bisection_template"])[-1]
-        with_option = files_at(trial / "steps", plan["bisection_template"])[-1]
+        with_option = files_at(trial / ("forecast" if "state_steps" in plan else "steps"), plan["bisection_template"])[-1]
         if records(with_option) != records(without):
-            raise ValueError(f"{without.name} is not the state after step {plan['bisection_steps']}")
+            raise ValueError(f"{without.name} is not the state after step {STEPS}")
         with nc.Dataset(without) as a, nc.Dataset(with_option) as b:
             names = [n for n, v in a.variables.items() if v.dtype.kind == "f" and n in b.variables]
         cells = {n: int((read(without, n) != read(with_option, n)).any(axis=-1).sum()) for n in names}
-        print(f"{case}: cells (u: edges) whose state after step {plan['bisection_steps']} is not the suite's:",
+        print(f"{case}: cells (u: edges) whose state after step {STEPS} is not the suite's:",
               *(f"{n} {k}" for n, k in cells.items()), flush=True)
         if not {"u", "qv"} <= cells.keys() or any(cells.values()) == ("same" in evidence):
             raise ValueError(f"{case}: the option set {'changed' if 'same' in evidence else 'did not change'} the state")
@@ -3681,9 +3713,11 @@ def validate_set(trial, plan):
         paths = [trial / "init" / plan["init_file"], files_at(trial / "forecast", plan["restart_template"])[0]]
         if plan.get("restart_run") or case not in OFF_CASES:
             paths.append(files_at(trial / RESTART_PHASE, plan["restart_template"])[-1])
-        states = [read(path, name) for path in paths]
-        changed = [int((a != b).sum()) for a, b in zip(states, states[1:])]
-        print(f"{case}: columns whose {name} changed up to the checkpoint, after it:", *changed, flush=True)
+        pairs = list(zip(paths, paths[1:]))
+        if "state_steps" in plan and plan.get("restart_run"):  # both runs read a later time of the file
+            pairs[0] = (paths[0], files_at(trial / "forecast", plan["restart_template"])[-1])
+        changed = [int((read(a, name) != read(b, name)).sum()) for a, b in pairs]
+        print(f"{case}: columns whose {name} changed in the forecast (to its last checkpoint), after the first checkpoint:", *changed, flush=True)
         if not all(changed):
             raise ValueError(f"{case}: {name} did not change in both halves of the run")
     if {"tlag", "snoalb"} & set(evidence):
@@ -3691,9 +3725,10 @@ def validate_set(trial, plan):
     if "tlag" in evidence:
         # the first step starts a day, so the lagged skin temperatures move up by one; all of them are the init file's tmn without the option.
         # tmn itself follows at the second midnight, which these runs do not reach
-        moved = int((read(last, "tlag").max(axis=-1) != read(last, "tlag").min(axis=-1)).sum())
-        print(f"{case}: columns with a new lagged skin temperature: {moved}", flush=True)
-        if not moved:
+        ends = [last] + (files_at(trial / RESTART_PHASE, plan["restart_template"])[-1:] if plan.get("restart_run") else [])
+        moved = [int((read(path, "tlag").max(axis=-1) != read(path, "tlag").min(axis=-1)).sum()) for path in ends]
+        print(f"{case}: columns with a new lagged skin temperature:", *moved, flush=True)
+        if not all(moved):
             raise ValueError(f"{case}: the deep-soil temperature's lags did not move")
     if "snoalb" in evidence:
         changed = int((read(last, "snoalb") != read(trial / "init" / plan["init_file"], "snoalb")).sum())
@@ -3707,6 +3742,9 @@ def validate_set(trial, plan):
             raise ValueError(f"{case}: no urban cell")
     if "reference" in evidence:
         print(f"{case}: no field here shows that the option acts; {OFF_CASES[case][0]}'s own runs do", flush=True)
+    if "green" in evidence and plan.get("restart_run"):
+        print(f"{case}: greenness updates in the restarted run:",
+              sum(path.read_text(errors="replace").count(GREEN_LINE) for path in (trial / RESTART_PHASE).glob("log.atmosphere.*.out")), flush=True)
     if "green" in evidence:
         # the values are the day's, so the alarm changes no field before midnight: MPAS's log says that it rang
         found = sum(path.read_text(errors="replace").count(GREEN_LINE) for path in (trial / "forecast").glob("log.atmosphere.*.out"))
@@ -3994,7 +4032,7 @@ def validate(trial):
         raise ValueError("A case without the UGWP diagnostics wrote a diag_ugwp file")
 
     if plan.get("gocart"):
-        validate_gocart(trial, plan, ("steps", "forecast"))
+        validate_gocart(trial, plan, tuple(p for p in ("steps", "forecast") if p in plan_phases(plan)))
     elif (trial / "init" / GOCART_FILE).exists():
         raise ValueError(f"A case without GOCART_CASES has init/{GOCART_FILE}")
 
