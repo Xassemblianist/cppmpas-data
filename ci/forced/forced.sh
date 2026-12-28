@@ -82,6 +82,15 @@ init-*)
     tar -C "$work" -xzf "$work/drivers.tar.gz"
     memory
     mkdir "$work/run"
+    if [[ "$group" == decomp ]]; then  # the connectivity of the real meshes of 240, 60 and 15 km
+        mkdir "$work/run/meshes"
+        for archive in x1.10242 x1.163842 x1.2621442; do
+            gh release download inputs --repo "$slug" --pattern "${archive}_static.tar.gz" --dir "$work/downloads"
+            (cd "$work/downloads" && grep "  ${archive}_static.tar.gz\$" "$repo/ci/upstream.sha256" | sha256sum --strict -c -)
+            tar -xzf "$work/downloads/${archive}_static.tar.gz" -C "$work/run/meshes" --wildcards --no-anchored --transform 's|.*/||' "$archive.static.nc"
+            rm "$work/downloads/${archive}_static.tar.gz"
+        done
+    fi
     status=0
     inside "${cap[@]}" -e FLAVOUR="$flavour" "$IMAGE_ID" \
         python3 -u /repo/ci/forced/run.py "$group" /work/drivers /work/run 2>&1 | tee "$work/result/log.txt" || status=$?

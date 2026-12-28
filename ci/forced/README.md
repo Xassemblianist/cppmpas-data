@@ -11,13 +11,15 @@ published; each job leaves `result.tsv` (status, seconds, peak GiB of all proces
 | `limits` | the same with L-1, L, L+1 and 2L+1 edges, L the most that one piece of INT_MAX bytes holds (`smiol.c`, `write_chunk_pnetcdf`, `read_chunk_pnetcdf`) | the pattern |
 | `tasks` | zb at 15 and 12 km with every rank an I/O task, MPAS's default | the pattern. Where a task's part does not fit an `int` (`smiol_utils.c:212-222, 239-263`) the outcome is recorded, not judged |
 | `small` | `atm_advance_scalars_work` (`mpas_atm_time_integration.F:4671-4939`) with 6 and 8 scalars at 15 and 12 km; fields around SMIOL's 128 MiB buffer; 140 records of 64 MiB | the same case at low edges, and CPPMPAS's routine bit for bit; the pattern |
+| `decomp` | `mpas_block_decomp.F`, `mpas_block_creator.F` as `mpas_bootstrapping.F:165-283` calls them: the lists of owned and halo cells, edges and vertices of every rank, on the meshes of 240, 60 and 15 km (longitude sectors) and a synthetic plane of hexagons with the 12,288,000 edges of 12 km (48 ragged blocks, all numbers at random); IDs that share one bucket of `mpas_hash.F` | CPPMPAS's lists entry by entry, order included |
+| `levels` | `interp_tofixed_pressure`, `compute_slp` (`mpas_isobaric_diagnostics.F:1027-1243`, private: their names are made global in a copy of the object) and `vinterp_ozn` (`module_ra_rrtmg_vinterp.F`): levels met exactly, equal, swinging or never met; the count of all columns reached or passed early; a column without a sea-level pressure; blocks of 1, 2, 4 and single columns | CPPMPAS's routines bit for bit |
 | `init-CASE-CASE` | the published `init_atmosphere_model` with the case's inputs on 1, 4 and 48 ranks: the initial file and, where the case has them, the boundary and surface files | one rank's files, every variable bit for bit; not the attributes |
 
 **Broken on purpose.** `limits`: SMIOL that does not move on in the buffer between pieces must be right with L and wrong with L+1, reading and
-writing. `small`: CPPMPAS with 32-bit array offsets must fail. `init-*`: one changed bit must be seen.
+writing. `decomp`: halo cells left unsorted must differ. `levels`: three mutants, one a routine, must differ. `small`: CPPMPAS with 32-bit array offsets must fail. `init-*`: one changed bit must be seen.
 
 **Not covered.** `u`, `zb`: the order of the elements is made up (every n-th edge, or equal ranges), not a mesh partition; one compute node.
-`small`: 60 edges at each place, not all, and not the monotonic transport. `init-*`: the static phase, and other cases than those named.
+`decomp`: the 15- and 12-km sizes on fewer than 48 ranks (hours in MPAS's hash table and sort), and the exchange of values. `small`: 60 edges at each place, not all, and not the monotonic transport. `levels`: `vinterp_ozn` with many columns and pressures out of order (CPPMPAS refuses them). `init-*`: the static phase, and other cases than those named.
 
 Inputs: `cppmpas_commit`; for a commit that is not on CPPMPAS's main also `bundle` and `bundle_sha256`, as `ci/large/submit.sh` makes them.
 `SCALE=200 LAUNCH="mpirun --oversubscribe" python3 ci/forced/run.py u DRIVERS WORK` tries a group small, with drivers made by `drivers.sh`.

@@ -10,6 +10,8 @@ import sys
 import threading
 import time
 
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
 DOUBLE = os.environ["FLAVOUR"] == "double"
 SCALE = int(os.environ.get("SCALE", "1"))
 WIDTH = 8 if DOUBLE else 4
@@ -75,7 +77,7 @@ def step(name, args, ranks=1, expect="0", seconds=3000):
     sampler.join()
     good = {"0": status == 0, "1": status == 1, "not 0": status not in (0, None), "?": True}[expect]
     lines = [line for line in text.splitlines() if line.strip()]
-    said = [line for line in lines if any(w in line for w in ("wrong", "failed", "differ", "ERROR", "MPI_ERR", "stray"))] or lines[-3:]
+    said = [line for line in lines if any(w in line for w in ("wrong", "failed", "differ", "ERROR", "MPI_ERR", "stray", "largest list"))] or lines[-3:]
     rows.append((name, "stopped by the clock" if status is None else status, expect, "ok" if good else "NOT AS EXPECTED",
                  f"{time.monotonic() - began:.0f}", f"{peak[0] / GIB:.1f}", " / ".join(said[:4])[:600]))
     if not good:
@@ -182,7 +184,55 @@ def small():
     step("CPPMPAS gathers 2^31 + 17 bytes from one rank", [BIN / "test_forced_io", "gather"], 2)
 
 
+def decomposition():
+    """D1, D2 and the message sizes of D3."""
+    out = WORK / "lists.bin"
+    step("MPAS's lists of colliding IDs", [BIN / "decomp", "lists", out], 0)
+    step("CPPMPAS's against them", [BIN / "test_forced_decomp", "lists", out], 0)
+    plane = WORK / "plane.nc"
+
+    def both(name, path, prefix, ranks, mutant=False):
+        lists = WORK / "blocks"
+        step(f"MPAS's blocks of {name} on {ranks} ranks", [BIN / "decomp", "mesh", path, prefix, lists], ranks)
+        args = ["mesh", path, ranks, f"{prefix}{ranks}", lists]
+        step(f"CPPMPAS's against them, {name} on {ranks} ranks", [BIN / "test_forced_decomp", *args], 0)
+        if mutant:
+            step("mutant: halo cells not sorted", [BIN / "test_forced_decomp_mutant", *args], 0, expect="1")
+        for rank in range(ranks):
+            Path(f"{lists}.{rank}").unlink(missing_ok=True)
+
+    make = [sys.executable, HERE / "plane.py"]
+    step("a plane of 9,600 cells", [*make, 120, 80, plane, 2, 4, 48, "s4", "s48"], 0)
+    for ranks in (1, 2, 4, 48):
+        both("a small plane", plane, f"{plane}.part.", ranks, ranks == 4)
+    for ranks in (4, 48):
+        both("a small plane, every cell on a random rank,", plane, f"{plane}.part.s{ranks}.", ranks)
+    if SCALE == 1:
+        # one rank or a few of this size take hours: every search walks a bucket of up to 453 entries, and mpas_block_decomp.F:275 sorts equal keys
+        step("the plane of 12,288,000 edges", [*make, 2048, 2000, plane, 48], 0)
+        both("the plane of 12,288,000 edges", plane, f"{plane}.part.", 48)
+    for mesh in sorted((WORK / "meshes").glob("*.nc")):
+        import cases
+        cells = int(mesh.name.split(".")[1])
+        for ranks in (1, 4, 48) if cells < 50000 else (48,):
+            prefix = f"{mesh}.part."
+            if ranks > 1:
+                Path(f"{prefix}{ranks}").write_text(cases.rg_partition(mesh, ranks))
+            both(f"{mesh.name}, longitude sectors,", mesh, prefix, ranks)
+
+
+def levels():
+    """P1 to P3: MPAS's interpolation between pressure levels where its counts are unusual, one mutant for each."""
+    out = WORK / "levels.bin"
+    step("MPAS's interp_tofixed_pressure, compute_slp and vinterp_ozn", [BIN / "levels", out], 1)
+    step("CPPMPAS's against them", [BIN / "test_forced_levels", out], 0)
+    for name, said in (("count", "no early end of the search"), ("slp", "only the bad column gets no pressure"), ("ozone", "an exact match missed")):
+        step(f"mutant: {said}", [BIN / f"test_forced_levels_mutant_{name}", out], 0, expect="1")
+
+
 GROUPS = {
+    "levels": levels,
+    "decomp": decomposition,
     "small": small, "limits": limits, "tasks": tasks,
     "u": lambda: field_group("u", EDGES),
     "zb": lambda: field_group("zb", ("24km", "15km")),

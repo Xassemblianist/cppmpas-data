@@ -11,6 +11,7 @@ case "$flavour" in
     single) reals=() macro=(-DSINGLE_PRECISION) type=float port=(-DCPPMPAS_SINGLE_PRECISION) ;;
     *) exit 2 ;;
 esac
+jobs=${JOBS:-4}  # compilers at a time
 read -ra extra <<< "${EXTRA_LDFLAGS:-}"
 # the two sides must share the generated values and cases
 cmp "$here/pattern.h" "$C/tests/forced/pattern.h"
@@ -23,6 +24,15 @@ gcc -O2 -Wall -Wextra -c "$here/pattern.c"
 gcc -O2 -Wall -Wextra -o verify "$here/verify.c" -lnetcdf
 mpif90 -D_MPI -DMPAS_SMIOL_SUPPORT -O2 -ffree-line-length-none "${macro[@]}" "${reals[@]}" -I"$S/src/framework" -I"$smiol" -c "$here/bigio.F90"
 mpif90 -o bigio bigio.o pattern.o "${io[@]}"
+mpif90 -D_MPI -DMPAS_SMIOL_SUPPORT -O2 -ffree-line-length-none "${macro[@]}" "${reals[@]}" -I"$S/src/framework" -I"$smiol" -c "$here/decomp.F90"
+mpif90 -o decomp decomp.o "${io[@]}"
+# P1 and P2 call two private routines: their names made global in a copy of the published object, the code untouched
+ar x "$S/src/core_atmosphere/libdycore.a" mpas_isobaric_diagnostics.o
+objcopy --globalize-symbol=__mpas_isobaric_diagnostics_MOD_interp_tofixed_pressure \
+    --globalize-symbol=__mpas_isobaric_diagnostics_MOD_compute_slp mpas_isobaric_diagnostics.o isobaric_global.o
+mpif90 -D_MPI -DMPAS_SMIOL_SUPPORT -O2 -ffree-line-length-none "${macro[@]}" "${reals[@]}" -I"$S/src/framework" -I"$smiol" \
+    -I"$S/src/core_atmosphere/physics/physics_wrf" -c "$here/levels.F90"
+mpif90 -o levels levels.o isobaric_global.o -L"$S/src" -ldycore -lops "${io[@]}" -lnetcdff -lnetcdf
 # the mutant: SMIOL does not move on in the caller's buffer from one piece of INT_MAX bytes to the next
 sed 's/buf_offset += (size_t)/buf_offset += 0 * (size_t)/' "$smiol/smiol.c" > smiol_mutant.c
 [[ $(diff "$smiol/smiol.c" smiol_mutant.c | grep -c '^>') == 2 ]] || { echo "smiol.c no longer has its two lines" >&2; exit 1; }
@@ -47,13 +57,38 @@ compile() {  # an empty object name means a header-only source
     "$@" -I"$P" -c "$P/$f" -o "$OUT/port/$(basename "$f" .cpp).o"
 }
 export -f compile
-printf '%s\n' "${io_sources[@]}" | xargs -P 4 -I{} bash -euc 'compile "$@"' _ {} g++ "${cxx[@]}"
+printf '%s\n' "${io_sources[@]}" | xargs -P "$jobs" -I{} bash -euc 'compile "$@"' _ {} g++ "${cxx[@]}"
 mpicxx "${cxx[@]}" -I"$C/tests/forced" -I"$P" -o test_forced_io "$C/tests/forced/test_forced_io.cpp" "$C/tools/par_mpi.cpp" port/*.o "${extra[@]}" -lnetcdf
+# the mutant: a halo layer in the order in which its cells are found, without mpas_block_creator.F:604's sort
+sed 's/^ *std::sort(halo\.begin(), halo\.end());.*$//' "$P/core/decomp.cpp" > decomp_mutant.cpp
+[[ $(diff "$P/core/decomp.cpp" decomp_mutant.cpp | grep -c '^>') == 1 ]] || { echo "decomp.cpp no longer has its sort" >&2; exit 1; }
+for kind in decomp decomp_mutant; do
+    source=$P/core/decomp.cpp; [[ "$kind" == decomp ]] || source=decomp_mutant.cpp
+    g++ "${cxx[@]}" -I"$P" -o "test_forced_$kind" "$C/tests/forced/test_forced_decomp.cpp" "$source" "$P/io/netcdf_file.cpp" -lnetcdf
+done
+# the mutants: no early end when every column has met its level (P1), a bad column alone without a pressure (P2), an exact match missed (P3)
+ar rc libport.a port/*.o
+isobaric=core_atmosphere/diagnostics/mpas_isobaric_diagnostics.cpp ozone=physics/module_ra_rrtmg.hpp
+mutate() {  # NAME FILE SED: a copy of FILE below NAME, one line changed
+    mkdir -p "$1/$(dirname "$2")"
+    sed "$3" "$P/$2" > "$1/$2"
+    [[ $(diff "$P/$2" "$1/$2" | grep -c '^>') == 1 ]] || { echo "$1: $2 no longer has its line" >&2; exit 1; }
+}
+mutate levels_mutant_count "$isobaric" 's/if (kount == ncol) {/if (false) {/'
+mutate levels_mutant_slp "$isobaric" 's/if (nfail\[0\] > 0) {/if (fail[icol] > 0) {/'
+mutate levels_mutant_ozone "$ozone" 's/if (PIN(kk) < P(k) \&\& P(k) <= PIN(kk + 1)) {/if (PIN(kk) < P(k) \&\& P(k) < PIN(kk + 1)) {/'
+for kind in levels levels_mutant_count levels_mutant_slp levels_mutant_ozone; do
+    first=(); [[ "$kind" == levels ]] || first=(-I"$kind")
+    g++ "${cxx[@]}" "${first[@]}" -I"$P" -o "test_forced_$kind" "$C/tests/forced/test_forced_levels.cpp" libport.a -lnetcdf &
+    (( $(jobs -rp | wc -l) < jobs )) || wait -n
+done
+while [[ -n "$(jobs -rp)" ]]; do wait -n; done
+rm -r levels_mutant_*/ libport.a
 for kind in core core_narrow; do
     out=test_forced_advance; [[ "$kind" == core ]] || out=test_forced_advance_narrow
     g++ "${cxx[@]}" -I"$OUT/$kind" -I"$C/tests/forced" -I"$P" -o "$out" "$C/tests/forced/test_forced_advance.cpp" \
         "$P"/core/{halo,backend,par,mesh,decomp}.cpp &
 done
 wait -n; wait -n
-rm -r -- port ./*.o smiol_mutant.c
+rm -r -- port ./*.o smiol_mutant.c decomp_mutant.cpp
 ls -l
