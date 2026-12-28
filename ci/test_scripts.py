@@ -612,6 +612,20 @@ class Scripts(unittest.TestCase):
             self.assertEqual(checkpoint + cases.RESTART_CASES[case][0], forecast, case)
         self.assertEqual((cases.CP_CASES.count("RGTHAG"), cases.CP_CASES.count("RGCPTHAG")), (0, 1))
 
+    def test_other_suite(self):
+        """The cases that run a suite where only the other one ran: suite, tables, lengths, and a mesh checksum for each regional one."""
+        for case, base in (("RGCP60", "RG60L"), ("RGCP60H", "RG60H")):
+            self.assertEqual((case in cases.CP_CASES, case in cases.THOMPSON_CASES, base in cases.CP_CASES), (True, True, False), case)
+            self.assertEqual((cases.LONG_CASES[case], cases.RG_PACKAGES[case]), (cases.LONG_CASES[base], cases.RG_PACKAGES[base]), case)
+            self.assertIn(case, cases.NO_STEPS_CASES)
+        pinned = {line.split()[1] for line in (CI / "rgcpf" / "mesh.sha256").read_text().splitlines()}
+        for case, spacing in cases.make_mesh.SPACING.items():
+            self.assertLessEqual({f"{case}/{name}" for name in (cases.make_mesh.GRID, cases.make_mesh.GRAPH)}, pinned)
+            dt, forecast, first, every = cases.FINE_CASES[case]
+            self.assertEqual((forecast % 3600, first % dt, every % dt, (forecast - first) % every), (0, 0, 0, 0), case)
+            self.assertEqual(case in cases.CP_CASES, not case.startswith("RGLT"), case)
+            self.assertLessEqual(dt, 6.01 * spacing / 1000, case)
+
     def test_sets(self):
         """The 120 option sets on 48 ranks: their definitions, and what validate_set accepts as evidence."""
         self.assertEqual(len(cases.SET_CASES), 120)

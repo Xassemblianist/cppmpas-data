@@ -54,3 +54,25 @@ Phases of a trial: `tables`, `static`, `init` (case 7), `lbc` (case 9), `steps` 
 
 The region and the time were chosen from the GFS fields: 00 UTC is 06:20 local time, so the forecast covers the day, over
 land and sea, with 700 and 500 hPa relative humidity near 90 % and a conditionally unstable column all day.
+
+## RGLT075, RGLT0375, RGCPF075, RGCPF0375, RGCPF15, RGCPF30, RGLT0375N, RGCPF0375N (not run yet)
+
+Cell sizes that a suite has not run, on the same kind of mesh (`meshDensity` 1, 4375 cells) with the same phases.
+RGLT*: `mesoscale_reference`; RGCPF*: `convection_permitting`.
+
+| Case | Spacing | `config_dt` | Forecast | Checkpoints | Restart run | What only it shows |
+| --- | --- | --- | --- | --- | --- | --- |
+| RGLT075 | 7.5 km | 45 s | 12 h | every 5 h | 05:00 to 12:00, output every hour | `mesoscale_reference` between 15 and 5 km |
+| RGLT0375 | 3.75 km | 20 s | 6 h | every 2.5 h | 02:30 to 06:00, output every 30 min | the same below RGLT05's 4,987 m |
+| RGCPF075 | 7.5 km | 45 s | 12 h | every 5 h | as RGLT075 | `convection_permitting` between 8 and 6 km |
+| RGCPF0375 | 3.75 km | 20 s | 6 h | every 2.5 h | as RGLT0375 | the same between 5 and 3 km |
+| RGCPF15 | 15 km | 90 s | 12 h | every 5 h | as RGLT075 | the same between 48 and 10 km, one call of the Thompson scheme a step |
+| RGCPF30 | 30 km | 180 s | 12 h | every 5 h | as RGLT075 | the same, two calls a step |
+| RGLT0375N, RGCPF0375N | 3.75 km | 20 s | 6 h | every 2.5 h | as RGLT0375 | sea ice, snow and mountains with cells below 5 km |
+
+- **3.75 km runs 6 h**, as RGCPF03 does: RGCPF05's 2,290 steps a trial took 2 h 42 min for both trials and the rest of the job (run 50964544170), and 12 h
+  with 20 s would be 3,430. 22.5 s, six seconds a km, is no whole number of seconds.
+- **The N cases** are centred at 70 N, 140 W: the coast of the Beaufort Sea and the Brooks Range. In the first guess of 2026-10-12 00 UTC (0.25 degrees) 31 % of the
+  points there have sea ice above 0.5, 24 % less, 23 % are open water and 22 % land, up to 1,178 m high. All other uniform regional meshes lie at 17 N. Whether convection starts there is not known.
+- **15 and 30 km:** the region spans more of the sphere, so the projection's `dcEdge` falls to 0.997 and 0.988 of the spacing at the edge (`LEAST` in `make_mesh.py`);
+  `meshDensity` and `nominalMinDc` are set as on the other meshes.

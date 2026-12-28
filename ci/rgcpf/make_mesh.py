@@ -22,6 +22,11 @@ import tempfile
 # (project_hexes adds the seven boundary rows outside), 4375 cells in all.
 SPACING = {"RGCPF10": 10000, "RGCPF08": 8000, "RGCPF06": 6000, "RGCPF06L80": 6000, "RGCPF05": 5000, "RGCPF03": 3000,
            "RGCPIVF": 10000}  # RGCPIVF: RGCPF10's mesh (ci/rgiv/README.md)
+# RGLT*: mesoscale_reference on uniform meshes too, unlike RGLT15 and RGLT05 below; RGCPF15 and RGCPF30: between 10 and 48 km
+SPACING.update({"RGLT075": 7500, "RGLT0375": 3750, "RGCPF075": 7500, "RGCPF0375": 3750, "RGCPF15": 15000, "RGCPF30": 30000,
+                "RGLT0375N": 3750, "RGCPF0375N": 3750})  # N: CENTRES
+# The same number of cells spans a larger part of the sphere there: the smallest density of the tool's file and the smallest dcEdge / spacing
+LEAST = {"RGCPF15": (0.987, 0.996), "RGCPF30": (0.952, 0.987)}
 # RGCPT*, RGLT*: the tool's file with its own meshDensity and nominalMinDc (ci/rgcpt/README.md). case: spacing in m, the
 # extent in spacings, the standard parallels in degrees north. The extents give 4442, 4316, 4375 and 4316 cells.
 TOOL_MESHES = {"RGCPT06": (6055, 46, 54, 17.0, 27.0), "RGCPT03": (3000, 45, 53, 30.0, 60.0),
@@ -44,6 +49,8 @@ ROTATE_NAMELIST = """&input
 /
 """
 CENTRE = (17.0, 94.6)  # degrees north, degrees east: the Irrawaddy delta and the Arakan coast
+# the Beaufort Sea's coast and the Brooks Range: sea ice, open water, snow and mountains in one region
+CENTRES = {case: (70.0, 220.0) for case in ("RGLT0375N", "RGCPF0375N")}
 SPHERE_RADIUS = 6371229.0
 TOOL = "mesh_tools/hex_projection"
 GRID, GRAPH = "rgcpf.grid.nc", "rgcpf.graph.info"
@@ -70,7 +77,7 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def finish(path, spacing, uniform):
+def finish(path, spacing, uniform, least=(0.99, 0.997)):
     """What project_hexes leaves open, set to defined values, and with `uniform` the uniform-mesh description."""
     import netCDF4 as nc
     import numpy as np
@@ -107,7 +114,7 @@ def finish(path, spacing, uniform):
                   f"{density.min():.6f} to {density.max():.6f}, nominalMinDc / density**0.25 {dx.min():.2f} to {dx.max():.2f} m, "
                   f"bdyMaskCell {np.bincount(data['bdyMaskCell'][:]).tolist()}")
             return
-        if density.min() < 0.99 or dc.min() < 0.997 or dc.max() > 1.0001:
+        if density.min() < least[0] or dc.min() < least[1] or dc.max() > 1.0001:
             raise ValueError(f"not a uniform mesh: density {density.min()}, dcEdge / spacing {dc.min()} {dc.max()}")
         data["meshDensity"][:] = 1.0
         data["nominalMinDc"][...] = spacing / SPHERE_RADIUS
@@ -184,7 +191,8 @@ def make_mesh(archive, case, out, check=True):
 def project_mesh(archive, case, out):
     """project_hexes for the case, finished (finish)."""
     uniform = case in SPACING
-    spacing, x, y, parallel1, parallel2 = (SPACING[case], 46, 53, CENTRE[0], CENTRE[0]) if uniform else TOOL_MESHES[case]
+    lat, lon = CENTRES.get(case, CENTRE)
+    spacing, x, y, parallel1, parallel2 = (SPACING[case], 46, 53, lat, lat) if uniform else TOOL_MESHES[case]
     with tempfile.TemporaryDirectory() as work:
         work = Path(work)
         with tarfile.open(archive, "r:gz") as source:
@@ -195,10 +203,10 @@ def project_mesh(archive, case, out):
                         (work / parts[-1]).write_bytes(data.read())
         subprocess.run(["make"], cwd=work, check=True, stdout=subprocess.DEVNULL)
         (work / "namelist.projections").write_text(NAMELIST.format(
-            km=spacing / 1000, x=x * spacing / 1000 + 0.5, y=y * spacing / 1000 + 0.5, lat=CENTRE[0], lon=CENTRE[1],
+            km=spacing / 1000, x=x * spacing / 1000 + 0.5, y=y * spacing / 1000 + 0.5, lat=lat, lon=lon,
             parallel1=parallel1, parallel2=parallel2))
         subprocess.run(["./project_hexes"], cwd=work, check=True, stdout=subprocess.DEVNULL)
-        finish(work / "mpas_hex_mesh.nc", spacing, uniform)
+        finish(work / "mpas_hex_mesh.nc", spacing, uniform, LEAST.get(case, (0.99, 0.997)))
         (out / GRID).write_bytes((work / "mpas_hex_mesh.nc").read_bytes())
         (out / GRAPH).write_bytes((work / "graph.info").read_bytes())
 

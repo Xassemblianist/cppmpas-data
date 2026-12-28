@@ -1172,6 +1172,11 @@ FINE_CASES = {"RGCPF10": (60, 12 * 3600, 5 * 3600, 3600), "RGCPF08": (45, 12 * 3
               "RGCPT06": (36, 12 * 3600, 5 * 3600, 3600), "RGCPT03": (15, 6 * 3600, 9000, 1800),
               "RGLT15": (90, 12 * 3600, 5 * 3600, 3600), "RGLT05": (30, 12 * 3600, 5 * 3600, 3600),
               "RGCPVL": (240, 12 * 3600, 5 * 3600, 3600), "RGLTVL": (240, 12 * 3600, 5 * 3600, 3600),
+              # 7.5 and 3.75 km with either suite, 15 and 30 km with convection_permitting; <case>N: at 70 N, 140 W (ci/rgcpf/README.md)
+              "RGLT075": (45, 12 * 3600, 5 * 3600, 3600), "RGCPF075": (45, 12 * 3600, 5 * 3600, 3600),
+              "RGLT0375": (20, 6 * 3600, 9000, 1800), "RGCPF0375": (20, 6 * 3600, 9000, 1800),
+              "RGLT0375N": (20, 6 * 3600, 9000, 1800), "RGCPF0375N": (20, 6 * 3600, 9000, 1800),
+              "RGCPF15": (90, 12 * 3600, 5 * 3600, 3600), "RGCPF30": (180, 12 * 3600, 5 * 3600, 3600),
               # RGCPF10's mesh with other call intervals (INTERVAL_CASES): 03:06 to 06:00 in 174 steps
               "RGCPIVF": (60, 6 * 3600, 11160, 5220)}
 FINE_LEVELS = {"RGCPF06L80": 80}  # RGCPF06 with other vertical levels to its 30 km (ci/rgnl/README.md)
