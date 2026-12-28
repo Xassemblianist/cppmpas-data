@@ -1511,14 +1511,15 @@ PARALLEL_CASES["JWDTP4"] = ("JWDT", 4)
 
 # ---- One more value of an option each (ci/rgdt3/README.md) ---------------------------------------------------------------
 # The forms of the streams (ci/rgsio/README.md): case: (the case whose trial it changes, steps of the first run, steps to its
-# checkpoint and of the restart run or None). prepare_forms changes the trial's streams and namelists, stage_forms makes
+# checkpoint and of the restart run or None). Each run ends after an output that follows its last read. prepare_forms changes the trial's streams and namelists, stage_forms makes
 # the input files those streams read
 FORM_CASES = {
-    "RGSSTI": ("RGSST", 62, None), "RGSSTT": ("RGSST", 122, None), "RGSSTF": ("RGSST", 77, None),
-    "RGLONE": ("RGL", 62, None), "RGLREF": ("RGL", 62, None), "RGIAUN": ("RGIAU", 24, (19, 12)),
+    "RGSSTI": ("RGSST", 66, None), "RGSSTT": ("RGSST", 126, None), "RGSSTF": ("RGSST", 78, None),
+    "RGLONE": ("RGL", 66, None), "RGLREF": ("RGL", 66, None), "RGIAUN": ("RGIAU", 24, (19, 12)),
     "RGRREC": ("RGR", 18, (12, 12)), "RGRSGL": ("RGR", 12, (6, 12)), "RGFLT": ("RGR", 12, None), "RGDIR": ("RGR", 12, (6, 12)),
-    "RGREC30": ("RGR", 12, None), "RGTSN": ("RGR", 12, (6, 12)), "RGAPX": ("RGR", 12, (6, 12)), "RGRATT": ("RGR", 12, (6, 12)),
-    "RGPIOP4": ("RGR24P4", 12, (6, 12))}
+    "RGREC30": ("RGR", 12, None), "RGTSN": ("RGR", 6, (6, 12)), "RGAPX": ("RGR", 12, (6, 12)), "RGRATT": ("RGR", 12, (6, 12)),
+    "RGPIOP4": ("RGR24P4", 12, (6, 12)), "RGPIOSP4": ("RGR24P4", 12, (6, 12))}
+FORM_TASKS = {"RGPIOP4": ("2", "1"), "RGPIOSP4": ("0", "2")}  # config_pio_num_iotasks, config_pio_stride
 CASES.update({case: CASES[base] for case, (base, *_) in FORM_CASES.items()})
 FORM_DOUBLE_ONLY = ("RGRSGL", "RGFLT")  # the single-precision build writes and reads single precision anyway
 FORM_TIMESTAMP = "rgtsn.restart_time"
@@ -3157,9 +3158,9 @@ def prepare_forms(case, trial):
         if phase == RESTART_PHASE:
             text = set_nml(text, "config_start_time", "'file'" if case == "RGTSN" else f"'{stamp_of(checkpoint)}'")
         if case == "RGTSN":
-            text = add_nml(text, "config_start_time", "config_restart_timestamp_name", f"'{FORM_TIMESTAMP}'")
-        if case == "RGPIOP4":
-            text = set_nml(set_nml(text, "config_pio_num_iotasks", "2"), "config_pio_stride", "2")
+            text = add_nml(text, "config_pio_stride", "config_restart_timestamp_name", f"'{FORM_TIMESTAMP}'")
+        if case in FORM_TASKS:
+            text = set_nml(set_nml(text, "config_pio_num_iotasks", FORM_TASKS[case][0]), "config_pio_stride", FORM_TASKS[case][1])
         (run / "namelist.atmosphere").write_text(text)
         tree = ET.parse(run / "streams.atmosphere")
         root = tree.getroot()
@@ -3177,8 +3178,8 @@ def prepare_forms(case, trial):
         if case == "RGDIR":
             output.set("filename_template", "out/history/history.$Y-$M-$D_$h.$m.$s.nc")
             diagnostics.set("filename_template", "out/diag.$Y-$M-$D_$h.$m.$s.nc")
-        if case == "RGREC30":  # the diagnostics alarm at every second step, the streams at every sixth
-            output.set("record_interval", duration(2 * dt))
+        if case == "RGREC30":  # the diagnostics alarm every 30 minutes, the streams every hour: refl10cm_1km_max is the largest of both
+            output.set("record_interval", duration(3 * dt))
             diagnostics.set("output_interval", duration(6 * dt))
         if case == "RGAPX":
             output.set("filename_template", "history.nc")
@@ -3215,7 +3216,7 @@ def prepare_forms(case, trial):
         tree.write(path, encoding="unicode")
     if case == "RGAPX":  # MPAS reports the records of the forecast that `append` leaves as they are, in log.*.err, and goes on
         plan["allow_errors"] = [RESTART_PHASE]
-    plan.update(case=case, base_case=base, forecast_steps=steps, steps_per_run=again[1] if again else steps,
+    plan.update(case=case, base_case=base, forecast_steps=steps, forecast_seconds=steps * dt, restart_template=template, steps_per_run=again[1] if again else steps,
                 phases=[p for p in plan_phases(plan) if p in INIT_CORE_PHASES + ("tables",)] + ["forecast"] + ([RESTART_PHASE] if again else []))
     for key in ("restart_run", "bisection_steps", "bisection_template", "bisection_fields", "initdump_template", "initdump_fields"):
         plan.pop(key, None)
@@ -3325,17 +3326,44 @@ def validate_forms(trial):
         if found != wanted:
             raise ValueError(f"{case} {phase}: history at {found}, expected {wanted}")
         print(case, phase, *sorted(str(p.relative_to(trial / phase)) for p in (trial / phase).rglob("*.nc") if not p.is_symlink()), flush=True)
+    if case in ("RGSSTI", "RGSSTT", "RGSSTF"):  # each history holds sst (stream_list.atmosphere.output): the record that MPAS had to read last before it
+        source, reads = trial / SFC_PHASE / plan["sfc"]["file"], []
+        stamps = records(source)
+        for path in sorted((trial / "forecast").glob("history.*.nc")):
+            seconds = int((datetime.strptime(records(path)[0], "%Y-%m-%d_%H:%M:%S") - start).total_seconds())
+            shift = 3 * 3600 if case == "RGSSTF" else 0
+            # the read is before the step, so an output at the time of a read shows the one before
+            read = max(0, (seconds - 1 + shift) // 21600 * 21600 - shift) if seconds else 0
+            wanted = max(n for n, s in enumerate(stamps) if s <= stamp_of(start + timedelta(seconds=read)))
+            reads.append(wanted)
+            with nc.Dataset(source) as a, nc.Dataset(path) as b:
+                x, y = (np.ma.getdata(d["sst"][n]) for d, n in ((a, wanted), (b, 0)))
+                if seconds and not np.mean(x == y) > 0.5:  # over the sea; the land surface changes the rest
+                    raise ValueError(f"{case}: {path.name} does not hold the sst of {stamps[wanted]} ({np.mean(x == y):.3f} of the cells)")
+        print(case, "surface records in the history files:", *reads, flush=True)
     if case == "RGRREC":
         times = records(trial / "forecast" / plan["input_restart"])
-        if times.index(stamp_of(start + timedelta(seconds=again[0] * dt))) == 0 or len(times) < 3:
+        if times.index(stamp_of(start + timedelta(seconds=again[0] * dt))) != 1 or len(times) < 3:
             raise ValueError(f"{case}: the checkpoint file holds {times}")
     if case in ("RGRSGL", "RGFLT"):
         path = trial / "forecast" / plan["input_restart"] if case == "RGRSGL" else trial / "init" / plan["init_file"]
         with nc.Dataset(path) as data:
-            if {v.dtype for v in data.variables.values() if v.dtype.kind == "f"} != {np.dtype(">f4")} and data["u"].dtype.itemsize != 4:
+            if {v.dtype.itemsize for v in data.variables.values() if v.dtype.kind == "f"} != {4}:
                 raise ValueError(f"{case}: {path.name} is not in single precision")
-    if case == "RGTSN" and (trial / "forecast" / "restart_timestamp").exists():
-        raise ValueError(f"{case} wrote restart_timestamp")
+    if case == "RGTSN":
+        for phase, n in (("forecast", again[0]), (RESTART_PHASE, again[0] + again[1])):
+            held = (trial / phase / FORM_TIMESTAMP).read_text().strip()
+            if held != stamp_of(start + timedelta(seconds=n * dt)) or (trial / phase / "restart_timestamp").exists():
+                raise ValueError(f"{case} {phase}: {FORM_TIMESTAMP} holds {held}, or restart_timestamp was written")
+    if case in FORM_TASKS:
+        with nc.Dataset(sorted((trial / "forecast").glob("history.*.nc"))[0]) as data:
+            if (str(data.config_pio_num_iotasks), str(data.config_pio_stride)) != FORM_TASKS[case]:
+                raise ValueError(f"{case}: the history file names other I/O tasks")
+    if case == "RGDIR":
+        for phase in ("forecast", RESTART_PHASE):
+            for place in ("out/history/history.*.nc", "out/diag.*.nc", "rst/restart.*.nc"):
+                if not [p for p in (trial / phase).glob(place) if not p.is_symlink()]:
+                    raise ValueError(f"{case} {phase}: nothing at {place}")
     if case == "RGAPX":
         with nc.Dataset(trial / RESTART_PHASE / "history.nc") as data:
             data.set_auto_mask(False)
