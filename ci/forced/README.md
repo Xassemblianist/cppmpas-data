@@ -2,7 +2,7 @@
 
 Workflow `forced`. MPAS is built again from the pinned sources; the job stops unless its three executables are the published ones byte for byte,
 so its libraries hold the same objects. Small drivers call those objects, and CPPMPAS's `tests/forced`, compiled from the commit given, reads and
-writes the same data. No mesh is needed: a value follows from its global number (`pattern.h`), so a value in the wrong place is wrong, but for the three special values (-0, the largest, the smallest), which come back every 1,000,003 places, and chance pairs among 32-bit values. Nothing is
+writes the same data. No mesh is needed: a value follows from its global number (`pattern.h`), so a value in the wrong place is wrong; no value comes twice in a field (`pattern_test.c`). Nothing is
 published; each job leaves `result.tsv` (status, seconds, peak GiB of all processes) and `log.txt` as an artifact.
 
 | Group | What runs in MPAS 8.4.2 | Compared with |
@@ -10,6 +10,7 @@ published; each job leaves `result.tsv` (status, seconds, peak GiB of all proces
 | `u`, `zb`, `zb12` | `MPAS_io_put_var` / `get_var` (`mpas_io.F`) through SMIOL, one I/O task, on 1, 4 and 48 ranks: u (55 levels) and zb (56 x 2) of 3,072,000, 7,864,320 and 12,288,000 edges (24, 15, 12 km) | the pattern; each file with NetCDF-C (`verify.c`); CPPMPAS reads MPAS's files and MPAS reads CPPMPAS's |
 | `limits` | the same with L-1, L, L+1 and 2L+1 edges, L the most that one piece of INT_MAX bytes holds (`smiol.c`, `write_chunk_pnetcdf`, `read_chunk_pnetcdf`) | the pattern |
 | `tasks` | zb at 15 and 12 km with every rank an I/O task, MPAS's default | the pattern. Where a task's part does not fit an `int` (`smiol_utils.c:212-222, 239-263`) the outcome is recorded, not judged |
+| `smiol_fix` | the counts of I/O tasks with which stock MPAS stops or writes wrong values, with `transfer_field` corrected (`smiol_fix.patch`) | the pattern; the unchanged SMIOL is the control |
 | `small` | `atm_advance_scalars_work` (`mpas_atm_time_integration.F:4671-4939`) with 6 and 8 scalars at 15 and 12 km; fields around SMIOL's 128 MiB buffer; 140 records of 64 MiB | the same case at low edges, and CPPMPAS's routine bit for bit; the pattern |
 | `decomp` | `mpas_block_decomp.F`, `mpas_block_creator.F` as `mpas_bootstrapping.F:165-283` calls them: the lists of owned and halo cells, edges and vertices of every rank, on the meshes of 240, 60 and 15 km (longitude sectors) and a synthetic plane of hexagons with the 12,288,000 edges of 12 km (48 ragged blocks, all numbers at random); IDs that share one bucket of `mpas_hash.F` | CPPMPAS's lists entry by entry, order included |
 | `levels` | `interp_tofixed_pressure`, `compute_slp` (`mpas_isobaric_diagnostics.F:1027-1243`, private: their names are made global in a copy of the object) and `vinterp_ozn` (`module_ra_rrtmg_vinterp.F`): levels met exactly, equal, swinging or never met; the count of all columns reached or passed early; a column without a sea-level pressure; blocks of 1, 2, 4 and single columns | CPPMPAS's routines bit for bit |

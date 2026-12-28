@@ -22,6 +22,7 @@ io=(-L"$S/src/framework" -lframework -L"$smiol" -lsmiolf -lsmiol "$S/src/externa
     "${extra[@]}" -lpnetcdf)
 gcc -O2 -Wall -Wextra -c "$here/pattern.c"
 gcc -O2 -Wall -Wextra -o verify "$here/verify.c" -lnetcdf
+gcc -O2 -Wall -Wextra -o pattern_test "$here/pattern_test.c"
 mpif90 -D_MPI -DMPAS_SMIOL_SUPPORT -O2 -ffree-line-length-none "${macro[@]}" "${reals[@]}" -I"$S/src/framework" -I"$smiol" -c "$here/bigio.F90"
 mpif90 -o bigio bigio.o pattern.o "${io[@]}"
 mpif90 -D_MPI -DMPAS_SMIOL_SUPPORT -O2 -ffree-line-length-none "${macro[@]}" "${reals[@]}" -I"$S/src/framework" -I"$smiol" -c "$here/decomp.F90"
@@ -38,6 +39,10 @@ sed 's/buf_offset += (size_t)/buf_offset += 0 * (size_t)/' "$smiol/smiol.c" > sm
 [[ $(diff "$smiol/smiol.c" smiol_mutant.c | grep -c '^>') == 2 ]] || { echo "smiol.c no longer has its two lines" >&2; exit 1; }
 mpicc -DSMIOL_PNETCDF -O2 -I"$smiol" ${PNETCDF_INC:+-I"$PNETCDF_INC"} -c smiol_mutant.c
 mpif90 -o bigio_mutant bigio.o pattern.o smiol_mutant.o "${io[@]}"
+# the correction of transfer_field for messages of more than INT_MAX bytes
+patch -s -o smiol_fixed.c "$smiol/smiol_utils.c" "$here/smiol_fix.patch"
+mpicc -DSMIOL_PNETCDF -O2 -I"$smiol" ${PNETCDF_INC:+-I"$PNETCDF_INC"} -c smiol_fixed.c
+mpif90 -o bigio_fixed bigio.o pattern.o smiol_fixed.o "${io[@]}"
 gcc -O2 -Wall -Wextra -DREAL="$type" -c "$here/advance.c"
 mpif90 -O2 -ffree-line-length-none "${reals[@]}" -I"$S/src/framework" -I"$S/src/core_atmosphere/dynamics" -I"$S/src/core_atmosphere" \
     -c "$here/advance.F90" -o advance_f.o
@@ -99,5 +104,5 @@ for kind in core core_narrow; do
     pids+=($!)
 done
 for pid in "${pids[@]}"; do wait "$pid"; done
-rm -r -- port ./*.o smiol_mutant.c decomp_mutant.cpp decomp_bucket.cpp
+rm -r -- port ./*.o smiol_mutant.c smiol_fixed.c decomp_mutant.cpp decomp_bucket.cpp
 ls -l

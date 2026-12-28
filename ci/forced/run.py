@@ -99,8 +99,10 @@ def bigio(mode, path, field, edges, ranks, tasks, order="round", behind=None, pr
     return step(kw.pop("name", said), [BIN / program, mode, path, field, edges, tasks, stride, order, *([behind] if behind else [])], ranks, **kw)
 
 
-def verify(path, *fields, **kw):
-    return step(kw.pop("name", f"NetCDF-C checks {path.name}"), [BIN / "verify", path, *fields], 0, **kw)
+def verify(path, field, edges, **kw):
+    """NetCDF-C reads u or zb of `edges` edges; the shape, the precision and the length of the integers are those asked for, not the file's."""
+    shape = f"1r,{edges},55" if field == "u" else f"{edges},2,56"
+    return step(kw.pop("name", f"NetCDF-C checks {path.name}"), [BIN / "verify", path, WIDTH, edges, f"{field}:{shape}"], 0, **kw)
 
 
 def port(mode, path, field, edges, ranks, how=None):
@@ -115,7 +117,7 @@ def field_group(field, sizes, port_writes=True):
         path = WORK / f"mpas_{field}_{size}.nc"
         # one writer with 1 and 4 ranks; the read on many ranks: 48 share one I/O task
         bigio("write", path, field, edges, 1 if size == "24km" else 4, 1)
-        verify(path, field)
+        verify(path, field, edges)
         bigio("read", path, field, edges, 4, 1, order="block")
         bigio("read", path, field, edges, 48, 1)
         port("read", path, field, edges, 1, "all")
@@ -123,8 +125,8 @@ def field_group(field, sizes, port_writes=True):
         path.unlink()
         if port_writes:
             path = WORK / f"port_{field}_{size}.nc"
-            port("write", path, field, edges, 4 if size == "24km" else 1)
-            verify(path, field)
+            port("write", path, field, edges, 4)  # rank 0 gathers the other ranks' edges
+            verify(path, field, edges)
             bigio("read", path, field, edges, 4, 1, behind="indexToEdgeID")
             path.unlink(missing_ok=True)
 
@@ -136,15 +138,15 @@ def limits():
         for edges in (most - 1, most, most + 1, 2 * most + 1):
             path = WORK / f"limit_{field}_{edges}.nc"
             bigio("write", path, field, edges, 1, 1)
-            verify(path, field)
+            verify(path, field, edges)
             bigio("read", path, field, edges, 2, 1)
             if edges == most:
                 bigio("write", path, field, edges, 1, 1, program="bigio_mutant")
-                verify(path, field, name="the mutant's file of one piece is right")
+                verify(path, field, edges, name="the mutant's file of one piece is right")
             if edges == most + 1 and SCALE == 1:
                 bigio("read", path, field, edges, 1, 1, program="bigio_mutant", expect="1", says=WRONG)
                 bigio("write", path, field, edges, 1, 1, program="bigio_mutant")
-                verify(path, field, name="the mutant's file of two pieces is wrong", expect="1", says=WRONG)
+                verify(path, field, edges, name="the mutant's file of two pieces is wrong", expect="1", says=WRONG)
             path.unlink()
 
 
@@ -155,7 +157,7 @@ def tasks():
         edges = EDGES[size] // SCALE
         good = WORK / f"good_{size}.nc"
         bigio("write", good, "zb", edges, 1, 1)
-        verify(good, "zb")
+        verify(good, "zb", edges)
         for ranks in (2, 3, 4, 5, 6, 8) if DOUBLE else (2, 3, 4):
             part = -(-edges // ranks) * VALUES["zb"] * WIDTH
             expect = "0" if part < 2 ** 31 else "?"
@@ -164,9 +166,30 @@ def tasks():
             status = bigio("write", path, "zb", edges, ranks, 0, name=f"MPAS writes {note}", expect=expect, seconds=900)
             if path.exists():
                 if status == 0:
-                    verify(path, "zb", name=f"that file: {note}", expect=expect)
+                    verify(path, "zb", edges, name=f"that file: {note}", expect=expect)
                 path.unlink()
             bigio("read", good, "zb", edges, ranks, 0, name=f"MPAS reads {note}", expect=expect, seconds=900)
+        good.unlink()
+
+
+def smiol_fix():
+    """smiol_fix.patch: transfer_field with one element as its MPI datatype. Where stock MPAS stops or writes wrong values (group tasks), it must be
+    right; the unchanged SMIOL with 2 I/O tasks is the control."""
+    for size, counts in (("12km", (2, 3, 4, 5)), ("15km", (2, 3))):
+        edges = EDGES[size] // SCALE
+        good, path = WORK / f"good_{size}.nc", WORK / "tasks.nc"
+        bigio("write", good, "zb", edges, 1, 1)
+        verify(good, "zb", edges)
+        if size == "12km" and SCALE == 1:
+            step("control: the unchanged SMIOL reads zb with 2 I/O tasks", [BIN / "bigio", "read", good, "zb", edges, 0, 1, "round"], 2, expect="not 0",
+                 says=WRONG if DOUBLE else "MPI_ERR_COUNT")
+        for ranks in counts:
+            note = f"zb of {size}, {ranks} ranks all I/O tasks, transfer_field corrected"
+            bigio("write", path, "zb", edges, ranks, 0, program="bigio_fixed", name=f"MPAS writes {note}")
+            if path.exists():
+                verify(path, "zb", edges, name=f"that file: {note}")
+                path.unlink()
+            bigio("read", good, "zb", edges, ranks, 0, program="bigio_fixed", name=f"MPAS reads {note}")
         good.unlink()
 
 
@@ -179,10 +202,14 @@ def small():
             step(f"CPPMPAS's against it, {scalars} scalars, {size}", [BIN / "test_forced_advance", scalars, EDGES[size], out], 0)
             if scalars == 8 and size == "12km":
                 step("mutant: 32-bit offsets", [BIN / "test_forced_advance_narrow", scalars, EDGES[size], out], 0, expect="not 0")
-    for what, fields in (("buffers", [f"b{i}" for i in range(1, 7)]), ("records", ["r1", "r2"])):
+    step("no value of the pattern comes twice in a field", [BIN / "pattern_test", 1376256000 if SCALE == 1 else 1000000], 0)
+    wide = 512 // WIDTH
+    sizes = {"b1": 262144, "b5": 262145}
+    for what, fields in (("buffers", [f"b{i}:{sizes.get(f'b{i}', 100000)},{wide}" for i in range(1, 7)]),
+                         ("records", [f"r1:140r,131072,{wide}", f"r2:140r,1000,{wide}"])):
         path = WORK / f"{what}.nc"
         bigio("write", path, what, 0, 4, 1)
-        verify(path, *fields)
+        step(f"NetCDF-C checks {path.name}", [BIN / "verify", path, WIDTH, 0, *fields], 0)
         bigio("read", path, what, 0, 4, 0)
         path.unlink()
     step("CPPMPAS gathers 2^31 + 17 bytes from one rank", [BIN / "test_forced_io", "gather"], 2)
@@ -242,10 +269,10 @@ def levels():
 GROUPS = {
     "levels": levels,
     "decomp": decomposition,
-    "small": small, "limits": limits, "tasks": tasks,
+    "small": small, "limits": limits, "tasks": tasks, "smiol_fix": smiol_fix,
     "u": lambda: field_group("u", EDGES),
     "zb": lambda: field_group("zb", ("24km", "15km")),
-    # the port's writer holds about four copies of the field on rank 0: 44 GB for zb at 12 km in double precision
+    # the port's writer holds about four copies of the field on rank 0: 41 GiB were measured for zb at 12 km in double precision
     "zb12": lambda: field_group("zb", ("12km",)),
 }
 

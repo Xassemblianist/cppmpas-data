@@ -1,0 +1,57 @@
+--- a/src/external/SMIOL/smiol_utils.c
++++ b/src/external/SMIOL/smiol_utils.c
+@@ -153,6 +153,12 @@
+ 	int n_send, n_recv;
+ 	int j;
+ 
++	/*
++	 * One element as an MPI datatype: messages are counted in elements,
++	 * because their size in bytes may exceed the range of an int
++	 */
++	MPI_Datatype element_type = MPI_DATATYPE_NULL;
++
+ 
+ 	if (decomp == NULL) {
+ 		return SMIOL_INVALID_ARGUMENT;
+@@ -196,6 +202,12 @@
+ 		return SMIOL_INVALID_ARGUMENT;
+ 	}
+ 
++	if (MPI_Type_contiguous((int)element_size, MPI_BYTE,
++	                        &element_type) != MPI_SUCCESS
++	    || MPI_Type_commit(&element_type) != MPI_SUCCESS) {
++		return SMIOL_MPI_ERROR;
++	}
++
+ 	send_reqs = (MPI_Request *)malloc(sizeof(MPI_Request)
+ 	                                  * n_neighbors_send);
+ 	recv_reqs = (MPI_Request *)malloc(sizeof(MPI_Request)
+@@ -217,8 +229,7 @@
+ 			                                  * (size_t)n_recv);
+ 
+ 			MPI_Irecv((void *)recv_bufs[ii],
+-			          n_recv * (int)element_size,
+-			          MPI_BYTE, taskid, comm_rank, comm,
++			          n_recv, element_type, taskid, comm_rank, comm,
+ 			          &recv_reqs[ii]);
+ 		}
+ 		else {
+@@ -258,8 +269,7 @@
+ 			}
+ 
+ 			MPI_Isend((void *)send_bufs[ii],
+-			          n_send * (int)element_size,
+-			          MPI_BYTE, taskid, taskid, comm,
++			          n_send, element_type, taskid, taskid, comm,
+ 			          &send_reqs[ii]);
+ 		}
+ 		else {
+@@ -359,6 +369,8 @@
+ 	/*
+ 	 * Free request lists and buffer pointers
+ 	 */
++	MPI_Type_free(&element_type);
++
+ 	free(send_reqs);
+ 	free(recv_reqs);
+ 	free(send_bufs);

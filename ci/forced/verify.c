@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* verify FILE FIELD...: every value of every record of the FIELDs, and of the integers `after`, against the pattern, read with NetCDF-C (its own
- * CDF-5 code, not PnetCDF) in parts of 64 MiB. Exit status 1 if a value differs. A field whose name ends in a digit has that number in its base. */
+/* verify FILE WIDTH IDS FIELD:SHAPE...: every value of every record of the FIELDs against the pattern, read with NetCDF-C (its own CDF-5 code, not
+ * PnetCDF) in parts of 64 MiB. SHAPE, the lengths with commas between as ncdump gives them, `r` behind a number of records (140r,1000,64), and
+ * WIDTH, 4 or 8 bytes, are what the caller asked for: a file with others is wrong. IDS: the length of the integers `after` or indexToEdgeID,
+ * 1, 2, 3, ...; 0: the file must have neither. Exit status 1 if a value differs, 2 if a shape does. A field whose name ends in a digit has that
+ * number in its base. */
 #include <netcdf.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,8 +11,11 @@
 
 #define NC(call) do { int e_ = (call); if (e_) { fprintf(stderr, "%s: %s\n", #call, nc_strerror(e_)); return 2; } } while (0)
 
-static int field(int f, const char *name)
+static int field(int f, char *name, int width)
 {
+	char *shape = strchr(name, ':');
+	if (!shape) return 2;
+	*shape++ = 0;
 	int v, nd, dims[8], unlimited, d0;
 	size_t len[8], inner = 1, start[8] = {0}, count[8];
 	nc_type type;
@@ -21,10 +27,20 @@ static int field(int f, const char *name)
 		count[i] = len[i];
 	}
 	d0 = dims[0] == unlimited;
+	for (int i = 0; i < nd; i++) {
+		char *end;
+		const size_t want = strtoull(shape, &end, 10);
+		const int record = *end == 'r';
+		if (record) end++;
+		if (end == shape || want != len[i] || record != (dims[i] == unlimited) || *end != (i + 1 < nd ? ',' : 0)) {
+			fprintf(stderr, "%s: dimension %d has the length %zu%s, wanted: %s\n", name, i, len[i], dims[i] == unlimited ? "r" : "", shape);
+			return 2;
+		}
+		shape = end + 1;
+	}
 	const size_t n = len[d0], records = d0 ? len[0] : 1;
 	for (int i = d0 + 1; i < nd; i++) inner *= len[i];
-	const int width = type == NC_DOUBLE ? 8 : type == NC_FLOAT ? 4 : 0;
-	if (!width || !n || !records) { fprintf(stderr, "%s: not a real field with values\n", name); return 2; }
+	if (type != (width == 8 ? NC_DOUBLE : NC_FLOAT) || !n || !records) { fprintf(stderr, "%s: not reals of %d bytes\n", name, width); return 2; }
 	const char last = name[strlen(name) - 1];
 	const int64_t number = last >= '0' && last <= '9' ? last - '0' : 0;
 	const size_t most = (64u << 20) / (inner * width);
@@ -65,19 +81,28 @@ static int field(int f, const char *name)
 
 int main(int argc, char **argv)
 {
-	int f, v, d, status = 0;
-	if (argc < 3) return 2;
+	int f, v, d, nd, status = 0;
+	if (argc < 5) return 2;
+	const int width = atoi(argv[2]);
+	const size_t ids_wanted = strtoull(argv[3], NULL, 10);
+	if (width != 4 && width != 8) return 2;
 	NC(nc_open(argv[1], NC_NOWRITE, &f));
-	for (int i = 2; i < argc; i++) {
-		const int s = field(f, argv[i]);
+	for (int i = 4; i < argc; i++) {
+		const int s = field(f, argv[i], width);
 		if (s > status) status = s;
 	}
-	/* MPAS's driver writes `after`, CPPMPAS its own indexToEdgeID: 1, 2, 3, ... */
-	if (nc_inq_varid(f, "after", &v) == NC_NOERR || nc_inq_varid(f, "indexToEdgeID", &v) == NC_NOERR) {
+	/* MPAS's driver writes `after`, CPPMPAS its own indexToEdgeID */
+	const int found = nc_inq_varid(f, "after", &v) == NC_NOERR || nc_inq_varid(f, "indexToEdgeID", &v) == NC_NOERR;
+	if (found != (ids_wanted != 0)) { fprintf(stderr, "the integers are %s\n", found ? "not wanted" : "missing"); return 2; }
+	if (found) {
 		size_t n;
 		long long bad = 0;
+		nc_type type;
+		NC(nc_inq_var(f, v, NULL, &type, &nd, NULL, NULL));
+		if (nd != 1 || type != NC_INT) { fprintf(stderr, "after: not a list of integers\n"); return 2; }
 		NC(nc_inq_vardimid(f, v, &d));
 		NC(nc_inq_dimlen(f, d, &n));
+		if (n != ids_wanted) { fprintf(stderr, "after: %zu integers, wanted %zu\n", n, ids_wanted); return 2; }
 		int *ids = malloc(n * sizeof(int));
 		NC(nc_get_var_int(f, v, ids));
 		for (size_t i = 0; i < n; i++) bad += ids[i] != (int)(i + 1);
