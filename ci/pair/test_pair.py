@@ -341,9 +341,10 @@ class Registry(unittest.TestCase):
                 self.assertTrue(check(self.header(data), real=11 - item["real"]))
                 self.assertTrue(any("units" in x or "attributes" in x for x in check(self.header(data, lambda b: b.replace(b"units", b"unitz", 1)))))
                 self.assertTrue(any("global attributes missing" in x for x in check(self.header(data, lambda b: b.replace(b"config_dt", b"config_dx", 1)))))
-                self.assertTrue(any("dimension nCells = " in x for x in registry.problems(self.header(data), wanted, item["real"], self.header(
-                    item["start"], lambda b: b.replace(b"\0\0\0\6nCells\0\0", b"\0\0\0\6nCellx\0\0", 1)), nml)) or "dimension nCells is neither" in str(
-                        registry.problems(self.header(data), wanted, item["real"], self.header(item["start"], lambda b: b.replace(b"nCells", b"nCellx", 1)), nml)))
+                for change, text in ((lambda size: size + 1, "dimension nCells = "), (None, "dimension nCells is neither")):
+                    other = self.header(item["start"])
+                    other.dims = [(n, change(s) if n == "nCells" else s) for n, s in other.dims if change or n != "nCells"]
+                    self.assertTrue(any(text in x for x in registry.problems(self.header(data), wanted, item["real"], other, nml)))
         self.assertEqual({k for k, _ in kinds}, {"output", "restart", "diagnostics", "bisection"})
         self.assertEqual(len({n for k, n in kinds if k == "restart"}), 3)  # suites and Noah-MP have other checkpoints
 
@@ -362,7 +363,7 @@ class Ending(unittest.TestCase):
             end, log = Path(held) / "result", Path(held) / "log"
             log.write_text("ERROR: this has no verified port\n")
             good = "complete steps 12 end 2026-10-12_02:24:00\n"
-            for status, said, verdict in ((0, good, None), (1, "refused x\n", "REFUSED"), (None, good, "TIMEOUT"), (1, None, "CRASH"), (0, None, "CRASH"), (0, "", "CRASH"),
+            for status, said, verdict in ((0, good, None), (1, "refused x\n", "REFUSED"), (1, "refused x", "CRASH"), (1, "refused x\n" * 2, "CRASH"), (None, good, "TIMEOUT"), (1, None, "CRASH"), (0, None, "CRASH"), (0, "", "CRASH"),
                                           (1, good, "CRASH"), (0, "refused x\n", "CRASH"), (0, good[:-1], "CRASH"), (0, good * 2, "CRASH"), (1, "failed no verified port\n", "CRASH"),
                                           (0, good.replace("12 end", "11 end"), "CRASH"), (0, good.replace("02:24", "02:12"), "CRASH"), (0, "complete\n", "CRASH")):
                 end.unlink(missing_ok=True)
