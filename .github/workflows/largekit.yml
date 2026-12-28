@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Makes the kit of a large session (ci/large/kit.sh). x480: also runs it here with run.sh, the rehearsal of what the rented machine does.
-# x480p: the same for the two sessions x442a and x442b, whose one kit is x442; there the time limit is also moved while the session runs.
+# x480p: the same for the two sessions x442a and x442b, whose one kit is x442, and what may go wrong there: a second start, an outage of the mirror,
+# a late strike of the guard, evidence that cannot be written, a killed container, a differing variable.
 # x30, x30i, x15, x442: keeps the kit for 7 days as the artifact `large-<session>`, with the source of a commit that is not on GitHub; nothing of the model is run.
 name: largekit
 run-name: ${{ inputs.session }} ${{ inputs.commit }}
@@ -59,33 +60,101 @@ jobs:
           cd ../machine
           docker rmi cppmpas-large
           mkdir ../results
-          rehearse() {  # rehearse NAME SESSION [VARIABLE=VALUE...]
-              sudo rm -f LIMIT_END
-              sudo env NO_STOP=1 LIMIT_SECONDS="${LIMIT:-1800}" SAVE_COMMAND='ls -l "$RESULTS"' "${@:3}" bash run.sh "$2"
-              sudo mv results "../results/$1"
-              sudo rm -rf kit work
+          export LOCK=/run/cppmpas-large.lock
+          go() { sudo env NO_STOP=1 LIMIT_SECONDS="${LIMIT:-1800}" LOCK="$LOCK" "$@"; }
+          # rehearse NAME CODE SESSION [VARIABLE=VALUE...]: it must end with CODE. Whatever happens, its results are in the artifact; what a run
+          # that did not end as expected left in work too, without the large files.
+          rehearse() {
+              local code=0
+              go "${@:4}" bash run.sh "$3" || code=$?
+              keep "$1" "$2" "$code"
           }
+          keep() {
+              sudo cp -a results "../results/$1" || true
+              if [ "$3" != "$2" ]; then
+                  sudo rsync -a --exclude='*.nc' --exclude='*.DBL' work/ "../results/$1-work/" || true
+                  echo "$1 ended with $3, not $2: $(sudo cat results/STATUS)"; return 1
+              fi
+              sudo rm -rf results results.before.* kit work LIMIT_END
+          }
+          trap 'sudo chown -R "$(id -u)" ../results; [ ! -d results ] || sudo cp -a results ../results/last || true' EXIT
+          said() { sudo grep -qE -- "$2" "../results/$1/session.log" || { echo "$1: not found: $2"; return 1; }; }
+          running() { for _ in $(seq 300); do ! sudo grep -qs " $1" results/STATUS || return 0; sleep 1; done; return 1; }
           if [ "$SESSION" = x480p ]; then
-              # a limit of 30 s, shorter than the session, is moved to 30 minutes as ci/large/README.md says
-              (until sudo test -s LIMIT_END; do sleep 1; done; echo $(($(date +%s) + 1800)) | sudo tee LIMIT_END) &
-              LIMIT=30 rehearse x480pa x480pa
-              grep -q 'The limit is moved to' ../results/x480pa/run.log
-              rehearse x480pb x480pb
-              [ "$(grep -c 'every file the same' ../results/x480pa/verdicts.txt)$(grep -c 'every file the same' ../results/x480pb/verdicts.txt)" = 22 ]
-              # the guard ends both parts, and the session says so
-              rehearse x480pb-guard x480pb GUARD_GIB=1 || true  # it ends with 1: the verdicts tell
-              [ "$(grep -c 'not complete' ../results/x480pb-guard/verdicts.txt)" = 2 ]
+              fetch="bash $GITHUB_WORKSPACE/ci/large/fetch.sh"
+              printf '#!/bin/bash\n[ ! -e /tmp/outage ] || exit 255\ncd %q && exec bash -c "$2"\n' "$(cd .. && pwd)" > /tmp/ssh_here
+              chmod +x /tmp/ssh_here; ln -s machine ../kit-link; mv ../kit ../kit-made; mv ../kit-link ../kit  # as on the machine: the directory `kit`
+              export SSH=/tmp/ssh_here EVERY=10 AGAIN=5
+              $fetch once machine ../mirror  # before the start
+              # 1. a limit of 60 s, shorter than the session, is moved; a second start is refused meanwhile; the mirror has an outage of a minute
+              LIMIT=60 go bash run.sh x480pa & first=$!
+              running ''
+              sudo bash run.sh limit 1800
+              running running
+              code=0; go bash run.sh x480pb || code=$?
+              [ "$code" = 3 ]
+              touch /tmp/outage; (sleep 60; rm /tmp/outage) &
+              timeout 1500 $fetch mirror machine ../mirror
+              code=0; wait "$first" || code=$?
+              keep x480pa 0 "$code"
+              said x480pa 'ALL OF x480pa: 2 of 2 parts with every file the same, COMPLETE'
+              cmp ../mirror/results/verdicts.txt ../results/x480pa/verdicts.txt
+              rehearse x480pb 0 x480pb
+              said x480pb 'ALL OF x480pb: 2 of 2 parts with every file the same, COMPLETE'
+              for part in x480pa/x480s:4 x480pa/x480s1:1 x480pb/x480cp:4 x480pb/x480ml:4; do  # the library was seen in every rank
+                  sudo grep -q "mpas_[a-z]*${part#*:}: ${part#*:} ranks, each with libmvec_" "../results/${part%:*}/session.log"
+              done
+              if sudo grep -r 'the library was not seen in its' ../results --include=session.log; then exit 1; fi
+              # 2. the guard strikes late in both parts: the pairs before it keep their records
+              rehearse x480pb-guard 1 x480pb GUARD_GIB=1 GUARD_FROM=cppmpas_double4
+              said x480pb-guard/x480cp 'memory guard: .* more than 1: cppmpas_double4 stopped'
+              for part in x480cp x480ml; do test -e "../results/x480pb-guard/$part/GUARD"; done
+              for run in double1 single1; do grep -q '"status": "same"' "../results/x480pb-guard/x480cp/$run.json"; done
+              # 3. evidence that cannot be written for a while, then can: no run is lost
+              go bash run.sh x480pa & first=$!
+              for _ in $(seq 300); do sudo test -d results/x480s && break; sleep 0.5; done
+              sudo touch results/x480s/digests
+              for _ in $(seq 600); do sudo grep -qs 'EVIDENCE digests of .*failed' results/x480s/session.log && break; sleep 1; done
+              sudo rm results/x480s/digests
+              code=0; wait "$first" || code=$?
+              keep x480pa-evidence 0 "$code"
+              said x480pa-evidence 'pieces of evidence failed at first'
+              # 4. the container is killed from outside once the first pair is there; `again` says the truth without running a program
+              go bash run.sh x480pa & first=$!
+              for _ in $(seq 600); do sudo grep -qs 'mpas_single1: starts' results/x480s1/session.log && break; sleep 1; done
+              docker kill "$(sudo cat "$LOCK/container")"
+              code=0; wait "$first" || code=$?
+              [ "$code" = 8 ]
+              code=0; go bash run.sh x480pa again || code=$?
+              keep x480pa-killed 1 "$code"
+              said x480pa-killed 'ALL OF x480pa: 1 of 2 parts'
+              # 5. one byte of one variable differs: everything stays, KEPT names it, and it can be copied
+              go bash run.sh x480pa & first=$!
+              for _ in $(seq 600); do sudo grep -qs 'cppmpas_single4: starts' results/x480s/session.log && break; sleep 0.2; done
+              docker exec "$(sudo cat "$LOCK/container")" python3 -c '
+          import netCDF4
+          from pathlib import Path
+          with netCDF4.Dataset(sorted(Path("/work/x480s/single4").glob("state.*.nc"))[1], "a") as data:
+              data["theta"][0, 7, 7] += 1'
+              code=0; wait "$first" || code=$?
+              $fetch once machine ../mirror
+              grep -q 'x480s/single4/cppmpas' ../mirror/results/KEPT
+              $fetch kept machine ../mirror x480s/single4
+              [ "$(find ../mirror/work -name 'state.*.nc' | wc -l)" = 6 ]
+              keep x480pa-different 1 "$code"
+              said x480pa-different/x480s 'DIFFERENT DATA-DIFF theta value bytes differ'
+              said x480pa-different 'ALL OF x480pa: 1 of 2 parts'
               exit 0
           fi
-          rehearse "$SESSION" "$SESSION"
+          rehearse "$SESSION" 0 "$SESSION"
           [ "$SESSION" = x480 ] || exit 0
           # the guard of 1 GiB strikes as soon as two programs run: CPPMPAS beside MPAS, then x30i's plan
-          rehearse x480b x480b
-          rehearse x480b-guard x480b GUARD_GIB=1
-          grep -q 'cppmpas_double1: stopped by the memory guard' ../results/x480b-guard/session.log
-          rehearse x480i x480i
-          rehearse x480i-guard x480i GUARD_GIB=1
-          grep -q 'mpas_single1: stopped by the memory guard' ../results/x480i-guard/session.log
+          rehearse x480b 0 x480b
+          rehearse x480b-guard 0 x480b GUARD_GIB=1
+          said x480b-guard 'cppmpas_double1: stopped by the memory guard'
+          rehearse x480i 0 x480i
+          rehearse x480i-guard 0 x480i GUARD_GIB=1
+          said x480i-guard 'mpas_single1: stopped by the memory guard'
           digests=$GITHUB_WORKSPACE/ci/large/digests.py
           python3 "$digests" compare ../results/x480b-guard/digests.txt ../results/x480b/digests.txt
           python3 "$digests" compare ../results/x480i-guard/digests.txt ../results/x480i/digests.txt
