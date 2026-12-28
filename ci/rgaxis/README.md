@@ -49,8 +49,8 @@ before 1 January, where `tyear_mean = tyear_accum / ndays_accum` (`mpas_atmphys_
 yet, so a run from 23:00 divides 0 by 0. RGSSTYEM120 and RGSSTYEMV therefore start at 2024-12-31_00:00, whose first step ends a day, and run past the next
 midnight with 700 and 236 s, so that a step lies less than half a step before it. The job checks that `tyear_mean` is finite and new and that the days are
 counted from 0 again. At 60 km that day is about 247 steps of up to 6 minutes and does not fit into a job: **RGSSTYEM60 starts at 23:00 and records what MPAS does**.
-By the source, `tyear_mean` becomes NaN in every column and `tmn` would take it at the next midnight, after the run; the job checks the NaN and that nothing
-else has one. CPPMPAS refuses such a run today.
+By the source, `tyear_mean` becomes NaN in every column and `tmn` would take it at the next midnight, after the run; the job checks that
+each is the NaN x86-64 gives for 0 / 0 (sign bit set, no payload: 0xfff8000000000000, 0xffc00000 in single precision) and that nothing else has one. CPPMPAS refuses such a run today.
 
 **Doubled planes** are made in `prepare` (`double_plane`): the periodic mesh is put beside itself in y and the links across the seam go to the other copy.
 MW and SC start from fields that depend on x (MW) or on the bubble's place (SC).

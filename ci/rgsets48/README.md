@@ -62,7 +62,7 @@ Three cases keep separate steps 0-10: RGNMPP48 (as it ran: 6 h, a restart from 0
 | Cases | What | Runs |
 | --- | --- | --- |
 | RGYEP48, RGCPYEP48, RGCPNMPYEP48, RGCAMYEP48 | the year end (`ci/rgye`) | 12 steps from 31 December 23:00, a restart from step 4, before midnight |
-| RGSSTYEP48 | the end of the deep soil's year (`ci/rgsstye`) | 150 steps of 595 s from 31 December 00:00, a restart from step 140: the year's mean needs a whole day before it (`ci/rgaxis/README.md`). The job checks `tyear_mean` in both runs |
+| RGSSTYEP48 | the end of the deep soil's year (`ci/rgsstye`) | 146 steps of 595 s from 31 December 00:00, checkpoints after steps 73 and 146, a restart from step 73: the year's mean needs a whole day before it (`ci/rgaxis/README.md`) and is written in the last step. The job checks `tyear_mean` in the last checkpoint of both runs |
 | RGOVLELYEP48 | the cloud overlap in January (`ci/rgovlelye`) | 12 steps from 1 January, no restart |
 | RGDT20P48, RGCPDT20P48, RGKFDT20P48, RGCPTHADT20P48 | `config_dt` 1200 s | 12 steps, a restart from step 7 |
 | RGV48P48 | the mesh of variable resolution x5.30210, with the static file of release `mpas842-dbl-rgv48-001` | 12 steps of 240 s, a restart from step 7 |

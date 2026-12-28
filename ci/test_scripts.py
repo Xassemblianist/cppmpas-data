@@ -729,6 +729,19 @@ class Scripts(unittest.TestCase):
                 again, _ = days_at_year_end(start + timedelta(seconds=first), cases.RESTART_CASES[case][0] // dt, dt, days)
                 self.assertEqual(again, ends[case], case)
         self.assertEqual(ends, {"RGSSTYEM60": [0], "RGSSTYEM120": [1], "RGSSTYEMV": [1], "RGSSTYE": [2], "RGSSTYESHORT": [1]})
+        # validate_set reads the year's mean in the last checkpoint of the forecast and of the restarted run: both must lie after that step
+        checked = {case for case in cases.YE_DT if "year" in cases.off_evidence(*cases.OFF_CASES[case])}
+        checked |= {cases.PARALLEL_CASES[case][0] for case, evidence in cases.SET_EVIDENCE.items() if "year" in evidence}
+        self.assertEqual(checked, {"RGSSTYEM120", "RGSSTYEMV", "RGSSTYESHORT"})
+        for case in checked:
+            start, dt = datetime.strptime(cases.START_CASES[case], "%Y-%m-%d_%H:%M:%S"), cases.YE_DT.get(case, 595)
+            length, every = cases.LONG_CASES[case][0], cases.FORECAST_RESTART_SECONDS[case]
+            self.assertEqual(len(days_at_year_end(start, length // every * every // dt, dt)[0]), 1, f"{case}: the last checkpoint of the forecast")
+            if case in cases.RESTART_CASES:
+                run, _, again = cases.RESTART_CASES[case]
+                self.assertEqual(every + run, length, case)
+                self.assertEqual(len(days_at_year_end(start, every // dt, dt)[0]), 0, f"{case}: the restart is before the year's end")
+                self.assertEqual(len(days_at_year_end(start, (every + run // again * again) // dt, dt)[0]), 1, f"{case}: that of the restarted run")
         self.assertEqual({case for case in cases.YE_DT if "no year" in cases.off_evidence(*cases.OFF_CASES[case])}, {"RGSSTYEM60"})
 
     def test_boundary_times(self):
@@ -895,6 +908,42 @@ class Scripts(unittest.TestCase):
                 data[name][0, 1] = 2.0
         (self.path / "forecast" / "log.atmosphere.0000.out").write_text(f" {cases.GREEN_LINE}\n" * 2)
         check("sst", "snoalb", "tlag", "green")
+
+    def test_year_mean(self):
+        """validate_set on the deep soil's year: the last checkpoint of both runs, and the bits of MPAS's 0 / 0."""
+        plan = {"case": "T", "init_file": "i.nc", "restart_template": f"restart.{cases.STAMP}.nc", "set_evidence": ["year"],
+                "restart_run": {"run_seconds": 1}}
+        for phase in ("init", "forecast", cases.RESTART_PHASE):
+            (self.path / phase).mkdir()
+        write(self.path / "init" / "i.nc", [START], ["tmn"])
+        place = lambda phase, hour: self.path / phase / cases.expand(plan["restart_template"], START + timedelta(hours=hour))
+
+        def put(path, mean, days):
+            if not path.exists():
+                write(path, [START], ["tyear_mean", "ndays_accum"])
+            with nc.Dataset(path, "a") as data:
+                data["tyear_mean"][0], data["ndays_accum"][0] = mean, days
+
+        put(place("forecast", 1), 1.0, 1.0)  # the only checkpoint lies before the year's end
+        put(place(cases.RESTART_PHASE, 2), 2.0, 0.0)
+        with self.assertRaisesRegex(ValueError, "forecast: .* did not end as expected"):
+            cases.validate_set(self.path, plan)
+        put(place("forecast", 2), 2.0, 0.0)
+        cases.validate_set(self.path, plan)
+        put(place(cases.RESTART_PHASE, 2), 1.0, 1.0)
+        with self.assertRaisesRegex(ValueError, "restart: .* did not end as expected"):
+            cases.validate_set(self.path, plan)
+
+        plan = {**plan, "set_evidence": ["no year"], "restart_run": None}
+        nan = lambda bits: np.array([bits], "u8").view("f8")[0]
+        invalid = np.full(4, nan(0xFFF8000000000000))
+        put(place("forecast", 2), invalid, 0.0)
+        with mock.patch.object(cases, "FLAVOUR", "double"):
+            cases.validate_set(self.path, plan)
+            for wrong in (0x7FF8000000000000, 0xFFF8000000000001):  # the other sign, a payload
+                put(place("forecast", 2), np.append(invalid[:3], nan(wrong)), 0.0)
+                with self.assertRaisesRegex(ValueError, "did not end as expected"):
+                    cases.validate_set(self.path, plan)
 
     def test_sets(self):
         """The 120 option sets on 48 ranks: their definitions, and what validate_set accepts as evidence."""

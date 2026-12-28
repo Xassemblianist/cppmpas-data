@@ -1634,7 +1634,8 @@ SET_STEPS = {
     "RGIAU": (40, 34),  # the window's end at 06:00 in both runs
     # hourly calls: a second one after the restart; RGIVB: convection every 90 minutes
     **{case: (16, 7) for case in ("RGCPIV", "RGCPIVA", "RGCPIVB", "RGIVDY", "RGCPIVDY")}, "RGIVB": (26, 10),
-    "RGSSTYE": (150, 140)}  # 24 h; the last step of the year, 145, is in both runs
+    # 24 h. The year's mean is written in the step that starts 145 steps after the start: in both runs, and before the last checkpoint of both
+    "RGSSTYE": (146, 73)}
 SET_STARTS = {**{case: datetime(2026, 10, 11, 23) for case in _NIGHT}, **{case: datetime(2024, 12, 31, 23) for case in _YEAR},
               "RGSSTYE": datetime(2024, 12, 31)}  # a whole day before the deep soil's year ends (YE_DAY)
 SET_SURFACE = 3600  # s between the surface files: RGSST's six-hourly files under hourly names
@@ -3780,12 +3781,18 @@ def validate_set(trial, plan):
         if not all(moved):
             raise ValueError(f"{case}: the deep-soil temperature's lags did not move")
     if {"year", "no year"} & set(evidence):  # the last step of the year has run: its mean is written and the days are counted from 0 again
+        # 0 / 0 on x86-64 is one value: the quiet NaN with the sign bit set and no payload
+        bits, invalid = ("u8", 0xFFF8000000000000) if FLAVOUR == "double" else ("u4", 0xFFC00000)
         for phase in ("forecast", *([RESTART_PHASE] if plan.get("restart_run") else [])):
             path = files_at(trial / phase, plan["restart_template"])[-1]
             mean, days, first = read(path, "tyear_mean"), read(path, "ndays_accum"), read(trial / "init" / plan["init_file"], "tmn")
             undefined, new = int(np.isnan(mean).sum()), int((mean != first).sum())
             print(f"{case} {phase}: tyear_mean of {mean.size} columns: {undefined} NaN, {new} not the init file's tmn; days counted: {days.max()}", flush=True)
-            if days.any() or undefined != (mean.size if "no year" in evidence else 0) or not new:
+            patterns = [int(x) for x in np.unique(mean[np.isnan(mean)].astype(mean.dtype.newbyteorder("=")).view(bits))]
+            if patterns:
+                print(f"{case} {phase}: bits of the NaN: {' '.join(map(hex, patterns))}", flush=True)
+            if days.any() or undefined != (mean.size if "no year" in evidence else 0) or not new \
+                    or patterns != ([invalid] if "no year" in evidence else []):
                 raise ValueError(f"{case} {phase}: the deep-soil temperature's year did not end as expected")
     if "snoalb" in evidence:
         changed = int((read(last, "snoalb") != read(trial / "init" / plan["init_file"], "snoalb")).sum())
