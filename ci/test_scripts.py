@@ -246,6 +246,30 @@ class Scripts(unittest.TestCase):
         self.assertEqual(cases.records(trial / "forecast" / "a.nc"), ["2026-10-11_23:00:00", "2026-10-12_01:00:00"])
         with nc.Dataset(trial / "forecast" / "a.nc") as data:
             self.assertEqual((data["sst"][0] * 0.5).tobytes(), data["sst"][1].tobytes())
+        trial = self.path / "RGLONE"
+        for phase in ("lbc", "forecast"):
+            (trial / phase).mkdir(parents=True)
+        for n, moment in enumerate(moments):
+            write(trial / "lbc" / f"l{n}.nc", [moment], fields)
+            (trial / "forecast" / f"l{n}.nc").symlink_to(f"../lbc/l{n}.nc")
+        (trial / "plan.json").write_text(json.dumps({"case": "RGLONE", "lbc": {"files": [f"l{n}.nc" for n in range(5)]}}))
+        cases.stage_forms(trial, "forecast")
+        self.assertEqual([p.name for p in (trial / "forecast").iterdir()], ["lbc.nc"])
+        self.assertEqual(cases.records(trial / "forecast" / "lbc.nc"), stamps)
+        for case, name in (("RGAPX", "history.nc"), ("RGRATT", "r.nc")):
+            trial = self.path / case
+            for phase in ("forecast", "restart"):
+                (trial / phase).mkdir(parents=True)
+            write(trial / "forecast" / name, moments[:3] if case == "RGAPX" else moments[:1], ("theta_m", "ru_p"))
+            (trial / "plan.json").write_text(json.dumps({"case": case, "input_restart": "r.nc"}))
+            cases.stage_forms(trial, "restart")
+            with nc.Dataset(trial / "forecast" / name) as a, nc.Dataset(trial / "restart" / name) as b:
+                self.assertEqual(b.data_model, "NETCDF3_64BIT_DATA")
+                self.assertEqual(a["ru_p"][:].tobytes(), b["ru_p"][:].tobytes())
+                if case == "RGAPX":
+                    self.assertTrue(b["user_field"].shape[0] == 3 and (b["user_field"][:] == 7).all())
+                else:
+                    self.assertEqual(b["ru_p"].long_name, "ru_p of the checkpoint")
 
     def test_acted(self):
         """Files of different streams, as the workflow acted reads them: no field is in all of them, and each count stays with its file."""

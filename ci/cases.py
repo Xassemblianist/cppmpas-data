@@ -3213,6 +3213,8 @@ def prepare_forms(case, trial):
         tree = ET.parse(path)
         stream(tree.getroot(), "output").set("precision", "single")
         tree.write(path, encoding="unicode")
+    if case == "RGAPX":  # MPAS reports the records of the forecast that `append` leaves as they are, in log.*.err, and goes on
+        plan["allow_errors"] = [RESTART_PHASE]
     plan.update(case=case, base_case=base, forecast_steps=steps, steps_per_run=again[1] if again else steps,
                 phases=[p for p in plan_phases(plan) if p in INIT_CORE_PHASES + ("tables",)] + ["forecast"] + ([RESTART_PHASE] if again else []))
     for key in ("restart_run", "bisection_steps", "bisection_template", "bisection_fields", "initdump_template", "initdump_fields"):
