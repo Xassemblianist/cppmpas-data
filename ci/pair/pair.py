@@ -333,7 +333,7 @@ def run_all(selected, start=None):
         attempt = secrets.token_hex(16)
         began = time.time()
         free = shutil.disk_usage(WORK).free / 1024 ** 3
-        needed = cases.DISK_GIB.get(case, 6) * (1.5 if case in cases.DISK_GIB else 1)
+        needed = cases.DISK_GIB.get(case, 6) * (2 if case in cases.DISK_GIB else 1)
         if float(os.environ["MODEL_DEADLINE"]) - began < RESERVE or free < needed:
             result = {"case": case, "verdict": "NOT_RUN", "reason": f"{float(os.environ['MODEL_DEADLINE']) - began:.0f} s and {free:.0f} GiB left"}
         else:
