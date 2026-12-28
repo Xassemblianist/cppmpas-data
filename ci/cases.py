@@ -2288,9 +2288,9 @@ for _case, _base in {"RGNM": "RGN", "RGCPNM": "RGCPN", "RGLOG": "RGN", "RGLUS": 
                      "RGDAC": "RGN", "RGCPDAC": "RGCPN", "RGSTP": "RGN", "RGDUR": "RGN", "SCNM": "SC", "SCMIX": "SC"}.items():
     same_set_up(_case, _base)
 DYN_CASES.update({case: (("config_monotonic", "false"),) for case in ("RGNM", "RGCPNM")})
-# RGLUS: RGL's region and options with the dynamics no longer split in three, so the whole step must be one the dynamics can take: RGL's are 240 s.
-# With 360 s MPAS's winds grew from 80 to 68,000 m/s in ten steps and the radiation failed (runs 52366004973, 52366023255)
-DYN_CASES["RGLUS"] = (("config_dt", "180.0"), ("config_split_dynamics_transport", "false"))
+# RGLUS: RGL's region and options without the split, with 180 s for the whole step. MPAS divides the relaxation zone's filter by config_dt whatever the
+# split, so without it the default config_relax_zone_divdamp_coef of 6.0 makes the winds grow 2.4 times per step (ci/rgone/README.md); 2.0 is stable
+DYN_CASES["RGLUS"] = (("config_dt", "180.0"), ("config_split_dynamics_transport", "false"), ("config_relax_zone_divdamp_coef", "2.0"))
 LBC_CASES["RGLUS"] = LBC_CASES["RGDYL"]
 RESTART_CASES["RGLUS"] = (10620, 10620, 10620)  # 03:03 to 06:00, 59 steps of 180 s
 # options of &printout, each with the option its line follows

@@ -731,7 +731,7 @@ class Scripts(unittest.TestCase):
             else:
                 self.assertIn(case, cases.SHORT_ENDS)
                 self.assertTrue(0 < cases.SHORT_ENDS[case] < dt)
-        self.assertEqual(dict(cases.DYN_CASES["RGLUS"]), {"config_dt": "180.0", "config_split_dynamics_transport": "false"})
+        self.assertEqual(dict(cases.DYN_CASES["RGLUS"]), {"config_dt": "180.0", "config_split_dynamics_transport": "false", "config_relax_zone_divdamp_coef": "2.0"})
         text = base
         for key, value, after in cases.PRINT_CASES["RGLOG"]:
             text = cases.add_nml(text, after, key, value) if after else cases.set_nml(text, key, value)

@@ -8,7 +8,7 @@ One change each to a case that has been run. Not run yet.
 | RGNM, RGCPNM | RGN, RGCPN | `config_monotonic = false` | the ordinary transport in the third Runge-Kutta step (`mpas_atm_time_integration.F:2953-3079`); `rqvdynten` = 0 for the convection (2782-2786) |
 | SCNM | SC | `config_monotonic = false` | the same with Kessler's three scalars |
 | SCMIX | SC | `config_mix_scalars = true` | the horizontal mixing of the scalars without an LES model (`mpas_atm_dissipation_models.F:1334-1409`) |
-| RGLUS | RGL | `config_split_dynamics_transport = false`; also `config_dt = 180` for 720, 6 h for 24 h, the restart run from 03:03, one record in it | the scalars' lateral boundaries in every Runge-Kutta step (`mpas_atm_time_integration.F:2509-2537`) |
+| RGLUS | RGL | `config_split_dynamics_transport = false` and `config_relax_zone_divdamp_coef = 2.0` for 6.0; also `config_dt = 180` for 720, 6 h for 24 h, the restart run from 03:03, one record in it | the scalars' lateral boundaries in every Runge-Kutta step (`mpas_atm_time_integration.F:2509-2537`) |
 | RGLOG | RGN | `config_print_global_minmax_vel = false`, `config_print_global_minmax_sca = true` | the log's lines of the scalars alone (`mpas_atm_time_integration.F:8907-8927`) |
 | RGSTP, RGDUR | RGN, 2 h | the end at 01:55:00, by `config_stop_time` and by `config_run_duration` | 12 steps of 600 s, the last one past the end; a stream with `output_interval="final_only"` |
 | RGMPTH | RGN | `config_microp_scheme = 'mp_thompson'` | the Thompson scheme with New Tiedtke, YSU and the MM5 surface layer |
@@ -25,9 +25,13 @@ One change each to a case that has been run. Not run yet.
 | SCMPT | SC | `config_microphysics_top = 8000.0` | Kessler's `qc`, `qr` and `rt_diabatic_tend` set to 0 above it (`mpas_atmphys_interface.F:938-946`) |
 | SCBUK | SC | `config_bucket_update = '00:05:00'`, `config_bucket_rainnc = 0.1` | nothing: without a convection scheme `l_acrain` stays false (`mpas_atmphys_manager.F:344`, 709), so `rainnc` passes 0.1 mm and `i_rainnc` stays 0 |
 
-RGLUS at 360 s, its first form, is no reference: MPAS 8.4.2 fails (runs 52366004973 and 52366023255, exit status 139 in the longwave radiation at 01:00). The
-largest wind grows from 80 m/s to 68,000 m/s in the ten steps before it. RGL's dynamics take steps of 720 / 3 = 240 s on this mesh (97 to 127 km); without the
-split the whole step is one of them.
+RGLUS needs `config_relax_zone_divdamp_coef = 2.0`: with the default 6.0 MPAS 8.4.2 itself fails without the split, at 360 s (runs 52366004973, 52366023255)
+and at 180 s (runs 52384621093, 52384597344): the largest wind passes 140 m/s in the 8th and in the 9th step. The filter of the relaxation zone
+(`mpas_atm_time_integration.F:8108-8198`) has the factor `dcEdge**2 * (mask - 1) / 5 / (10 * dt)` with `dt` = `config_dt` (2337), not the dynamics' step. Split
+in three, a dynamics step applies a third of it; without the split all of it, and `config_dt` cancels. On this mesh (11,067 edges, 97 to 127 km) the largest
+eigenvalue times the dynamics' step is -2.53; the three stages of `config_time_integration_order = 2` are stable to -2.0, and that mode grows 2.38 times per
+step (1.03 with order 3, whose limit is -2.51; 0.36 per dynamics step with the split in three). With 2.0 it is -1.75, a factor of 0.56. MPAS confirms it: the
+same run at 180 s with 2.0 alone changed keeps its largest wind between 74 and 79 m/s for all 6 h (run 52392652108). The global runs without the split (MW, SC) have no such zone.
 
 RGLOG changes two switches: it shows the scalars' lines and that the winds' are absent. The winds' lines are in every case with the defaults.
 RGSTP and RGDUR also differ from RGN in their length and in the added stream `end`.
