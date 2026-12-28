@@ -73,7 +73,20 @@ def clock(nml, begin=None):
     return start, length, int(dt)
 
 
+def steps(namelist, begin=None):
+    """(number of time steps, time after the last one): the step that passes the end is the last"""
+    start, length, dt = clock(options(namelist), begin)
+    n = math.ceil(length / dt)
+    return n, stamp(start + timedelta(seconds=n * dt))
+
+
 def expected(namelist, streams, begin=None):
+    """{file: [times]}"""
+    return {name: times for name, (_, times) in owned(namelist, streams, begin).items()}
+
+
+def owned(namelist, streams, begin=None):
+    """{file: (stream, [times])}"""
     nml = options(namelist)
     on = lambda key: nml.get(key, "false").lower().strip(".") in ("true", "t")
     start, length, dt = clock(nml, begin)
@@ -117,11 +130,10 @@ def expected(namelist, streams, begin=None):
                     raise Unknown(f"stream {name}: a file every {per_file} s, a record every {step} s")
         for t in times:
             opened = t if per_file is None and every == "final_only" else 0 if per_file is None else t // per_file * per_file
-            files.setdefault(expand(template, start + timedelta(seconds=opened)), []).append(stamp(start + timedelta(seconds=t)))
-    names = list(files)
-    if any(len(times) != len(set(times)) for times in files.values()):
-        raise Unknown("two streams write one file")
-    if not names:
+            files.setdefault(expand(template, start + timedelta(seconds=opened)), (name, []))[1].append(stamp(start + timedelta(seconds=t)))
+            if files[expand(template, start + timedelta(seconds=opened))][0] != name:
+                raise Unknown("two streams write one file")
+    if not files:
         raise Unknown("no output stream is active: the run would show nothing")
     return dict(sorted(files.items()))
 
@@ -134,7 +146,7 @@ def is_restart(streams, name):
 
 
 def problems(files, found, xtimes):
-    """files: expected(); found: {name: number of records}; xtimes: {name: [times] or None without the variable xtime}"""
+    """files: expected(); found: {name: number of records}; xtimes: {name: [times], None without the variable xtime (registry.py says whether that is right)}"""
     out = [f"{name}: not written" for name in files if name not in found]
     out += [f"{name}: no stream of the run writes it" for name in found if name not in files]
     for name, times in files.items():

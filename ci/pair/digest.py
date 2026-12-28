@@ -120,6 +120,11 @@ def _attributes(items):
     return [[name, typ, n, data.hex()] for name, typ, n, data in items]
 
 
+def header(path):
+    with open(path, "rb") as file:
+        return _Header(file, path)
+
+
 def random_id(path):
     """The file_id of a NetCDF file, or None"""
     with open(path, "rb") as file:
