@@ -1541,6 +1541,13 @@ for _case in ZERO_AEROSOL:
     RESTART_CASES[_case] = (10080, 10080, 10080)
 GOCART_CASES += tuple(ZERO_AEROSOL)
 
+# RGCP60, RGCP60H (ci/rg60/README.md): RG60L and RG60H with convection_permitting
+for _case, _base in {"RGCP60": "RG60L", "RGCP60H": "RG60H"}.items():
+    same_set_up(_case, _base)
+    CP_CASES += (_case,)
+    THOMPSON_CASES += (_case,)
+    SWAP_GIB[_case] = 44  # RG60's 36.5 to 37.7 GiB in double precision, and the suite's own fields
+
 # RGPOG, RGPOGP4: RGCPTHAG and RGCPTHAGP4 with RGPOT's streams: taod5502d and taod5503d from GOCART's aerosols (validate_first_record)
 STREAMS_CASES.update({"RGPOG": "RGCPTHAG", "RGPOGP4": "RGCPTHAGP4"})
 CASES.update({case: CASES[STREAMS_CASES[case]] for case in ("RGPOG", "RGPOGP4")})
@@ -2609,8 +2616,8 @@ def prepare_one(case, downloads, build, trial):
     forecast_seconds = max(2 * history_seconds, (STEPS + 1) * dt)
     if case in LONG_CASES:
         forecast_seconds, history_seconds = LONG_CASES[case]
-        # RG60H and SHORT_CASES end before their second history time
-        if (forecast_seconds % history_seconds and case not in ("RG60H", *SHORT_CASES)) or history_seconds % dt:
+        # RG60H, RGCP60H and SHORT_CASES end before their second history time
+        if (forecast_seconds % history_seconds and case not in ("RG60H", "RGCP60H", *SHORT_CASES)) or history_seconds % dt:
             raise ValueError(f"{case} forecast {forecast_seconds} s, history {history_seconds} s, dt {dt} s disagree")
     restart_seconds = (forecast_seconds // (2 * dt) + 1) * dt
     if case in FORECAST_RESTART_SECONDS:

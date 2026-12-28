@@ -1,4 +1,4 @@
-# RG60, RG60L: the RG case on the 60-km quasi-uniform mesh x1.163842
+# RG60, RG60L, RG60H, RGCP60, RGCP60H: the RG case on the 60-km quasi-uniform mesh x1.163842
 
 RG60 and RG60L are RG's recipe (`ci/rg/README.md`) on NCAR's 60-km quasi-uniform mesh (163842 cells, 491520 edges,
 327680 vertices), with the same GFS first-guess file (`rg-gfs-20261012T00.wps`, 2026-10-12 00 UTC) and the same
@@ -12,6 +12,8 @@ RG60 and RG60L are RG's recipe (`ci/rg/README.md`) on NCAR's 60-km quasi-uniform
 - RG60H: RG60L's first 16 steps, to 01:36, for a runner on which RG60L's two trials do not fit in one job. Its history is at
   00:00 only and its checkpoint is at the time of RG60L's, so the two files can be compared with RG60L's of the same times;
   only `config_run_duration` differs.
+- RGCP60, RGCP60H: RG60L and RG60H with `config_physics_suite = 'convection_permitting'` (`CP_NAMELIST`) and the phase `tables`. See
+  the last section. **They have not run yet.**
 
 ## Inputs
 
@@ -56,3 +58,19 @@ NetCDF files:
 Used memory plus swap peaked at 39102264 KiB (14872336 KiB of memory, 24229928 KiB of swap). About 200 s per step,
 paging included, sets RG60L's length: a 3 h forecast (30 steps, about 6300 s per trial) is the longest whose two
 trials and packing fit in the job's 355-min limit with room for a slower runner; 6 h would need about 7 h.
+
+## RGCP60 and RGCP60H: the same mesh with `convection_permitting`
+
+The largest global mesh that ran this suite is x1.40962 (RGCP120). A suite is a choice of its own, so RG60L shows nothing of it at 60 km.
+
+| Precision | Intel | AMD |
+| --- | --- | --- |
+| double | RGCP60 (30 steps) | RGCP60H (16 steps) |
+| single | RGCP60 | RGCP60 |
+
+The double-precision pair is RG60L's: on AMD RG60H's two trials took 5955 and 5742 s for 16 steps (run 51907439527), so 30 steps do not fit
+in the job twice. The files of 00:00 and the checkpoint of 01:36 are then compared: `refcompare` with `map` = `RGCP60H=RGCP60`. That job ends
+as failed, because RGCP60 has files of 03:00 that RGCP60H has not and `config_run_duration` differs; its log must show `VALUES-SAME` for every file and
+no other difference. RG60L's times and memory (single: 2600 s a trial, 21.7 GiB) are for the other suite: this
+one costs more a step, how much was not measured at this size. Swap: 44 GiB. The watchdog of `ci/ref.py` stops a run that cannot end in time; then
+RGCP60H is the case for that vendor too.
