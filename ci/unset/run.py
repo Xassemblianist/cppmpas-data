@@ -3,7 +3,8 @@
 """Does MPAS read memory that it never set (ci/unset/README.md)? Runs in the container started by ci/unset/unset.sh.
 
 run.py malloc:   the published atmosphere_model, each case and phase under every malloc setting, every NetCDF file against the published one.
-run.py memcheck: the same source built with -g, under valgrind memcheck.
+run.py dirty:    the same with dirty.c preloaded, which gives the unset stack or heap a chosen content.
+run.py memcheck: the same source built with -g, under valgrind memcheck; run.py set: with the one array set that memcheck named.
 /work/source/CASE holds the published reference, /work/build the published build, /work/debug/build the one with -g.
 """
 import collections
@@ -25,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 WORK = Path("/work")
 OUT = WORK / "result"
 PHASES = ("steps", "forecast", "restart")
-CHANGED_BY_US = ("MALLOC_", "GLIBC_TUNABLES")
+CHANGED_BY_US = ("MALLOC_", "GLIBC_TUNABLES", "DIRTY_")
 # No block mapped on its own and no memory given back, so that freed memory is used again; or every block of a page or more mapped fresh
 REUSE = {"MALLOC_MMAP_THRESHOLD_": "4294967296", "MALLOC_MMAP_MAX_": "0", "MALLOC_TRIM_THRESHOLD_": "17179869184"}
 FRESH = {"MALLOC_MMAP_THRESHOLD_": "4096", "MALLOC_MMAP_MAX_": "1000000"}
@@ -33,6 +34,11 @@ SETTINGS = {"none": {}}
 for _heap, _env in (("fresh", FRESH), ("reuse", REUSE)):
     for _byte in ("unset", "85", "170"):
         SETTINGS[f"{_heap}-{_byte}"] = {**_env, **({} if _byte == "unset" else {"MALLOC_PERTURB_": _byte})}
+# dirty.c: a stride of 1, a finite number, NaN in both precisions; and NaN in every new block of the heap
+DIRTY = {"none": {}, **{name: {f"DIRTY_{where}": word, "DIRTY_PROGRAM": "atmosphere_model", "DIRTY_REPORT": "1"} for name, where, word in (
+    ("stack-one", "STACK", "0000000000000001"), ("stack-finite", "STACK", "c0a1b2c3d4e5f607"),
+    ("stack-nan", "STACK", "ffffffffffffffff"), ("heap-nan", "HEAP", "ffffffffffffffff"))}}
+DIRTY_PRELOAD = WORK / "dirty.so"
 MEMCHECK = ("valgrind", "--tool=memcheck", "--track-origins=yes", "--leak-check=no", "--error-limit=no", "--num-callers=30", "-s",
             "--expensive-definedness-checks=yes", "--main-stacksize=1073741824", "--max-stackframe=500000000")
 MEMCHECK_SECONDS = 9000  # each run; two rounds of three runs and the build fit in the job
@@ -59,13 +65,13 @@ def stage(case, phase, target):
         (target / path.name).symlink_to(path)
 
 
-def model(directory, binary, env, before=(), seconds=3600):
+def model(directory, binary, env, before=(), seconds=3600, preload=()):
     """Exit status of the model on one rank (None: stopped by the clock), and the seconds it took."""
     started = time.monotonic()
     with (directory / "mpiexec.log").open("wb") as log:
         process = subprocess.Popen([*ref.MPIEXEC, "--bind-to", "none", *before, str(binary)], cwd=directory, stdout=log,
                                    stderr=subprocess.STDOUT, preexec_fn=ref.raise_stack_limit,
-                                   env={**env, "LD_PRELOAD": str(ref.MVEC_PRELOAD)})
+                                   env={**env, "LD_PRELOAD": ":".join(map(str, (ref.MVEC_PRELOAD, *preload)))})
         try:
             status = process.wait(seconds)
         except subprocess.TimeoutExpired:
@@ -145,14 +151,33 @@ def controls(memcheck):
         assert not name.startswith("fresh") or not line.endswith("mmapped 0"), line
 
 
-def malloc_runs(selected):
+def dirty_controls():
+    """The preload must reach an unset variable on the stack and an unset block of the heap."""
+    where = WORK / "controls"
+    where.mkdir()
+    subprocess.run(["gcc", "-O2", "-fPIC", "-shared", "-o", str(DIRTY_PRELOAD), str(HERE / "dirty.c")], check=True)
+    subprocess.run(["gfortran", "-O1", "-fno-inline", "-o", str(where / "stack"), str(HERE / "stack.f90")], check=True)
+    for name, extra in DIRTY.items():
+        extra = {k: v for k, v in extra.items() if k != "DIRTY_PROGRAM"}
+        line = subprocess.run([str(where / "stack")], env={**environment(extra), "LD_PRELOAD": str(DIRTY_PRELOAD)}, check=True,
+                              capture_output=True, text=True).stdout.split()
+        print(f"control: {name}: unset on the stack {line[0]}, on the heap {line[1]}")
+        for place, key in enumerate(("DIRTY_STACK", "DIRTY_HEAP")):
+            assert key not in extra or line[place].lower() == extra[key], line
+
+
+def malloc_runs(selected, settings=SETTINGS, preload=()):
     def one(job):
         case, phase, name = job
         directory = WORK / "runs" / case / phase / name
         stage(case, phase, directory)
-        status, seconds = model(directory, WORK / "build" / "bin" / "atmosphere_model", environment(SETTINGS[name]))
+        status, seconds = model(directory, WORK / "build" / "bin" / "atmosphere_model", environment(settings[name]),
+                                preload=preload if settings[name] else ())
         same, lines = against_published(case, phase, directory)
         errors = [p.name for p in directory.glob("log.*.err")]
+        filled = re.findall(r"dirty: stack filled \d+ times", (directory / "mpiexec.log").read_text(errors="replace"))
+        if preload and settings[name] and status == 0 and (len(filled) != 1 or "DIRTY_STACK" in settings[name] and " 0 times" in filled[0]):
+            lines.insert(0, f"NO ANSWER: the preload did not act: {filled}")
         if status != 0 or errors:
             lines.insert(0, f"the run failed: exit status {status}, {errors}")
             keep = OUT / "failed" / f"{case}-{phase}-{name}"
@@ -163,7 +188,7 @@ def malloc_runs(selected):
             path.unlink()
         return job, seconds, same, lines
 
-    jobs = [(case, phase, name) for case in selected for phase in PHASES for name in SETTINGS]
+    jobs = [(case, phase, name) for case in selected for phase in PHASES for name in settings]
     changed, control_failed = [], []
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
         for (case, phase, name), seconds, same, lines in pool.map(one, jobs):
@@ -175,7 +200,7 @@ def malloc_runs(selected):
         # without any setting the published files must come back; if not, the rest says nothing about unset memory
         print("NO ANSWER: runs without any setting differ from the published reference:", *control_failed, sep="\n    ")
         return 1
-    print(f"RESULT: {len(jobs)} runs, {len(changed)} changed by a malloc setting", *changed, sep="\n    ")
+    print(f"RESULT: {len(jobs)} runs, {len(changed)} changed by the content of unset memory", *changed, sep="\n    ")
     return 0
 
 
@@ -262,8 +287,11 @@ def main():
     mode, selected = sys.argv[1], sys.argv[2:]
     OUT.mkdir(exist_ok=True)
     ref.build_preload()
-    controls(mode == "memcheck")
-    return {"malloc": malloc_runs, "memcheck": memcheck_runs}[mode](selected)
+    if mode == "dirty":
+        dirty_controls()
+        return malloc_runs(selected, DIRTY, (DIRTY_PRELOAD,))
+    controls(mode != "malloc")
+    return {"malloc": malloc_runs, "memcheck": memcheck_runs, "set": memcheck_runs}[mode](selected)
 
 
 if __name__ == "__main__":

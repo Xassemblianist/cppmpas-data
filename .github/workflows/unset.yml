@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       modes:
-        description: JSON list of the runs, from malloc and memcheck
+        description: JSON list of the runs, from malloc, dirty, memcheck and set
         type: string
         default: '["malloc", "memcheck"]'
 permissions:

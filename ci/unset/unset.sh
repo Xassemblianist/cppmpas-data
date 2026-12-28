@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Runner side of the unset workflow (ci/unset/README.md). Environment: MODE (malloc | memcheck), FLAVOUR (double | single).
+# Runner side of the unset workflow (ci/unset/README.md). Environment: MODE (malloc | dirty | memcheck | set), FLAVOUR (double | single).
 # Nothing is published, and the build with -g does not go to mpas-build.
 set -euo pipefail
 shopt -s inherit_errexit
@@ -12,8 +12,8 @@ flavour=${FLAVOUR:?}
 slug=${GITHUB_REPOSITORY:?}
 case "$flavour" in double) short=dbl ;; single) short=sgl ;; *) echo "Unknown flavour $flavour" >&2; exit 2 ;; esac
 case "$mode" in
-    malloc) sources=(RG480:002 RGCP480:002 RG252:001 RGCP252:001) ;;
-    memcheck) sources=(RG252:001 RGCP252:001) ;;
+    malloc | dirty) sources=(RG480:002 RGCP480:002 RG252:001 RGCP252:001) ;;
+    memcheck | set) sources=(RG252:001 RGCP252:001) ;;
     *) echo "Unknown mode $mode" >&2; exit 2 ;;
 esac
 mkdir "$work" "$work/source" "$work/result"
@@ -56,7 +56,7 @@ done
 
 docker build --platform linux/amd64 --progress plain --iidfile "$work/image-id" --file ci/Dockerfile .
 IMAGE_ID=$(< "$work/image-id")
-if [[ "$mode" == memcheck ]]; then
+if [[ "$mode" == memcheck || "$mode" == set ]]; then
     # ci/build.sh with -g, for the atmosphere core alone. The file itself stays as it is: its hash names the build asset.
     mkdir -p "$work/debug/downloads"
     python3 - ci/build.sh "$work/debug/build-g.sh" <<'PY'
@@ -75,16 +75,33 @@ for old, new in (
     text = text.replace(old, new)
 Path(sys.argv[2]).write_text(text)
 PY
+    if [[ "$mode" == set ]]; then
+        # the one unset element that the first memcheck run named (qco above the cloud top in the shallow scheme), set to 0
+        python3 - "$work/debug/build-g.sh" <<'PY'
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+text = path.read_text()
+old = 'test -s "$physics/physics_mmm/Makefile.mpas"\n'
+if text.count(old) != 1:
+    sys.exit("the build script no longer has the place for the change")
+path.write_text(text.replace(old, """gf="$physics/physics_wrf/module_cu_gf.mpas.F"
+sed -i '/^   SUBROUTINE CUP_gf_sh(/,$s/^      tun_lim=7$/      tun_lim=7; qco=0./' "$gf"
+[[ $(grep -c 'tun_lim=7; qco=0[.]' "$gf") == 1 ]]
+""" + old))
+PY
+    fi
     bash ci/inputs.sh build "$work/debug/downloads"
     docker run --rm --network none --platform linux/amd64 -v "$repo:/repo:ro" -v "$work/debug:/work" \
         "$IMAGE_ID" bash /work/build-g.sh "$flavour" "debug-$flavour.tar.zst"
     # the lines valgrind names are the published executable's only if the machine code is the same
-    docker run --rm --network none --platform linux/amd64 -v "$work:/work" "$IMAGE_ID" bash -euo pipefail -c '
+    docker run --rm --network none --platform linux/amd64 -v "$work:/work" -e MODE="$mode" "$IMAGE_ID" bash -euo pipefail -c '
         for side in build debug/build; do
             objcopy -O binary --only-section=.text /work/$side/bin/atmosphere_model /tmp/text
             sha256sum < /tmp/text; stat -c %s /tmp/text
         done | tee /work/result/text.txt
-        [[ $(head -2 /work/result/text.txt) == "$(tail -2 /work/result/text.txt)" ]] || { echo ".text differs from the published executable"; exit 1; }
+        [[ $(head -2 /work/result/text.txt) == "$(tail -2 /work/result/text.txt)" || $MODE == set ]] || { echo ".text differs from the published executable"; exit 1; }
         find /work/debug/source \( -name "*.F" -o -name "*.F90" -o -name "*.f90" -o -name "*.c" -o -name "*.inc" \) -printf "%f\n" \
             | sort -u > /work/source-names.txt'
     docker tag "$IMAGE_ID" unset-base:local
