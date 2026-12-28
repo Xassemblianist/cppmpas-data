@@ -75,11 +75,18 @@ jobs:
                   sudo rsync -a --exclude='*.nc' --exclude='*.DBL' work/ "../results/$1-work/" || true
                   echo "$1 ended with $3, not $2: $(sudo cat results/STATUS)"; return 1
               fi
+              if sudo test -e "$LOCK" || [ -n "$(docker ps -q)" ]; then echo "$1: a container or the lock is left"; return 1; fi
               sudo rm -rf results results.before.* kit work LIMIT_END
           }
           trap 'sudo chown -R "$(id -u)" ../results; [ ! -d results ] || sudo cp -a results ../results/last || true' EXIT
           said() { sudo grep -qE -- "$2" "../results/$1/session.log" || { echo "$1: not found: $2"; return 1; }; }
-          running() { for _ in $(seq 300); do ! sudo grep -qs " $1" results/STATUS || return 0; sleep 1; done; return 1; }
+          await() {  # await FILE PATTERN: until the running session has written it, 20 minutes at most
+              local end=$((SECONDS + 1200))
+              until sudo grep -qsE -- "$2" "results/$1"; do
+                  [ "$SECONDS" -lt "$end" ] || { echo "results/$1 never had: $2"; return 1; }
+                  sleep 0.2
+              done
+          }
           if [ "$SESSION" = x480p ]; then
               fetch="bash $GITHUB_WORKSPACE/ci/large/fetch.sh"
               printf '#!/bin/bash\n[ ! -e /tmp/outage ] || exit 255\ncd %q && exec bash -c "$2"\n' "$(cd .. && pwd)" > /tmp/ssh_here
@@ -88,9 +95,9 @@ jobs:
               $fetch once machine ../mirror  # before the start
               # 1. a limit of 60 s, shorter than the session, is moved; a second start is refused meanwhile; the mirror has an outage of a minute
               LIMIT=60 go bash run.sh x480pa & first=$!
-              running ''
+              await STATUS ' preparing;| running;'
               sudo bash run.sh limit 1800
-              running running
+              await STATUS ' running;'
               code=0; go bash run.sh x480pb || code=$?
               [ "$code" = 3 ]
               touch /tmp/outage; (sleep 60; rm /tmp/outage) &
@@ -112,16 +119,16 @@ jobs:
               for run in double1 single1; do grep -q '"status": "same"' "../results/x480pb-guard/x480cp/$run.json"; done
               # 3. evidence that cannot be written for a while, then can: no run is lost
               go bash run.sh x480pa & first=$!
-              for _ in $(seq 300); do sudo test -d results/x480s && break; sleep 0.5; done
+              await x480s/session.log 'init_single: starts'
               sudo touch results/x480s/digests
-              for _ in $(seq 600); do sudo grep -qs 'EVIDENCE digests of .*failed' results/x480s/session.log && break; sleep 1; done
+              await x480s/session.log 'EVIDENCE digests of .*failed'
               sudo rm results/x480s/digests
               code=0; wait "$first" || code=$?
               keep x480pa-evidence 0 "$code"
               said x480pa-evidence 'pieces of evidence failed at first'
               # 4. the container is killed from outside once the first pair is there; `again` says the truth without running a program
               go bash run.sh x480pa & first=$!
-              for _ in $(seq 600); do sudo grep -qs 'mpas_single1: starts' results/x480s1/session.log && break; sleep 1; done
+              await x480s1/session.log ' mpas_single1: starts'
               docker kill "$(sudo cat "$LOCK/container")"
               code=0; wait "$first" || code=$?
               [ "$code" = 8 ]
@@ -130,7 +137,7 @@ jobs:
               said x480pa-killed 'ALL OF x480pa: 1 of 2 parts'
               # 5. one byte of one variable differs: everything stays, KEPT names it, and it can be copied
               go bash run.sh x480pa & first=$!
-              for _ in $(seq 600); do sudo grep -qs 'cppmpas_single4: starts' results/x480s/session.log && break; sleep 0.2; done
+              await x480s/session.log ' cppmpas_single4: starts'
               docker exec "$(sudo cat "$LOCK/container")" python3 -c '
           import netCDF4
           from pathlib import Path
