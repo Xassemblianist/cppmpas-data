@@ -24,3 +24,9 @@ CPPMPAS's side, by mutants against these references. References are to MPAS 8.4.
 | `RGRATT` | RGR: other `long_name` attributes in the checkpoint | writes the attributes it read (`mpas_io_streams.F:4315-4363`) |
 | `RGPIOP4` | RGR24P4: `config_pio_num_iotasks = 2`, `config_pio_stride = 1` on 4 ranks | two ranks write |
 | `RGPIOSP4` | the same with 0 and 2 | the count is 4 / 2 (`mpas_framework.F:134-141`) |
+
+`RGSSTF` ends at 10:48, after its reads at 03:00 (the file before) and 09:00. In the made-up surface file cell 4451 has a sea ice
+fraction of 1 in the record of 06:00 only, and 0.11 before and after. This case would hold that record from 09:00 to 15:00, and with
+720 s steps the cell's lowest layer breaks down after 12:00: in a run of 78 steps the 2 m temperature there fell from 272 to 244 K
+between 12:00 and 13:12 in double precision, and the single-precision run had NaN winds before 12:36 and stopped in `taumol16`
+(signal 11). `RGSSTI` holds the record from 06:00 to 12:00 and stays healthy.

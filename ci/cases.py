@@ -1514,7 +1514,7 @@ PARALLEL_CASES["JWDTP4"] = ("JWDT", 4)
 # checkpoint and of the restart run or None). Each run ends after an output that follows its last read. prepare_forms changes the trial's streams and namelists, stage_forms makes
 # the input files those streams read
 FORM_CASES = {
-    "RGSSTI": ("RGSST", 66, None), "RGSSTT": ("RGSST", 126, None), "RGSSTF": ("RGSST", 78, None),
+    "RGSSTI": ("RGSST", 66, None), "RGSSTT": ("RGSST", 126, None), "RGSSTF": ("RGSST", 54, None),
     "RGLONE": ("RGL", 66, None), "RGLREF": ("RGL", 66, None), "RGIAUN": ("RGIAU", 24, (19, 12)),
     "RGRREC": ("RGR", 18, (12, 12)), "RGRSGL": ("RGR", 12, (6, 12)), "RGFLT": ("RGR", 12, None), "RGDIR": ("RGR", 12, (6, 12)),
     "RGREC30": ("RGR", 12, None), "RGTSN": ("RGR", 6, (6, 12)), "RGAPX": ("RGR", 12, (6, 12)), "RGRATT": ("RGR", 12, (6, 12)),
