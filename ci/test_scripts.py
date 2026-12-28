@@ -742,6 +742,35 @@ class Scripts(unittest.TestCase):
         self.assertEqual(cases.LEVEL_CASES["RGNL127"], (127, None))
         self.assertEqual(cases.PARALLEL_CASES["RGUGWPP4"], ("RGUGWP", 4))
 
+    def test_new_steps(self):
+        """ci/rgstep: config_dt alone differs from the base; the radiation is called again with a step after it; inputs are known; no other case has this step"""
+        inputs = (CI / "inputs.sh").read_text()
+        calls = {}
+        for case, (base, dt) in cases.NEW_STEPS.items():
+            length, every = cases.LONG_CASES[case]
+            self.assertEqual((length % dt, every, cases.FORECAST_RESTART_SECONDS[case]), (0, length, length), case)
+            self.assertGreaterEqual(length // dt, 12, case)
+            second = -(-1800 // dt)  # the step that starts at or after 00:30, from 0
+            self.assertGreaterEqual(length // dt, second + 2, case)
+            self.assertNotIn(case, cases.RESTART_CASES)
+            for table in ("CP_CASES", "THOMPSON_CASES", "RG_CASES"):
+                self.assertEqual(case in getattr(cases, table), base in getattr(cases, table), (case, table))
+            for table in ("OPTION_CASES", "RG_PACKAGES", "CASES"):
+                self.assertEqual(getattr(cases, table).get(case), getattr(cases, table).get(base), (case, table))
+            without = lambda c: tuple(x for x in cases.INTERVAL_CASES.get(c, ()) if x[0] != "config_dt")
+            self.assertEqual(without(case), without(base), case)
+            if base in cases.MESH_CASES:
+                self.assertEqual(cases.MESH_CASES[case], (cases.MESH_CASES[base][0], f"{dt}.0", cases.MESH_CASES[base][2]), case)
+                self.assertNotEqual(cases.MESH_CASES[case][1], cases.MESH_CASES[base][1], case)
+            else:
+                self.assertEqual(dict(cases.INTERVAL_CASES[case])["config_dt"], f"{dt}.0", case)
+                self.assertNotEqual(cases.set_step(base), dt, case)
+            self.assertRegex(inputs, rf"[ |]{case}[|)]")
+            if base == "RGCPTHA":
+                calls[dt] = max(1, int(dt / 90 + 0.5))
+        self.assertEqual(calls, {90: 1, 120: 1, 135: 2, 300: 3, 315: 4, 585: 7, 900: 10})
+        self.assertEqual(cases.NCA_CASES["RGKFDT3"], 1800)
+
     def test_outside_sets(self):
         """ci/rgone: the options of &damping are in that group, once and in every run of the case; the others in &nhyd_model."""
         inputs = (CI / "inputs.sh").read_text()

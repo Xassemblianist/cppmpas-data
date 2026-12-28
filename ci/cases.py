@@ -2333,6 +2333,37 @@ IDEAL_PHYSICS = {
     "SCBUK": (("config_bucket_update", "'00:05:00'", None), ("config_bucket_rainnc", "0.1", "config_bucket_update")),
 }
 
+# ---- Time steps between and beyond the references' (ci/rgstep/README.md); none has run ------------------------------------
+# <case>: the case it differs from in config_dt alone, and that step. One run without a restart, of STEP_LENGTH's steps: the state after steps 1, 2 and 10,
+# the usual files at its end, and the second call of the radiation, in the first step that starts at or after 00:30, with one step or more after it
+NEW_STEPS = {
+    # the smallest global meshes, whose references have 1800 s
+    "RG642D10": ("RG642", 600), "RGCP642D10": ("RGCP642", 600), "RG162S15": ("RG162", 15), "RGCP162S15": ("RGCP162", 15), "RG92S15": ("RG92", 15), "RGCP92S15": ("RGCP92", 15),
+    "RG480D25": ("RG480", 1500), "RGCP480D25": ("RGCP480", 1500), "RG120DT20": ("RG120", 1200), "RGCP120DT20": ("RGCP120", 1200),
+    "RGS15": ("RGN", 15), "RGDT3": ("RGN", 180), "RGDT25": ("RGN", 1500), "RGCPS15": ("RGCPN", 15), "RGCPDT6": ("RGCPN", 360), "RGCPDT25": ("RGCPN", 1500),
+    "RGKFDT3": ("RGKF", 180), "RGTHADT6": ("RGTHA", 360), "RGTHADT10": ("RGTHA", 600),
+    # NINT(config_dt / 90 s) calls of the aerosol-aware Thompson scheme a step: 1, 1, 2, 3, 4, 7 and 10
+    "RGCPTHAS90": ("RGCPTHA", 90), "RGCPTHADT2": ("RGCPTHA", 120), "RGCPTHAS135": ("RGCPTHA", 135), "RGCPTHADT5": ("RGCPTHA", 300), "RGCPTHAD315": ("RGCPTHA", 315),
+    "RGCPTHAD585": ("RGCPTHA", 585), "RGCPTHADT15": ("RGCPTHA", 900)}
+STEP_LENGTH = {_dt: max(12, -(-1800 // _dt) + 2) for _, _dt in NEW_STEPS.values()}
+for _case, (_base, _dt) in NEW_STEPS.items():
+    if _case in CASES:
+        raise ValueError(f"{_case} is already a case")
+    same_set_up(_case, _base)
+    LONG_CASES[_case], FORECAST_RESTART_SECONDS[_case] = (STEP_LENGTH[_dt] * _dt,) * 2, STEP_LENGTH[_dt] * _dt
+    RESTART_CASES.pop(_case, None)
+    if _base in MESH_CASES:
+        MESH_CASES[_case] = (MESH_CASES[_base][0], f"{_dt}.0", MESH_CASES[_base][2])
+        if _base in TINY_CASES:
+            TINY_CASES[_case] = TINY_CASES[_base]
+    else:
+        INTERVAL_CASES[_case] = (*INTERVAL_CASES.get(_base, ()), ("config_dt", f"{_dt}.0"))
+SWAP_GIB.update({"RG120DT20": 16, "RGCP120DT20": 16})
+# Kain-Fritsch must have started somewhere within 63 minutes (validate_nca)
+STEP_LENGTH_KF = 21
+LONG_CASES["RGKFDT3"], FORECAST_RESTART_SECONDS["RGKFDT3"] = (STEP_LENGTH_KF * 180,) * 2, STEP_LENGTH_KF * 180
+NCA_CASES["RGKFDT3"] = 1800
+
 
 def stage_rg(case, downloads, package):
     """RG cases: the static (or grid) file and its graph partition file from NCAR's archive, the met file, and the
@@ -3643,7 +3674,7 @@ def prepare_one(case, downloads, build, trial):
         plan.update(phases=sorted(plan_phases(plan), key=("tables", "static", "init", LBC_PHASE, SFC_PHASE, IAU_PHASE, "steps", "forecast",
                                                           RESTART_PHASE).index))
         del plan["initdump_template"], plan["initdump_fields"]  # the mesh's own case has it: it is written before the first step
-    one_phase = case in SET_FORMS or (case in OFF_CASES and case not in (*OFF_ALL_PHASES, *YE_DAY))
+    one_phase = case in SET_FORMS or case in NEW_STEPS or (case in OFF_CASES and case not in (*OFF_ALL_PHASES, *YE_DAY))
     if case in NO_STEPS_CASES or one_phase:
         plan.update(phases=[phase for phase in plan_phases(plan) if phase != "steps"])
         for key in ("bisection_steps", "bisection_template", "bisection_fields", "initdump_template",
