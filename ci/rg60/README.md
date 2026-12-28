@@ -75,6 +75,10 @@ no other difference. RG60L's times and memory (single: 2600 s a trial, 21.7 GiB)
 one costs more a step, how much was not measured at this size. Swap: 44 GiB. The watchdog of `ci/ref.py` stops a run that cannot end in time; then
 RGCP60H is the case for that vendor too.
 
+**One trial a job since 28 December 2026.** In double the first trial took 10,937 s of forecast on Intel and the second was stopped by the watchdog
+(run 52252282698). RGCP60 now runs once a job, on one runner of each CPU vendor, all 30 steps on both; `refcompare` without `map` takes the place of the
+second trial. The two single-precision releases of the same day have two trials each. RGCP60H's AMD release (16 steps) stays as a further run.
+
 ## RG60LP2, RGCP60P2, RG480S15P4, RGCP480S15P4: several ranks (not run yet)
 
 RG60L and RGCP60 on 2 ranks (81921 cells each; the largest block that ran is RG30P48's 13654), and `ci/rg12`'s RG480S15 and RGCP480S15 (15 s) on 4 ranks

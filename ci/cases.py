@@ -2155,8 +2155,9 @@ CLOCK_CASES += ("RGCPLY",)
 STATIC_CASES += ("RGVRHR", "RGCPVRHR")
 SHORT_CASES.update({"RGVRHR": 2100, "RGCPVRHR": 2100})
 SWAP_GIB["RG60R"] = 48
-DISK_GIB.update({"RG60R": 40, "RGVRHR": 53, "RGCPVRHR": 56})  # 8 more than RGVRH and RGCPVRH: a history file, a checkpoint and what the restart run writes
-ONE_TRIAL_CASES += ("RG60R", "RGVRHR", "RGCPVRHR")
+DISK_GIB.update({"RG60R": 40, "RGVRHR": 53, "RGCPVRHR": 56, "RGCP60": 48})  # 8 more than RGVRH and RGCPVRH: a history file, a checkpoint and what the restart run writes; RGCP60 has the cells of RGCPVRH
+# RGCP60 in double: 10,937 s of forecast a trial on Intel (run 52252282698), so two trials do not fit in a job
+ONE_TRIAL_CASES += ("RG60R", "RGVRHR", "RGCPVRHR", "RGCP60")
 CP_CASES += ("RGCPLY",)
 THOMPSON_CASES += ("RGCPLY",)
 for _case, _dt in (("RGIAUS15", "15.0"), ("RGIAUDT20", "1200.0")):
