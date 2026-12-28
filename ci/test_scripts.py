@@ -57,6 +57,13 @@ from pathlib import Path
 import netCDF4 as nc
 assert sys.stdin.read() == ""
 name, mpas = Path(sys.argv[0]).name, len(sys.argv) == 1
+def steps():  # of 1800 s, from the namelist or the command
+    if not mpas:
+        return int(sys.argv[sys.argv.index("--steps") + 1])
+    text = Path("namelist.atmosphere").read_text().split("config_run_duration")[1].split("'")[1]
+    days, clock = text.split("_") if "_" in text else ("0", text)
+    h, m, s = map(int, clock.split(":"))
+    return (int(days) * 86400 + h * 3600 + m * 60 + s) // 1800
 def write(path, value):
     with nc.Dataset(path, "w", format="NETCDF3_64BIT_DATA") as data:
         data.createDimension("Time", None)
@@ -68,7 +75,7 @@ if name == "init_atmosphere_model":
 several = Path.cwd().name.endswith("4")
 if mpas:
     Path("log.atmosphere.0000.out").write_text(" Timing for integration step: 1.0 s\\n")
-for step in range(4):
+for step in range(steps() + 1):
     write((Path.cwd() if mpas else Path(sys.argv[3])) / f"state.{step}.nc", step + (not mpas and step == 3 and "DIFFERENT" in os.environ))
     time.sleep(0.3 if several else 1.5)
     if mpas and several and step == 1 and "FAIL" in os.environ:
@@ -284,7 +291,7 @@ class Scripts(unittest.TestCase):
         return words
 
     def test_large_beside(self):
-        code, log = self.large_session("x480")
+        code, log = self.large_session("x480b")
         self.assertEqual(code, 0, log)
         words = self.order(log)
         self.assertLess(words.index("cppmpas_double1+"), words.index("mpas_double1-"))
@@ -296,8 +303,25 @@ class Scripts(unittest.TestCase):
         self.assertEqual(sorted({x.split()[0] for x in lines}), sorted([f"double{r}/state.{n}.nc" for r in (1, 4) for n in range(4)]
                                                                        + ["init_double/x1.2562.init.nc"]))
 
-    def test_large_guard(self):
+    def test_large_series(self):
+        """x15's plan: one program at a time, one step on one rank and two on several; the guard stops nothing that runs alone."""
         code, log = self.large_session("x480", "0.01")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(self.order(log), [p + x for p in ("init_double", "mpas_double1", "cppmpas_double1", "mpas_double4", "cppmpas_double4") for x in "+-"])
+        self.assertIn("mpas_double4 runs alone: it goes on", log)
+        self.assertFalse((self.path / "results" / "GUARD").exists())
+        for ranks, steps in ((1, 1), (4, 2)):
+            record = json.loads((self.path / "results" / f"double{ranks}.json").read_text())
+            self.assertEqual((record["steps"], record["files"], record["different"]), (steps, steps + 1, 0))
+        files = {x.split()[0] for x in (self.path / "results" / "digests.txt").read_text().splitlines()}
+        self.assertEqual(files, {"init_double/x1.2562.init.nc", *(f"double1/state.{n}.nc" for n in range(2)), *(f"double4/state.{n}.nc" for n in range(3))})
+        sys.path.insert(0, str(CI / "large"))
+        import large
+        self.assertEqual((large.SESSIONS["x15"][5], large.SESSIONS["x15"][3]), ("series", (1, 2)))
+        self.assertLess(max(large.forecast("x15", 120).values()), 19800 - 1800)
+
+    def test_large_guard(self):
+        code, log = self.large_session("x480b", "0.01")
         self.assertEqual(code, 0, log)
         words = [w for w in self.order(log) if "4" not in w and "init" not in w]
         self.assertEqual(words, ["mpas_double1+", "cppmpas_double1+", "cppmpas_double1!", "mpas_double1-", "cppmpas_double1+", "cppmpas_double1-"])
@@ -313,13 +337,13 @@ class Scripts(unittest.TestCase):
         self.assertNotIn("mpas_double1!", words)
 
     def test_large_different(self):
-        code, log = self.large_session("x480", DIFFERENT="1")
+        code, log = self.large_session("x480b", DIFFERENT="1")
         self.assertEqual(code, 1, log)
         self.assertIn("double1 state.3.nc: DIFFERENT DATA-DIFF u value bytes differ", log)
         self.assertEqual(len(list((self.path / "work" / "double1").glob("state.*.nc"))), 4)
 
     def test_large_failed(self):
-        code, log = self.large_session("x480", FAIL="1")
+        code, log = self.large_session("x480b", FAIL="1")
         self.assertEqual(code, 1, log)
         self.assertIn("cppmpas_double4: not run", log)
         self.assertIn("double4/state.0.nc", (self.path / "results" / "digests.txt").read_text())

@@ -3,7 +3,7 @@
 # run.sh SESSION   on the rented machine (Ubuntu 24.04, x86, root), in the directory with the kit's files (kit.sh): those of the
 # workflow artifact large-SESSION, which GitHub deletes after 7 days.
 #   LIMIT_SECONDS   the machine is stopped after this time whatever happens (default: 18000; x15 19800, x30i 10200)
-#   GUARD_EXTRA_SECONDS   so much later if large.py's memory guard has stopped a program (default: x15 2700, else 0)
+#   GUARD_EXTRA_SECONDS   so much later if large.py's memory guard has stopped a program (default 0)
 #   GRACE_SECONDS   the second timer, which needs nothing of this script, after the limit (default: 900; x15 1800, x30i 600)
 #   GUARD_GIB       another limit of the memory guard than the session's
 #   STOP_COMMAND    ends the machine for good (the provider's delete command); after it, or without it, the machine is powered off
@@ -19,7 +19,7 @@ export RESULTS=$here/results
 exec < /dev/null  # nothing here may read the rest of a script or of a loop that starts this one
 extra=0 grace=900 limit=18000 memory=0
 case $session in
-    x15) limit=19800 extra=2700 grace=1800 memory=770 ;;  # GiB: the guard's 760 and some room
+    x15) limit=19800 grace=1800 memory=770 ;;  # GiB: the guard's 760 and some room
     x30i) limit=10200 grace=600 memory=215 REQUIRE_CPU_VENDOR=${REQUIRE_CPU_VENDOR:-GenuineIntel} ;;
 esac
 limit=${LIMIT_SECONDS:-$limit} extra=${GUARD_EXTRA_SECONDS:-$extra} grace=${GRACE_SECONDS:-$grace}

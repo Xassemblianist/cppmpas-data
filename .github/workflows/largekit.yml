@@ -65,14 +65,15 @@ jobs:
           }
           rehearse "$SESSION" "$SESSION"
           [ "$SESSION" = x480 ] || exit 0
-          # the guard of 1 GiB strikes as soon as two programs run: x15's plan, then x30i's
-          rehearse x480-guard x480 GUARD_GIB=1
-          grep -q 'cppmpas_double1: stopped by the memory guard' ../results/x480-guard/session.log
+          # the guard of 1 GiB strikes as soon as two programs run: CPPMPAS beside MPAS, then x30i's plan
+          rehearse x480b x480b
+          rehearse x480b-guard x480b GUARD_GIB=1
+          grep -q 'cppmpas_double1: stopped by the memory guard' ../results/x480b-guard/session.log
           rehearse x480i x480i
           rehearse x480i-guard x480i GUARD_GIB=1
           grep -q 'mpas_single1: stopped by the memory guard' ../results/x480i-guard/session.log
           digests=$GITHUB_WORKSPACE/ci/large/digests.py
-          python3 "$digests" compare ../results/x480-guard/digests.txt ../results/x480/digests.txt
+          python3 "$digests" compare ../results/x480b-guard/digests.txt ../results/x480b/digests.txt
           python3 "$digests" compare ../results/x480i-guard/digests.txt ../results/x480i/digests.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && startsWith(inputs.session, 'x480')

@@ -5,10 +5,11 @@ namelist and first-guess file (`ci/rg60`), started by MPAS's `init_atmosphere_mo
 
 | Session | Mesh | `config_dt` | Steps | Machine | Programs |
 | --- | --- | --- | --- | --- | --- |
-| `x15` | x1.2621442, 15 km | 90 s | 2 | 800 GiB, 120 CPUs | FP64: MPAS on one rank, CPPMPAS beside it from MPAS's first file on; then 48 ranks, MPAS, then CPPMPAS |
+| `x15` | x1.2621442, 15 km | 90 s | 1 on one rank, 2 on 48 | 800 GiB, 120 CPUs | FP64, one program at a time: MPAS, then CPPMPAS on one rank; MPAS, then CPPMPAS on 48 |
 | `x30i` | x1.655362, 30 km | 180 s | 3 | Intel, 225 GiB, 26 CPUs | one rank, FP64 and FP32 side by side, in each MPAS, then CPPMPAS; then FP64 on 48 ranks alone |
 | `x30` | the same | 180 s | 3 | 442 GiB | as `x30i` |
-| `x480` | x1.2562, 480 km | 1800 s | 3 | GitHub runner | the rehearsal of `x15`, 4 ranks for 48 |
+| `x480` | x1.2562, 480 km | 1800 s | 1 and 2 | GitHub runner | the rehearsal of `x15`, 4 ranks for 48 |
+| `x480b` | x1.2562 | 1800 s | 3 | GitHub runner | CPPMPAS beside MPAS on one rank from its first file on, to rehearse the guard |
 | `x480i` | x1.2562 | 1800 s | 3 | GitHub runner | the rehearsal of `x30i` |
 | `x480d90` | x1.2562 | 90 s | 3 | GitHub runner | which schemes act within three steps of 90 s |
 
@@ -16,24 +17,24 @@ namelist and first-guess file (`ci/rg60`), started by MPAS's `init_atmosphere_mo
 when the next one is there, and always before a file is deleted. `digests.py compare NEW REFERENCE...` compares two machines variable by variable.
 
 **Memory guard.** `large.py` prints what each program is expected to need before the start and looks at the memory in use (MemTotal less MemAvailable) twice a second.
-Above 760 GiB (`x15`) or 210 GiB (`x30i`) with more than one program running it stops the least valuable one that may be stopped: at 15 km only the CPPMPAS run beside MPAS, never MPAS; at 30 km the FP32 run.
-It runs again from its start, alone: at 15 km before the 48 ranks, at 30 km after them. Nothing is dropped.
+Above 760 GiB (`x15`) or 210 GiB (`x30i`) with more than one program running it stops the least valuable one that may be stopped, at 30 km the FP32 run. It runs again from its start, alone, after the 48 ranks. Nothing is dropped.
+`x15` never has two running, so there the guard only writes a line: on one rank MPAS holds 120 to 127 GiB at 30 km for more than half of the time, so about 480 to 508 at 15 km, and CPPMPAS beside it would need 283 to 349 more.
 
-**Limits.** `run.sh`: `x15` 5 h 30 min, 6 h 15 min if the guard has struck, a second timer 30 min later; `x30i` 2 h 50 min, second timer 10 min later. **A stalled program** is stopped: no new state file
+**Limits.** `run.sh`: `x15` 5 h 30 min, second timer 30 min later; `x30i` 2 h 50 min, second timer 10 min later. **A stalled program** is stopped: no new state file
 for 2.5 times the expected time (at least 10 min), or less than 30 s of CPU time in 10 min.
 
 **Expected** (30 km as measured on an AMD EPYC 7H12, times the cells; GiB resident at the peak, minutes):
 
-| Program | 15 km GiB | 15 km min | ends at | after the guard | 30 km GiB | 30 km min |
-| --- | --- | --- | --- | --- | --- | --- |
-| `init_double` | 96 | 82 | 82 | 82 | 24 | 21 |
-| `mpas_double1` | 519 | 167 | 250 | 250 | 130 | 59 |
-| `cppmpas_double1` | 349 | 105 | 203 | 355 | 87 | 35 |
-| `mpas_double48` | 683 | 15 | 265 | 370 | 171 | 9 |
-| `cppmpas_double48` | 434 | 15 | 280 | 385 | 108 | 9 |
-| `init_single` | - | - | - | - | 12 | 19 |
-| `mpas_single1` | - | - | - | - | 65 | 41 |
-| `cppmpas_single1` | - | - | - | - | 44 | 35 |
+| Program | 15 km GiB | 15 km min | ends at | 30 km GiB | 30 km min |
+| --- | --- | --- | --- | --- | --- |
+| `init_double` | 96 | 82 | 82 | 24 | 21 |
+| `mpas_double1` | 519 | 110 | 193 | 130 | 59 |
+| `cppmpas_double1` | 349 | 69 | 262 | 87 | 35 |
+| `mpas_double48` | 683 | 15 | 277 | 171 | 9 |
+| `cppmpas_double48` | 434 | 15 | 292 | 108 | 9 |
+| `init_single` | - | - | - | 12 | 19 |
+| `mpas_single1` | - | - | - | 65 | 41 |
+| `cppmpas_single1` | - | - | - | 44 | 35 |
 
 These minutes hold neither unpacking nor the last comparisons (at 30 km about 6 s a file).
 
@@ -43,7 +44,7 @@ Each run writes the stream `state` at the start and after every step: u, w, thet
 **Partition on 48 ranks**: `x1.<cells>.graph.info.part.48` from `cases.rg_partition`: the cells sorted by longitude and cut into 48 sectors whose
 sizes differ by at most one cell. No METIS.
 
-**Steps.** Three at 30 km, two at 15 km. Measured at 480 km, columns in which the scheme's field was not zero:
+**Steps.** Three at 30 km; at 15 km one on one rank and two on 48. Measured at 480 km, columns in which the scheme's field was not zero:
 
 | Scheme | First step, `config_dt` 1800 s | First step, `config_dt` 90 s | Seen in |
 | --- | --- | --- | --- |
@@ -56,7 +57,9 @@ sizes differ by at most one cell. No METIS.
 | Cloud fraction | 2 | not in 3 steps | cldfrac |
 
 The cloud fraction is computed at the radiation calls only, every 30 minutes, and the first one is before any cloud exists. With 90 s its second call is in
-step 21, with 180 s in step 11, with RG60's 360 s in step 6. So two steps show every scheme but the cloud fraction and clouds in the radiation, and a third adds nothing to that list: these are
+step 21, with 180 s in step 11, with RG60's 360 s in step 6. So two steps show every scheme but the cloud fraction and clouds in the radiation, and a third adds nothing to that list.
+One step (15 km on one rank) also leaves out surface rain of WSM6 and graupel, and every step that starts from what the physics left in the step before, with radiation tendencies kept from an earlier call;
+at 15 km only the 48 ranks carry these. The cloud fraction, clouds in the radiation and, with 90 s, rain water are
 **not claimed** at 30 and 15 km. The workflow `acted` prints the same table from RG60's reference at 60 km (`gh workflow run acted.yml`). Every session prints it for
 its own runs.
 

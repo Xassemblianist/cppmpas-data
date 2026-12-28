@@ -22,19 +22,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import cases  # noqa: E402
 import nc_same  # noqa: E402
 
-# (mesh, config_dt, config_len_disp, steps, ranks of the runs on several ranks, plan, GiB in use above which the guard strikes)
+# (mesh, config_dt, config_len_disp, steps on one rank and on several, ranks of the latter, plan, GiB in use above which the guard strikes)
 SESSIONS = {
-    "x480": ("x1.2562", "1800.0", "480000.0", 3, 4, "beside", None),  # x15's plan
-    "x480i": ("x1.2562", "1800.0", "480000.0", 3, 4, "lanes", None),  # x30i's
-    "x480d90": ("x1.2562", "90.0", "480000.0", 3, 4, "one", None),  # x15's time step: which schemes act in 3 steps of it
-    "x30": ("x1.655362", "180.0", "30000.0", 3, 48, "lanes", 420),
-    "x30i": ("x1.655362", "180.0", "30000.0", 3, 48, "lanes", 210),
-    "x15": ("x1.2621442", "90.0", "15000.0", 2, 48, "beside", 760)}
+    "x480": ("x1.2562", "1800.0", "480000.0", (1, 2), 4, "series", None),  # x15's plan
+    "x480b": ("x1.2562", "1800.0", "480000.0", (3, 3), 4, "beside", None),  # two programs of one run side by side, for the guard
+    "x480i": ("x1.2562", "1800.0", "480000.0", (3, 3), 4, "lanes", None),  # x30i's
+    "x480d90": ("x1.2562", "90.0", "480000.0", (3, 3), 4, "one", None),  # x15's time step: which schemes act in 3 steps of it
+    "x30": ("x1.655362", "180.0", "30000.0", (3, 3), 48, "lanes", 420),
+    "x30i": ("x1.655362", "180.0", "30000.0", (3, 3), 48, "lanes", 210),
+    "x15": ("x1.2621442", "90.0", "15000.0", (1, 2), 48, "series", 760)}
 # The programs of a plan, the most valuable first: (program, what it waits for, what the guard may do to it). N: the ranks above.
 # "a:first" waits for a's first state file, "a" for a's end. The guard: None never stops it; "next" stops it, and it runs again alone
 # before those that wait for it; "last" the same, but after all others.
 PLANS = {
     "one": (("init_double", (), None), ("mpas_double1", ("init_double",), None), ("cppmpas_double1", ("mpas_double1",), None)),
+    "series": (("init_double", (), None), ("mpas_double1", ("init_double",), None), ("cppmpas_double1", ("mpas_double1",), "next"),
+               ("mpas_doubleN", ("cppmpas_double1",), None), ("cppmpas_doubleN", ("mpas_doubleN",), "next")),
     "beside": (("init_double", (), None), ("mpas_double1", ("init_double",), None), ("cppmpas_double1", ("mpas_double1:first",), "next"),
                ("mpas_doubleN", ("mpas_double1", "cppmpas_double1"), None), ("cppmpas_doubleN", ("mpas_doubleN",), "next")),
     "lanes": (("init_double", (), None), ("mpas_double1", ("init_double",), None), ("cppmpas_double1", ("mpas_double1",), None),
@@ -74,6 +77,10 @@ def say(results, text):
         log.write(line + "\n")
 
 
+def steps_of(session, ranks):
+    return SESSIONS[session][3][ranks > 1]
+
+
 def plan(session):
     """{program: [what it waits for, what the guard may do]}, in the order of their value."""
     *_, ranks, name, _ = SESSIONS[session]
@@ -82,12 +89,12 @@ def plan(session):
 
 def expected(session, program, cpus=None):
     """(peak GiB, seconds to the first file, seconds of each step, seconds after the last file) of a program."""
-    mesh, _, _, steps, ranks, *_ = SESSIONS[session]
+    mesh, _, _, _, ranks, *_ = SESSIONS[session]
     several = not program.startswith("init") and not program.endswith(("double1", "single1"))
     row = MEASURED[re.sub(r"\d+$", "48", program) if several else program]
     size = int(mesh.split(".")[1]) / CELLS
     slow = size * (max(1, ranks / (cpus or ranks)) if several else 1)  # more ranks than CPUs
-    return max(row[0] * size, 0.3 * (ranks if several else 1)), row[1] * slow, [x * slow for x in row[2][:steps]], row[3] * slow
+    return max(row[0] * size, 0.3 * (ranks if several else 1)), row[1] * slow, [x * slow for x in row[2][:steps_of(session, ranks if several else 1)]], row[3] * slow
 
 
 def forecast(session, cpus, struck=False):
@@ -115,7 +122,8 @@ def forecast(session, cpus, struck=False):
 
 def stage(kit, work, session, flavour, ranks):
     """The run directory shared by MPAS and CPPMPAS: ci/rg60's namelist and streams for this mesh, and one stream `state`."""
-    mesh, dt, len_disp, steps, *_ = SESSIONS[session]
+    mesh, dt, len_disp, *_ = SESSIONS[session]
+    steps = steps_of(session, ranks)
     run = work / f"{flavour}{ranks}"
     run.mkdir()
     source = Path(__file__).resolve().parent.parent / "rg60"
@@ -317,7 +325,7 @@ def settled(path, seconds=2):
 def mpas(kit, work, session, flavour, ranks, results, times, stop):
     """MPAS's run. The digests of a file are taken as soon as the next one is there, or 3 minutes after its last change, so that a run that
     ends early leaves them too."""
-    mesh, _, _, steps, *_ = SESSIONS[session]
+    mesh, steps = SESSIONS[session][0], steps_of(session, ranks)
     label = f"{flavour}{ranks}"
     run = work / label
     (run / f"{mesh}.init.nc").symlink_to(work / f"init_{flavour}" / f"{mesh}.init.nc")
@@ -380,7 +388,7 @@ def mpas(kit, work, session, flavour, ranks, results, times, stop):
 
 
 def cppmpas(kit, work, session, flavour, ranks, results, times, stop):
-    mesh, _, _, steps, *_ = SESSIONS[session]
+    mesh, steps = SESSIONS[session][0], steps_of(session, ranks)
     label = f"{flavour}{ranks}"
     run = work / label
     out = run / "cppmpas"
@@ -402,7 +410,7 @@ def cppmpas(kit, work, session, flavour, ranks, results, times, stop):
 def together(work, session, label, records, results):
     """The comparison of every file of both programs, after the digests of MPAS's; equal files are deleted."""
     run = work / label
-    record = {"run": label, "steps": SESSIONS[session][3], "mpas": records[f"mpas_{label}"], "cppmpas": records[f"cppmpas_{label}"]}
+    record = {"run": label, "steps": steps_of(session, split(label)[1]), "mpas": records[f"mpas_{label}"], "cppmpas": records[f"cppmpas_{label}"]}
     record["acted"] = record["mpas"].pop("acted")
     files, failures = sorted(run.glob("state.*.nc")), 0
     for path in files:
@@ -455,7 +463,7 @@ def session(name, kit, work, results):
     for label in runs:
         stage(kit, work, name, *split(label))
     state = dict.fromkeys(order, "waits")  # waits, runs, stopped, done, failed
-    records, stops, threads, alone, compared, bad = {}, {}, {}, set(), {}, set()
+    records, stops, threads, alone, compared, bad, above = {}, {}, {}, set(), {}, set(), set()
 
     def work_on(program):
         kind, _, label = program.partition("_")
@@ -536,9 +544,12 @@ def session(name, kit, work, results):
         stoppable = [p for p in running if order[p][1]]
         if len(running) > 1 and stoppable and not any(stops[p].is_set() for p in running) and (used := in_use()) > guard:
             program = stoppable[-1]  # the least valuable
-            (results / "GUARD").touch()  # run.sh gives x15 more time
+            (results / "GUARD").touch()  # run.sh adds GUARD_EXTRA_SECONDS
             say(results, f"memory guard: {used:.1f} GiB in use, more than {guard:g}: {program} is stopped and runs again alone")
             stops[program].set()
+        elif len(running) == 1 and running[0] not in above and (used := in_use()) > guard:
+            above.add(running[0])
+            say(results, f"memory guard: {used:.1f} GiB in use, more than {guard:g}, but {running[0]} runs alone: it goes on")
         time.sleep(0.5)
         write_table(runs, results)
     text = write_table(runs, results)
