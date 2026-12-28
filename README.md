@@ -1495,3 +1495,4 @@ RG60L in FP64 did not fit into one job on the AMD runner (355 min): there RG60H,
 | 120 option sets and 14 other cases on 48 ranks with blocks of 1 to 40 cells, `<case>P48` | [ci/rgsets48](ci/rgsets48/README.md) |
 | RG480S15, RG480S1200, RG642, RG252, RG252S15, RG162, RG92, RG42, RG42S15, RG12, RG12S15, RG12S300, their RGCP twins, and RGRE12C | [ci/rg12](ci/rg12/README.md) |
 | 30 km and 15 km on a rented machine | [ci/large](ci/large/README.md) |
+| RGNM, RGCPNM, SCNM, SCMIX, RGLUS, RGLOG, RGSTP, RGDUR, RGMPTH, RGNL127, RGCPNL127, RGDAC, RGCPDAC, RGUGWPP4 | [ci/rgone](ci/rgone/README.md) |
