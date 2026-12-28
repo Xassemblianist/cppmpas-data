@@ -645,6 +645,26 @@ class Scripts(unittest.TestCase):
         part = [int(x) for x in cases.METIS_PARTITIONS["RGVSP4"].read_text().split()]
         self.assertEqual([part.count(i) for i in range(5)], [2561, 2561, 2560, 2560, 0])
 
+    def test_axes(self):
+        """ci/rgaxis: every case has inputs, whole steps, a restart run to the forecast's end, and what its name says beside its base case."""
+        inputs = (CI / "inputs.sh").read_text()
+        for case in cases.AXIS_CASES:
+            self.assertRegex(inputs, rf"[ |]{case}[|)]")
+            self.assertIn(case, cases.CASES)
+            if case in cases.RG_CASES:
+                self.assertEqual([case in t for t in (cases.CP_CASES, cases.THOMPSON_CASES)], [case.startswith("RGCP")] * 2, case)
+        for case, start in cases.START_CASES.items():
+            self.assertEqual(cases.RG_MET_NAMES[case], f"FILE:{start[:13]}")
+            begin = datetime.strptime(start, "%Y-%m-%d_%H:%M:%S")
+            forecast = timedelta(seconds=cases.LONG_CASES[case][0])
+            if case != "RGCPLY":  # the restart run crosses the end of the year
+                first = timedelta(seconds=cases.FORECAST_RESTART_SECONDS[case])
+                self.assertEqual(first + timedelta(seconds=cases.RESTART_CASES[case][0]), forecast, case)
+                self.assertEqual([(begin + x).year - begin.year for x in (first, forecast)], [0, 1], case)
+        for case in ("RGIAUS15", "RGIAUDT20"):
+            self.assertEqual(cases.FORECAST_RESTART_SECONDS[case] + cases.RESTART_CASES[case][0], cases.LONG_CASES[case][0], case)
+        self.assertGreater(cases.FORECAST_RESTART_SECONDS["RGIAUDT20"], 21600)
+
     def test_stretch(self):
         """The conformal map keeps the sphere, its scale is the ratio of the distances, and factor 1 changes nothing."""
         sys.path.insert(0, str(CI / "rg12"))

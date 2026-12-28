@@ -55,6 +55,12 @@ case "$mode" in
                 RGV48S15|RGCPV48S15|RGV48S720|RGCPV48S720) ids=(RG RGV48); static=true ;;
                 RG120R|RGCP120R|RG120RP2|RGCP120RP2|RG120RP4|RGCP120RP4) ids=(RG RG120) ;;
                 RGL60P2|RGCPL60P2) ids=(RG RGL RG60) ;;
+                RGYC|RGCPYC|RGCPLY|RGCPSTR) ids=(RG) ;;
+                RGYEV48|RGCPYEV48) ids=(RG RGV48); static=true ;;
+                RGIAUS15|RGIAUDT20) ids=(RG RGL) ;;
+                RGCPTHAGS15|RGCPTHAGDT20|RGTHAGP2) ids=(RG GOCART) ;;
+                JW642|JW642L41) ids=(JW RG480) ;;
+                MWNL41) ids=(MW) ;;
                 RGCPF0276|RGLT0375P4) ids=(RG RGL RGCPF GEOG) ;;
                 RGLTC|RGCPTC|RGLTCS15|RGCPTCS15|RGLTW|RGCPTW) ids=(RG RGL RGV48 GEOG) ;;
                 RGSST|RGCPSST|RGSSTYE|RGSUS|RGSUSD|RGSUST|RGCPSUS|RGCPSUSD|RGCPSUST) ids=(RG RGSST) ;;

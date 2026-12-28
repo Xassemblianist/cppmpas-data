@@ -400,6 +400,8 @@ def main():
             receipt["cases"][case]["region_tool_sha256"] = {
                 name: sha256(downloads / name)
                 for name in ((cases.CASES[base][1],) if base in cases.FINE_CASES and base not in cases.make_mesh.CUT_POINTS else ("mpas-limited-area-657d897.tar.gz",))}
+        if base in cases.JW_GRIDS:
+            receipt["cases"][case]["grid_source_sha256"] = {cases.TINY_SOURCE[0]: sha256(downloads / cases.TINY_SOURCE[0])}
         if base in cases.make_mesh.ROTATED:
             tool = cases.make_mesh.TOOLS_ARCHIVE
             receipt["cases"][case]["region_tool_sha256"] = {tool: sha256(downloads / tool)}

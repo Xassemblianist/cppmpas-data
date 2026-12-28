@@ -2099,6 +2099,49 @@ def tiny_source(case):
     return "x1.10242.static.nc" if case in STRETCHED else TINY_SOURCE[1]
 
 
+# ---- Dates, aerosol input, analysis update, output forms and idealized meshes that no run had (ci/rgaxis/README.md); none has run ----
+START_CASES = {}  # case: config_start_time in place of the package's, with RG's analysis staged under that date
+for _case, _base, _start, _runs in (
+        # the end of a common year (2025): 26 h, the restart from 22:00 across midnight
+        ("RGYC", "RGYE", datetime(2025, 12, 31), (26 * 3600, 13 * 3600, 22 * 3600, 4 * 3600)),
+        ("RGCPYC", "RGCPYE", datetime(2025, 12, 31), (26 * 3600, 13 * 3600, 22 * 3600, 4 * 3600)),
+        # RGYE's year end on x5.30210: 2 h from 23:00, the restart from 23:48
+        ("RGYEV48", "RGV48R", datetime(2024, 12, 31, 23), (7200, 3600, 12 * 240, 18 * 240)),
+        ("RGCPYEV48", "RGCPV48", datetime(2024, 12, 31, 23), (7200, 3600, 12 * 240, 18 * 240)),
+        # RGLY's February 29 with convection_permitting, its phases and its clock options
+        ("RGCPLY", "RGLY", datetime(2024, 2, 28, 18), None),
+        # config_IAU_option at both ends of config_dt: 15 s inside the window; 1200 s to 09:00, the restart from 06:20, after the window
+        ("RGIAUS15", "RGIAU", None, (600, 300, 315, 285)),
+        ("RGIAUDT20", "RGIAU", None, (9 * 3600, 3 * 3600, 22800, 9600)),
+        # GOCART's aerosols at the ends of config_dt that RGCPTHA has
+        ("RGCPTHAGS15", "RGCPTHAS15", None, None),
+        ("RGCPTHAGDT20", "RGCPTHADT20", None, None)):
+    same_set_up(_case, _base)
+    if _start:
+        START_CASES[_case] = f"{_start:%Y-%m-%d_%H}:00:00"
+        RG_MET_NAMES[_case] = f"FILE:{_start:%Y-%m-%d_%H}"
+    if _runs:
+        LONG_CASES[_case], FORECAST_RESTART_SECONDS[_case], RESTART_CASES[_case] = _runs[:2], _runs[2], (_runs[3],) * 3
+for _case in ("RGYEV48", "RGCPYEV48"):  # the static file from RGV48's release, as part B's
+    CASES[_case] = (*CASES["RGV48"][:2], OFF_STATIC)
+CLOCK_CASES += ("RGCPLY",)
+CP_CASES += ("RGCPLY",)
+THOMPSON_CASES += ("RGCPLY",)
+for _case, _dt in (("RGIAUS15", "15.0"), ("RGIAUDT20", "1200.0")):
+    IAU_CASES[_case], INTERVAL_CASES[_case] = IAU_CASES["RGIAU"], (("config_dt", _dt),)
+GOCART_CASES += ("RGCPTHAGS15", "RGCPTHAGDT20")
+PARALLEL_CASES["RGTHAGP2"], CASES["RGTHAGP2"] = ("RGTHAG", 2), CASES["RGTHAG"]
+# RGSTR's output forms with convection_permitting; their intervals are whole steps of RGNMP's 720 s, not of RGCPNMP's 600 s
+STREAMS_CASES["RGCPSTR"], CASES["RGCPSTR"] = "RGCPNMP", CASES["RGCPNMP"]
+STREAMS_DT = {"RGCPSTR": 720}
+# The baroclinic wave off NCAR's mesh: JW's package on 642 cells (icosahedron.py), with 26 and with 41 levels; the mountain wave with 41 levels
+JW_GRIDS = {"JW642": 642, "JW642L41": 642}
+CASES.update({case: (*CASES["JW"][:2], f"x1.{cells}.grid.nc") for case, cells in JW_GRIDS.items()})
+CASES["MWNL41"] = CASES["MW"]
+SC_LEVEL_CASES.update({"JW642L41": 41, "MWNL41": 41})
+AXIS_CASES = (*START_CASES, "RGIAUS15", "RGIAUDT20", "RGCPTHAGS15", "RGCPTHAGDT20", "RGTHAGP2", "RGCPSTR", *JW_GRIDS, "MWNL41")
+
+
 def stage_rg(case, downloads, package):
     """RG cases: the static (or grid) file and its graph partition file from NCAR's archive, the met file, and the
     case's ci/ package directory."""
@@ -2292,6 +2335,13 @@ def stage_rg(case, downloads, package):
         if top is not None:
             text = set_nml(set_nml(text, "config_ztop", f"{top:.1f}"), "config_hybrid_top_z", f"{top:.1f}")
         path.write_text(text)
+    if case in START_CASES:
+        for name, keys in (("atmosphere", ("config_start_time",)), ("init_atmosphere", ("config_start_time", "config_stop_time"))):
+            path = package / f"namelist.{name}"
+            text = path.read_text()
+            for key in keys:
+                text = set_nml(text, key, f"'{START_CASES[case]}'")
+            path.write_text(text)
     if case in CP_CASES:
         path = package / "namelist.atmosphere"
         text = path.read_text()
@@ -2352,6 +2402,14 @@ def stage_package(case, downloads, package):
                     or path.name.lower().startswith("readme")):
                 with source.extractfile(member) as data, (package / flat_name(path.name)).open("xb") as out:
                     shutil.copyfileobj(data, out)
+    if case in JW_GRIDS:  # the package's files under the name of a mesh made here
+        with tarfile.open(downloads / TINY_SOURCE[0], "r:gz") as source:
+            member = next(m for m in source.getmembers() if m.isfile() and Path(m.name).name == TINY_SOURCE[1])
+            with source.extractfile(member) as data, (package / TINY_SOURCE[1]).open("xb") as out:
+                shutil.copyfileobj(data, out)
+        icosahedron("grid", package / TINY_SOURCE[1], package / mesh, JW_GRIDS[case])
+        for path in sorted([*package.glob("namelist.*"), *package.glob("streams.*")]):
+            path.write_text(path.read_text().replace("x1.40962", mesh.removesuffix(".grid.nc")))
     if not (package / mesh).is_file():
         raise ValueError(f"{archive} lacks the mesh {mesh}")
     if case in LES_CASES:
@@ -2640,7 +2698,7 @@ def stage_set(case, trial, plan, base, evidence):
 
 def prepare_streams(case, trial):
     """The base case's trial with the phases init, streams (a cold start) and restart, both with ci/rgstr's streams."""
-    forms = case.startswith("RGSTR")
+    forms = case in ("RGSTR", "RGSTRP4", "RGSTRP48", "RGCPSTR")
     source = Path(__file__).resolve().parent / (
         "rgstr" if forms else "rgf" if case in FIELD_CASES else "rgpop4" if case in POOL_RANK_CASES else "rgpo" if case.startswith("RGPO") else "rgnmo")
     plan = json.loads((trial / "plan.json").read_text())
@@ -2653,6 +2711,11 @@ def prepare_streams(case, trial):
         shutil.copytree(trial / STREAMS_PHASE, trial / RESTART_PHASE, symlinks=True)  # removed again below
     start = datetime.strptime(nml_value((package / "namelist.atmosphere").read_text(), "config_start_time"),
                               "%Y-%m-%d_%H:%M:%S")
+    if case in STREAMS_DT:
+        plan["dt_seconds"] = STREAMS_DT[case]
+        for directory in (package, trial / STREAMS_PHASE, trial / RESTART_PHASE):
+            path = directory / "namelist.atmosphere"
+            path.write_text(set_nml(path.read_text(), "config_dt", f"{STREAMS_DT[case]}.0"))
     dt = int(plan["dt_seconds"])
     run_seconds, checkpoint_seconds = STREAMS_STEPS * dt, STREAMS_STEPS // 2 * dt
     checkpoint = start + timedelta(seconds=checkpoint_seconds)
@@ -2795,7 +2858,7 @@ def validate_streams(trial):
             if not_finite:
                 raise ValueError(f"{case}: not finite: {not_finite}")
         return
-    if not case.startswith("RGSTR"):
+    if not case.startswith(("RGSTR", "RGCPSTR")):
         constant = []
         for phase, stamp in ((STREAMS_PHASE, "00.00"), (RESTART_PHASE, "02.24")):
             with nc.Dataset(trial / phase / f"noahmp.2026-10-12_{stamp}.00.nc") as data:
@@ -3332,7 +3395,7 @@ def before_phase(trial, phase):
         make_rain(trial / "init" / plan["init_file"])
     if plan["case"] in ZERO_AEROSOL and phases.index(phase) == phases.index("init") + 1:
         zero_field(trial / "init" / plan["init_file"], ZERO_AEROSOL[plan["case"]])
-    if phase == RESTART_PHASE and plan["case"] in ("RGSTR", "RGSTRP4"):
+    if phase == RESTART_PHASE and plan["case"] in ("RGSTR", "RGSTRP4", "RGCPSTR"):
         # the restart run in a directory that holds every file of the first run
         for path in sorted((trial / STREAMS_PHASE).iterdir()):
             if path.is_file() and not path.is_symlink() and not (trial / phase / path.name).exists() and (
