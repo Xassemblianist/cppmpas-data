@@ -358,6 +358,17 @@ class Registry(unittest.TestCase):
 
 
 class Ending(unittest.TestCase):
+    def test_direct(self):
+        """Faults that a second check would find too: each by its own check"""
+        with tempfile.TemporaryDirectory() as held:
+            a, b = Path(held) / "a", Path(held) / "b"
+            for path in (a, b):
+                path.write_text("x")
+            self.assertEqual(port.compare_files("p", {"t": a}, {"t": b, "u": b}, None)[0], ["p/u: not in the reference", "p: no NetCDF file was compared"])
+            self.assertEqual(port.compare_files("p", {"t": a, "u": a}, {"t": b}, None)[0], ["p/u: missing", "p: no NetCDF file was compared"])
+            plan = {"restart_timestamp_file": "restart_timestamp"}
+            self.assertEqual(port.check_inventory({"other.txt": a}, {}, plan, "p", STREAMS.format(restart="none")), ["p/unexpected files ['other.txt']"])
+
     def test_ending(self):
         with tempfile.TemporaryDirectory() as held:
             end, log = Path(held) / "result", Path(held) / "log"
@@ -403,7 +414,7 @@ GH = """#!/usr/bin/env bash
 case "$1 $2" in
 "run list") echo 7 ;;
 "run view") echo "completed success completed" ;;
-"run download") [[ -d "$ARTIFACTS" ]] || { echo "no artifact matches" >&2; exit 1; }; cp -r "$ARTIFACTS"/. "${@: -1}" ;;
+"run download") [[ -d "$ARTIFACTS" ]] || { echo "no artifact matches" >&2; exit 1; }; cp -r "$ARTIFACTS"/. "${@: -1}"; exit "${BROKEN:-0}" ;;
 "release view") [[ -d "$RELEASES/$3" ]] && ls "$RELEASES/$3" ;;
 "release create") mkdir "$RELEASES/$3" && for f in "${@:4}"; do [[ "$f" != --* ]] || break; cp "$f" "$RELEASES/$3/"; done ;;
 esac
@@ -459,6 +470,8 @@ class Scripts(unittest.TestCase):
             (held / "summary.json").write_text(json.dumps([{**row, **change}]))
             code, text = submit()
             self.assertEqual(code == 0, good, text)
+            if good:  # the same, but the download ended with an error
+                self.assertNotEqual(submit(BROKEN="1")[0], 0)
         self.assertIn("RGREML\tdbl\tGenuineIntel\t7\n", (self.ci / "pair" / "differed.tsv").read_text())
         (held / "summary.json").rename(held / "other.json")
         self.assertNotEqual(submit()[0], 0)
@@ -1006,6 +1019,7 @@ class Pair(unittest.TestCase):
         collect = lambda jobs=jobs, **k: accept.collect(jobs, artifacts, differed=differed, **k)[1]
         self.assertTrue(collect(run_id="1"))
         self.assertFalse(collect(run_id="2"))
+        self.assertFalse(collect(plant="RG:forecast/diag.nc:qv:3"))  # asked for, and every case is SAME
         for wrong in ([], jobs + [{**jobs[0], "id": "k"}], [{**jobs[0], "cases": "RG RGCP"}], [{**jobs[0], "vendor": "AuthenticAMD"}], [{**jobs[0], "flavour": "single"}]):
             self.assertFalse(collect(wrong), wrong)
         done = lambda port_commit="d" * 40, data="a" * 40: planner.finished([artifacts], port_commit, data)
