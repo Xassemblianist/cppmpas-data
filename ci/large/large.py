@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The large runs (README.md): MPAS and CPPMPAS side by side on one machine, compared there.
-    large.py session NAME KIT WORK RESULTS     the runs of SESSIONS[NAME]
+    large.py session NAME KIT WORK RESULTS     the runs of SESSIONS[NAME], or the parts of PARTS[NAME] one after another
     large.py partition STATIC RANKS OUT        the partition file (longitude sectors)
     large.py preload KIT                       checks the preloaded libraries against the programs of MPAS
     large.py acted OUT FILE...                 what each scheme did in files of a published reference
-KIT holds mpas/{double,single}/{bin,tables}, cppmpas/{double,single}/{cppmpas,cppmpas_mpi}, rrtmg/, libmvec_{double,single}.so, inputs/."""
+KIT holds mpas/{double,single}/{bin,tables}, cppmpas/{double,single}/{cppmpas,cppmpas_mpi}, thompson/{double,single}/ (convection_permitting), rrtmg/, libmvec_{double,single}.so, inputs/."""
 import json
 import os
 from pathlib import Path
@@ -31,7 +31,21 @@ SESSIONS = {
     "x480d90": ("x1.2562", "90.0", "480000.0", (3, 3), 4, "one", None),  # x15's time step: which schemes act in 3 steps of it
     "x30": ("x1.655362", "180.0", "30000.0", (3, 3), 48, "lanes", 420),
     "x30i": ("x1.655362", "180.0", "30000.0", (3, 3), 48, "lanes", 210),
-    "x15": ("x1.2621442", "90.0", "15000.0", (1, 2), 48, "series", 760)}
+    "x15": ("x1.2621442", "90.0", "15000.0", (1, 2), 48, "series", 760),
+    # the parts of x442, and x15s1 for itself
+    "x15s": ("x1.2621442", "90.0", "15000.0", (1, 2), 48, "several32", 430),
+    "x15s1": ("x1.2621442", "90.0", "15000.0", (1, 2), 48, "one32", 430),
+    "x30cp": ("x1.655362", "180.0", "30000.0", (3, 12), 48, "lanes", 430),
+    "x30ml": ("x1.655362", "180.0", "30000.0", (3, 12), 48, "several", 430),
+    "x480s": ("x1.2562", "1800.0", "480000.0", (1, 2), 4, "several32", None),
+    "x480s1": ("x1.2562", "1800.0", "480000.0", (1, 2), 4, "one32", None),
+    "x480cp": ("x1.2562", "1800.0", "480000.0", (3, 12), 4, "lanes", None),
+    "x480ml": ("x1.2562", "1800.0", "480000.0", (3, 12), 4, "several", None)}
+CONVECTION_PERMITTING = ("x30cp", "x480cp")  # the others: mesoscale_reference
+# Sessions of several parts on one machine: each part has its own directory of results with its digests, and its verdict stands in verdicts.txt before
+# the next one begins. The guard stops a part, never the session. The parts share the initial files (mesh and precision); those that a later part
+# needs are made beside the first program, init_atmosphere_model of the first part, which holds one CPU of the machine for more than an hour.
+PARTS = {"x442": ("x15s", "x30cp", "x30ml"), "x15s1": ("x15s1",), "x480p": ("x480s", "x480cp", "x480ml"), "x480s1": ("x480s1",)}
 # The programs of a plan, the most valuable first: (program, what it waits for, what the guard may do to it). N: the ranks above.
 # "a:first" waits for a's first state file, "a" for a's end. The guard: None never stops it; "next" stops it, and it runs again alone
 # before those that wait for it; "last" the same, but after all others.
@@ -44,7 +58,11 @@ PLANS = {
     "lanes": (("init_double", (), None), ("mpas_double1", ("init_double",), None), ("cppmpas_double1", ("mpas_double1",), None),
               ("mpas_doubleN", ("cppmpas_double1", "cppmpas_single1"), None), ("cppmpas_doubleN", ("mpas_doubleN",), None),
               ("init_single", (), None), ("mpas_single1", ("init_single",), "last"), ("cppmpas_single1", ("mpas_single1",), "last"),
-              ("mpas_singleN", ("cppmpas_doubleN", "cppmpas_single1"), "last"), ("cppmpas_singleN", ("mpas_singleN",), "last"))}
+              ("mpas_singleN", ("cppmpas_doubleN", "cppmpas_single1"), "last"), ("cppmpas_singleN", ("mpas_singleN",), "last")),
+    "several": (("init_double", (), None), ("init_single", (), None), ("mpas_doubleN", ("init_double", "init_single"), None),
+                ("cppmpas_doubleN", ("mpas_doubleN",), None), ("mpas_singleN", ("cppmpas_doubleN",), None), ("cppmpas_singleN", ("mpas_singleN",), None)),
+    "several32": (("init_single", (), None), ("mpas_singleN", ("init_single",), None), ("cppmpas_singleN", ("mpas_singleN",), None)),
+    "one32": (("init_single", (), None), ("mpas_single1", ("init_single",), None), ("cppmpas_single1", ("mpas_single1",), None))}
 # Measured at 30 km on an AMD EPYC 7H12 with 60 CPUs, 28 December 2026: peak GiB (resident, the sum over the ranks), seconds to the first
 # state file, of steps 1, 2 and 3, and after the last file. Other meshes: in proportion to the cells.
 CELLS = 655362
@@ -53,8 +71,10 @@ MEASURED = {
     "mpas_double1": (129.7, 232, (1364, 855, 1003), 61), "cppmpas_double1": (87.2, 92, (920, 539, 542), 29),
     "mpas_double48": (170.8, 44, (74, 65, 65), 43), "cppmpas_double48": (108.4, 60, (77, 63, 62), 30),
     "mpas_single1": (65.3, 228, (1070, 628, 530), 18), "cppmpas_single1": (43.9, 54, (779, 418, 419), 15),
-    # CPPMPAS in FP32 on 48 ranks has not run: estimated from FP64
-    "mpas_single48": (90.5, 22, (41, 31, 31), 20), "cppmpas_single48": (55.0, 48, (62, 50, 50), 24)}
+    # CPPMPAS in FP32 on 48 ranks: an Intel Xeon 8480+ with 26 CPUs
+    "mpas_single48": (90.5, 22, (41, 31, 31), 20), "cppmpas_single48": (55.9, 51, (67, 41, 40), 10)}
+# convection_permitting against mesoscale_reference: memory (FP64, FP32) and time, and GiB a process of the Thompson scheme's tables (README.md)
+CP_MEMORY, CP_TABLES, CP_TIME = (1.13, 1.14), 0.35, 1.2
 FIRST_GUESS = "rg-gfs-20261012T00.wps"
 # The state after every step, and what each scheme of the suite leaves
 NETCDF = threading.Lock()  # the library is not safe with threads
@@ -69,8 +89,14 @@ SCHEMES = {
     "cloud fraction": ("cldfrac",),
     "Monin-Obukhov surface layer": ("hfx", "qfx", "ust"),
     "Noah land surface": ("smois", "tslb")}
+SCHEMES_CP = {
+    "Thompson microphysics": ("rainnc", "qc", "qr", "qi", "qs", "qg", "ni", "nr"),
+    "Grell-Freitas convection": ("rainc", "rthcuten"),
+    "MYNN boundary layer": ("rublten", "rthblten", "rqvblten"),
+    "MYNN surface layer": ("hfx", "qfx", "ust"),
+    **{k: v for k, v in SCHEMES.items() if k.startswith(("GWDO", "RRTMG", "cloud", "Noah"))}}
 CHANGES = ("smois", "tslb")  # non-zero from the start: a change since the start counts
-MIXING = ("qc", "qr", "qi", "qs", "qg")
+MIXING = ("qc", "qr", "qi", "qs", "qg", "ni", "nr")  # in scalars
 
 
 def say(results, text):
@@ -78,6 +104,10 @@ def say(results, text):
     print(line, flush=True)
     with (results / "session.log").open("a") as log:
         log.write(line + "\n")
+
+
+def schemes_of(session):
+    return SCHEMES_CP if session in CONVECTION_PERMITTING else SCHEMES
 
 
 def steps_of(session, ranks):
@@ -92,16 +122,25 @@ def plan(session):
 
 def expected(session, program, cpus=None):
     """(peak GiB, seconds to the first file, seconds of each step, seconds after the last file) of a program."""
-    mesh, _, _, _, ranks, *_ = SESSIONS[session]
+    mesh, dt, _, _, ranks, *_ = SESSIONS[session]
     several = not program.startswith("init") and not program.endswith(("double1", "single1"))
     row = MEASURED[re.sub(r"\d+$", "48", program) if several else program]
     size = int(mesh.split(".")[1]) / CELLS
     slow = size * (max(1, ranks / (cpus or ranks)) if several else 1)  # more ranks than CPUs
-    return max(row[0] * size, 0.3 * (ranks if several else 1)), row[1] * slow, [x * slow for x in row[2][:steps_of(session, ranks if several else 1)]], row[3] * slow
+    steps = row[2]
+    if steps:  # from the fourth step on the third's time, with a radiation call (every 30 minutes) the first's
+        steps = [steps[i] if i < 3 else steps[0] if i * float(dt) % 1800 == 0 else steps[2] for i in range(steps_of(session, ranks if several else 1))]
+    memory = row[0] * size
+    if session in CONVECTION_PERMITTING and steps:
+        single = "single" in program
+        memory = memory * CP_MEMORY[single] + CP_TABLES * (ranks if several else 1)
+        slow *= CP_TIME
+    return max(memory, 0.3 * (ranks if several else 1)), row[1] * slow, [x * slow for x in steps], row[3] * slow
 
 
-def forecast(session, cpus, struck=False):
-    """Expected seconds from the start to the end of each program, without unpacking and comparisons; struck: the guard has stopped what it may."""
+def forecast(session, cpus, struck=False, there=()):
+    """Expected seconds from the start to the end of each program, without unpacking and comparisons; struck: the guard has stopped what it may;
+    there: the precisions whose initial file is made already."""
     ends, firsts = {}, {}
     order = plan(session)
     todo = list(order)
@@ -116,10 +155,36 @@ def forecast(session, cpus, struck=False):
                 after = tuple(d for d in after if order[d.split(":")[0]][1] != "last")
             if all(d.split(":")[0] in ends for d in after):
                 begin = max((firsts[d[:-6]] if d.endswith(":first") else ends[d] for d in after), default=0)
-                _, first, steps, rest = expected(session, program, cpus)
+                _, first, steps, rest = (0, 0, (), 0) if program in {f"init_{x}" for x in there} else expected(session, program, cpus)
                 firsts[program], ends[program] = begin + first, begin + first + sum(steps) + rest
                 todo.remove(program)
                 break
+    return ends
+
+
+def early_of(parts):
+    """{precision: a part} of the initial files that later parts need on a mesh that the first part does not make them for."""
+    needs = lambda part: {(SESSIONS[part][0], p[5:]): part for p in plan(part) if p.startswith("init_")}
+    first, later = needs(parts[0]), {}
+    for part in parts[1:]:
+        for key, name in needs(part).items():
+            if key not in first:
+                later.setdefault(key, name)
+    return later
+
+
+def forecast_parts(name, cpus):
+    """{part: expected seconds from the start of the session to its end}, without unpacking and the last comparison of each part."""
+    ends, now, made = {}, 0.0, {}
+    early = {key: expected(part, f"init_{key[1]}", cpus)[1] for key, part in early_of(PARTS[name]).items()}
+    for part in PARTS[name]:
+        mesh = SESSIONS[part][0]
+        flavours = [p[5:] for p in plan(part) if p.startswith("init_")]
+        now = max([now, *(early[mesh, f] for f in flavours if (mesh, f) in early)])
+        there = [f for f in flavours if (mesh, f) in early or (mesh, f) in made]
+        now += max(forecast(part, cpus, there=there).values())
+        made.update({(mesh, f): True for f in flavours})
+        ends[part] = now
     return ends
 
 
@@ -137,6 +202,9 @@ def stage(kit, work, session, flavour, ranks):
     text = cases.set_nml(text, "config_dt", dt)
     text = cases.set_nml(text, "config_len_disp", len_disp)
     text = cases.set_nml(text, "config_run_duration", f"'{cases.duration(int(float(dt)) * steps)}'")
+    if session in CONVECTION_PERMITTING:
+        for key, value in cases.CP_NAMELIST.items():
+            text = cases.set_nml(text, key, value)
     (run / "namelist.atmosphere").write_text(text)
     path = run / "streams.atmosphere"
     tree = ET.parse(path)
@@ -145,7 +213,7 @@ def stage(kit, work, session, flavour, ranks):
         cases.stream(root, name).set("output_interval", "none")
     state = ET.SubElement(root, "stream", name="state", type="output", filename_template="state.$Y-$M-$D_$h.$m.$s.nc",
                           filename_interval="output_interval", output_interval=cases.duration(int(float(dt))))
-    for name in dict.fromkeys(STATE + tuple(n for names in SCHEMES.values() for n in names if n not in MIXING)):
+    for name in dict.fromkeys(STATE + tuple(n for names in schemes_of(session).values() for n in names if n not in MIXING)):
         ET.SubElement(state, "var_array" if name == "scalars" else "var", name=name)
     tree.write(path, encoding="unicode")
     if ranks > 1:
@@ -302,10 +370,27 @@ def digest(work, results, files):
                         *map(str, files)], stdin=subprocess.DEVNULL, check=True)
 
 
-def initial(kit, work, session, flavour, results, times, stop):
+INITIAL, INITIAL_LOCKS = threading.Lock(), {}
+
+
+def initial(kit, inits, session, flavour, results, times, stop):
+    """The initial file in inits/MESH/init_FLAVOUR, made once: by an earlier part, or by another thread that this one waits for."""
     mesh = SESSIONS[session][0]
-    run = work / f"init_{flavour}"
-    run.mkdir()
+    run = inits / mesh / f"init_{flavour}"
+    with INITIAL:
+        lock = INITIAL_LOCKS.setdefault(run, threading.Lock())
+    with lock:
+        if not (run / "DONE").is_file():
+            shutil.rmtree(run, ignore_errors=True)  # one that was cut off
+            run.mkdir(parents=True)
+            make_initial(kit, run, mesh, flavour, results, times, stop)
+            (run / "DONE").touch()
+        else:
+            say(results, f"init_{flavour}: made before, {run / f'{mesh}.init.nc'}")
+    return run / f"{mesh}.init.nc"
+
+
+def make_initial(kit, run, mesh, flavour, results, times, stop):
     source = Path(__file__).resolve().parent.parent / "rg60"
     for name in ("namelist.init_atmosphere", "streams.init_atmosphere"):
         (run / name).write_text((source / name).read_text().replace("x1.163842", mesh))
@@ -325,7 +410,7 @@ def values(data, name):
     return np.asarray(data.variables[name][-1])
 
 
-def acted(files, results, label):
+def acted(files, results, label, schemes=SCHEMES):
     """For every scheme and file after the first: the columns in which one of its fields is not zero (smois, tslb: has changed since the
     first file that has it). None, printed as -: not in this file; files of different streams do not hold the same fields."""
     import netCDF4 as nc
@@ -334,7 +419,7 @@ def acted(files, results, label):
     for step, path in enumerate(files):
         with nc.Dataset(path) as data:
             data.set_auto_maskandscale(False)
-            for scheme, names in SCHEMES.items():
+            for scheme, names in schemes.items():
                 for name in (n for n in names if n in data.variables):
                     field = values(data, name)
                     if name in CHANGES and name not in first:
@@ -364,15 +449,16 @@ def settled(path, seconds=2):
         return False
 
 
-def mpas(kit, work, session, flavour, ranks, results, times, stop):
+def mpas(kit, work, inits, session, flavour, ranks, results, times, stop):
     """MPAS's run. The digests of a file are taken as soon as the next one is there, or 3 minutes after its last change, so that a run that
     ends early leaves them too."""
     mesh, steps = SESSIONS[session][0], steps_of(session, ranks)
     label = f"{flavour}{ranks}"
     run = work / label
-    (run / f"{mesh}.init.nc").symlink_to(work / f"init_{flavour}" / f"{mesh}.init.nc")
-    for path in (kit / "mpas" / flavour / "tables").iterdir():
-        (run / path.name).symlink_to(path)
+    (run / f"{mesh}.init.nc").symlink_to(inits / mesh / f"init_{flavour}" / f"{mesh}.init.nc")
+    for directory in (kit / "mpas" / flavour / "tables", *((kit / "thompson" / flavour,) if session in CONVECTION_PERMITTING else ())):
+        for path in directory.iterdir():
+            (run / path.name).symlink_to(path)
     launcher, env = mpi(ranks)
     log = run / "log.atmosphere.0000.out"
     states = lambda: sorted(run.glob("state.*.nc"))
@@ -425,21 +511,24 @@ def mpas(kit, work, session, flavour, ranks, results, times, stop):
         raise RuntimeError(f"mpas_{label}: no digests: {wrong[0]}")
     record["step_seconds"] = [float(x) for x in re.findall(r"Timing for integration step:\s*([0-9.]+)", log.read_text(errors="replace"))]
     with NETCDF:
-        record["acted"] = acted(files, results, f"mpas_{label}")
+        record["acted"] = acted(files, results, f"mpas_{label}", schemes_of(session))
     return record
 
 
-def cppmpas(kit, work, session, flavour, ranks, results, times, stop):
+def cppmpas(kit, work, inits, session, flavour, ranks, results, times, stop):
     mesh, steps = SESSIONS[session][0], steps_of(session, ranks)
     label = f"{flavour}{ranks}"
     run = work / label
     out = run / "cppmpas"
     out.mkdir()
     launcher, env = mpi(ranks)
+    cp = session in CONVECTION_PERMITTING
     program = kit / "cppmpas" / flavour / ("cppmpas" if ranks == 1 else "cppmpas_mpi")
-    command = [str(program), "run", str(work / f"init_{flavour}" / f"{mesh}.init.nc"), str(out), "--namelist", str(run / "namelist.atmosphere"),
-               "--scalars", "qv,qc,qr,qi,qs,qg", "--streams", str(run / "streams.atmosphere"), "--tables", str(kit / "mpas" / flavour / "tables"),
+    command = [str(program), "run", str(inits / mesh / f"init_{flavour}" / f"{mesh}.init.nc"), str(out), "--namelist", str(run / "namelist.atmosphere"),
+               "--scalars", "qv,qc,qr,qi,qs,qg" + (",ni,nr" if cp else ""), "--streams", str(run / "streams.atmosphere"), "--tables", str(kit / "mpas" / flavour / "tables"),
                "--rrtmg", str(kit / "rrtmg"), "--steps", str(steps)]
+    if cp:
+        command += ["--thompson", str(kit / "thompson" / flavour)]
     if ranks > 1:
         command = [*launcher, *command, "--partition", str(run / f"{mesh}.graph.info.part.{ranks}")]
     try:
@@ -489,14 +578,50 @@ def table(records):
     return "\n".join(lines)
 
 
-def session(name, kit, work, results):
+def parts(name, kit, work, results):
+    """The parts of PARTS[name], each a session of its own; a part that fails or is stopped does not keep the next one from running."""
+    cpus = os.cpu_count()
+    ends = forecast_parts(name, cpus)
+    say(results, f"session {name}: " + ", ".join(f"{part} expected to end at {end / 60:.0f} min" for part, end in ends.items()))
+    early = []
+    for (_, flavour), part in early_of(PARTS[name]).items():
+        def make(part=part, flavour=flavour):
+            try:
+                initial(kit, work / "inits", part, flavour, results, (expected(part, f"init_{flavour}", cpus)[1], 0), None)
+            except Exception as error:  # the part tries again
+                say(results, f"init_{flavour} for {part}: FAILED: {error}")
+        early.append(threading.Thread(target=make, daemon=True))
+        early[-1].start()
+    bad = 0
+    for part in PARTS[name]:
+        for directory in (work / part, results / part):
+            directory.mkdir()
+        try:
+            wrong = session(part, kit, work / part, results / part, work / "inits")
+        except Exception as error:
+            say(results / part, f"{part}: FAILED: {error}")
+            wrong = 1
+        bad += wrong > 0
+        verdict = [line for line in (results / part / "session.log").read_text().splitlines() if f" session {part}: " in line][-1:]
+        with (results / "verdicts.txt").open("a") as out:
+            out.write((verdict or [f"session {part}: not complete"])[0] + "\n")
+            out.flush()
+            os.fsync(out.fileno())
+        say(results, f"part {part} is over: " + ("every file the same" if not wrong else "not complete or different"))
+    return bad
+
+
+def session(name, kit, work, results, inits=None):
+    """One session, or with inits (the directory of the initial files that the parts share) one part: then the guard ends the part."""
+    part, inits = inits is not None, inits or work / "inits"
     cpu = Path("/proc/cpuinfo").read_text()
     cpus = os.cpu_count()
     say(results, "CPU: " + ", ".join(dict.fromkeys(re.findall(r"(?:vendor_id|model name)\s*: (.*)", cpu))) + f", {cpus} CPUs")
     say(results, Path("/proc/meminfo").read_text().splitlines()[0])
     guard = float(os.environ.get("GUARD_GIB") or SESSIONS[name][6] or "inf")
     order = plan(name)
-    ends, struck = forecast(name, cpus), forecast(name, cpus, True)
+    made = [p[5:] for p in order if p.startswith("init_") and (inits / SESSIONS[name][0] / p / "DONE").is_file()]
+    ends, struck = forecast(name, cpus, there=made), forecast(name, cpus, True, made)
     say(results, "\n".join([f"expected, in proportion to 30 km; the guard strikes above {guard:g} GiB in use",
                             f"{'program':18} {'peak GiB':>8} {'minutes':>8} {'ends at':>8}  after the guard  no new file: stalled after min",
                             *(f"{p:18} {e[0]:8.1f} {(e[1] + sum(e[2]) + e[3]) / 60:8.1f} {ends[p] / 60:8.1f} {struck[p] / 60:16.1f}  "
@@ -506,6 +631,7 @@ def session(name, kit, work, results):
         stage(kit, work, name, *split(label))
     state = dict.fromkeys(order, "waits")  # waits, runs, stopped, done, failed
     records, stops, threads, alone, compared, bad, above = {}, {}, {}, set(), {}, set(), set()
+    given_up = False
 
     def work_on(program):
         kind, _, label = program.partition("_")
@@ -513,11 +639,11 @@ def session(name, kit, work, results):
         times = (first, max([*steps, rest]))
         try:
             if kind == "init":
-                initial(kit, work, name, label, results, times, stops[program])
+                path = initial(kit, inits, name, label, results, times, stops[program])
                 records[program] = {}
-                digest(work, results, [work / program / f"{SESSIONS[name][0]}.init.nc"])
+                digest(path.parent.parent, results, [path])
             else:
-                records[program] = {"mpas": mpas, "cppmpas": cppmpas}[kind](kit, work, name, *split(label), results, times, stops[program])
+                records[program] = {"mpas": mpas, "cppmpas": cppmpas}[kind](kit, work, inits, name, *split(label), results, times, stops[program])
             state[program] = "done"
         except Stopped:
             state[program] = "stopped"
@@ -552,6 +678,9 @@ def session(name, kit, work, results):
         for program in order:
             if state[program] == "stopped":  # clean up; it waits again
                 threads[program].join()
+                if given_up:
+                    state[program] = "failed"
+                    continue
                 kind, _, label = program.partition("_")
                 shutil.rmtree(work / label / "cppmpas", ignore_errors=True)
                 if kind == "mpas":
@@ -566,6 +695,8 @@ def session(name, kit, work, results):
                     after += tuple(p for p in order if order[p][1] != "last")
                 order[program][0] = tuple(p.split(":")[0] for p in after)
                 state[program] = "waits"
+            if state[program] == "waits" and given_up:
+                state[program] = "failed"
             if state[program] == "waits" and ready(program):
                 kind, _, label = program.partition("_")
                 needs = () if kind == "init" else (f"init_{split(label)[0]}", *((f"mpas_{label}",) if kind == "cppmpas" else ()))
@@ -584,7 +715,14 @@ def session(name, kit, work, results):
                 compared[label].start()
         running = [p for p in order if state[p] == "runs"]
         stoppable = [p for p in running if order[p][1]]
-        if len(running) > 1 and stoppable and not any(stops[p].is_set() for p in running) and (used := in_use()) > guard:
+        if part:
+            if running and not given_up and (used := in_use()) > guard:
+                given_up = True
+                (results / "GUARD").touch()
+                say(results, f"memory guard: {used:.1f} GiB in use, more than {guard:g}: {', '.join(running)} stopped, the rest of {name} is not run")
+                for program in running:
+                    stops[program].set()
+        elif len(running) > 1 and stoppable and not any(stops[p].is_set() for p in running) and (used := in_use()) > guard:
             program = stoppable[-1]  # the least valuable
             (results / "GUARD").touch()  # run.sh adds GUARD_EXTRA_SECONDS
             say(results, f"memory guard: {used:.1f} GiB in use, more than {guard:g}: {program} is stopped and runs again alone")
@@ -623,7 +761,7 @@ if __name__ == "__main__":
         name, kit, work, results = rest
         for directory in (work, results):
             Path(directory).mkdir(parents=True, exist_ok=True)
-        sys.exit(session(name, Path(kit).resolve(), Path(work).resolve(), Path(results).resolve()) > 0)
+        sys.exit((parts if name in PARTS else session)(name, Path(kit).resolve(), Path(work).resolve(), Path(results).resolve()) > 0)
     elif mode == "partition":
         static, ranks, out = rest
         Path(out).write_text(cases.rg_partition(static, int(ranks)))

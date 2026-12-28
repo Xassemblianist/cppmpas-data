@@ -16,9 +16,10 @@ session=${1:?session of large.py} commit=${2:?CPPMPAS commit} out=${3:?output di
 root=$(cd "$(dirname "$0")/../.." && pwd)
 data=Xassemblianist/cppmpas-data
 case $session in
-    x480*) mesh=x1.2562 ranks=4 ;;
-    x30|x30i) mesh=x1.655362 ranks=48 ;;
-    x15) mesh=x1.2621442 ranks=48 ;;
+    x480*) meshes=x1.2562 ranks=4 ;;
+    x30|x30i) meshes=x1.655362 ranks=48 ;;
+    x15) meshes=x1.2621442 ranks=48 ;;
+    x442) meshes="x1.2621442 x1.655362" ranks=48 ;;  # and x15s1
     *) echo "Unknown session $session" >&2; exit 2 ;;
 esac
 mkdir -p "$out"; out=$(cd "$out" && pwd)
@@ -32,14 +33,14 @@ bash "$root/ci/large/source.sh" "$work/src" "$commit" "$bundle" "$bundle_sha"  #
 [[ -z "$bundle" ]] || cp "$bundle" "$out/cppmpas.bundle"
 
 # inputs: pinned in ci/upstream.sha256; a mesh that the `inputs` release does not have yet comes from its source in ci/upstream.tsv
-for file in "${mesh}_static.tar.gz" rg-gfs-20261012T00.wps; do
+for file in $(printf '%s_static.tar.gz ' $meshes) rg-gfs-20261012T00.wps; do
     gh release download inputs --repo "$data" --pattern "$file" --dir "$work" || {
         url=$(awk -F'\t' -v f="$file" '$2 == f {print $3; exit}' "$root/ci/upstream.tsv")
         curl -fL --retry 20 --retry-all-errors -C - --speed-limit 20000 --speed-time 30 -o "$work/$file" "$url"
     }
     (cd "$work" && grep "  $file\$" "$root/ci/upstream.sha256" | sha256sum --strict -c -)
 done
-tar -xzf "$work/${mesh}_static.tar.gz" -C "$kit/inputs"
+for mesh in $meshes; do tar -xzf "$work/${mesh}_static.tar.gz" -C "$kit/inputs"; rm "$work/${mesh}_static.tar.gz"; done
 mv "$work/rg-gfs-20261012T00.wps" "$kit/inputs/"
 
 (cd "$root" && docker build --platform linux/amd64 --iidfile "$work/image" --tag cppmpas-large --file ci/large/Dockerfile .)
@@ -67,7 +68,21 @@ in_image bash -euo pipefail -c '
     cp /build/b/cppmpas /build/b/cppmpas_mpi /kit/cppmpas/double/
     cp /build/b/cppmpas_fp32 /kit/cppmpas/single/cppmpas
     cp /build/b/cppmpas_fp32_mpi /kit/cppmpas/single/cppmpas_mpi'
-in_image python3 /kit/repo/ci/large/large.py partition "/kit/inputs/$mesh.static.nc" "$ranks" "/kit/inputs/$mesh.graph.info.part.$ranks"
+for mesh in $meshes; do
+    in_image python3 /kit/repo/ci/large/large.py partition "/kit/inputs/$mesh.static.nc" "$ranks" "/kit/inputs/$mesh.graph.info.part.$ranks"
+done
+case $session in
+    x442|x480p|x480cp)  # convection_permitting: the tables of the Thompson scheme, made as ci/ref.py makes them; they must be the published references'
+        in_image bash -euo pipefail -c '
+            ulimit -s unlimited
+            for flavour in double single; do
+                mkdir -p "/kit/thompson/$flavour" "/build/thompson/$flavour"
+                (cd "/build/thompson/$flavour" && LD_PRELOAD=/kit/libmvec_$flavour.so "/kit/mpas/$flavour/bin/build_tables" > build_tables.log 2>&1) &
+            done
+            wait
+            for flavour in double single; do mv "/build/thompson/$flavour"/MP_THOMPSON_*.DBL "/kit/thompson/$flavour/"; done
+            cd /kit/thompson && sha256sum --strict -c /kit/repo/ci/large/thompson.sha256' ;;
+esac
 docker save cppmpas-large > "$kit/image.tar"
 cp "$root/ci/large/run.sh" "$out/run.sh"
 in_image chown -R "$(id -u):$(id -g)" /kit /build  # the container wrote as root

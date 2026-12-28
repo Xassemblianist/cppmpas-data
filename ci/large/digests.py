@@ -3,6 +3,7 @@
 """SHA-256 of the raw values of every variable, one line each: `file variable type shape sha256` (file: relative to ROOT).
     digests.py write ROOT OUT FILE...        appends the lines of finished files to OUT, those of one file at once
     digests.py compare NEW REFERENCE...      variable by variable; 0 only if both sides hold the same files and variables with equal digests
+    digests.py common NEW REFERENCE...       the same for the files that both sides hold; the others are named and do not count
 compare leaves out what CPPMPAS wrote (directories cppmpas), and a leading extra/ of a file's name (the 30-km session of 28 December 2026)."""
 import hashlib
 import os
@@ -60,14 +61,14 @@ def read(paths):
     return table
 
 
-def compare(new, references):
+def compare(new, references, common=False):
     new, old = read([new]), read(references)
     bad = same = 0
     for name in sorted(new.keys() | old.keys()):
         a, b = new.get(name), old.get(name)
         if a is None or b is None:
             print(f"{name}: only in the {'reference' if a is None else 'new digests'}")
-            bad += 1
+            bad += not common
             continue
         wrong = [f"{v} " + ("only in the reference" if v not in a else "only in the new digests" if v not in b else
                             "type or shape" if a[v][:2] != b[v][:2] else "values") for v in dict.fromkeys([*b, *a]) if a.get(v) != b.get(v)]
@@ -81,7 +82,7 @@ def compare(new, references):
 if __name__ == "__main__":
     if len(sys.argv) >= 5 and sys.argv[1] == "write":
         write(Path(sys.argv[2]), sys.argv[3], sys.argv[4:])
-    elif len(sys.argv) >= 4 and sys.argv[1] == "compare":
-        sys.exit(compare(sys.argv[2], sys.argv[3:]))
+    elif len(sys.argv) >= 4 and sys.argv[1] in ("compare", "common"):
+        sys.exit(compare(sys.argv[2], sys.argv[3:], sys.argv[1] == "common"))
     else:
         sys.exit(__doc__)

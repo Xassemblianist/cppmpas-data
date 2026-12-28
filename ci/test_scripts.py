@@ -63,6 +63,11 @@ assert sys.stdin.read() == ""
 FLAVOUR = Path(sys.argv[0]).resolve().parts[-3 if len(sys.argv) == 1 else -2]
 assert os.environ["LD_PRELOAD"].endswith(f"/kit/libmvec_{FLAVOUR}.so"), os.environ["LD_PRELOAD"]
 name, mpas = Path(sys.argv[0]).name, len(sys.argv) == 1
+CP = "convection_permitting" in Path("namelist.atmosphere").read_text() if name != "init_atmosphere_model" else False
+if mpas and name != "init_atmosphere_model":
+    assert Path("MP_THOMPSON_x.DBL").is_file() == CP
+elif not mpas:
+    assert ("--thompson" in sys.argv, "ni,nr" in " ".join(sys.argv)) == (CP, CP)
 def steps():  # of 1800 s, from the namelist or the command
     if not mpas:
         return int(sys.argv[sys.argv.index("--steps") + 1])
@@ -83,8 +88,8 @@ if mpas:
     Path("log.atmosphere.0000.out").write_text(" Timing for integration step: 1.0 s\\n")
 for step in range(steps() + 1):
     write((Path.cwd() if mpas else Path(sys.argv[3])) / f"state.{step}.nc", step + (not mpas and step == 3 and "DIFFERENT" in os.environ))
-    time.sleep(0.3 if several else 1.5)
-    if mpas and several and step == 1 and "FAIL" in os.environ:
+    time.sleep(float(os.environ.get("PACE", 0.3 if several else 1.5)))
+    if mpas and several and step == 1 and "FAIL" in os.environ and os.environ["FAIL"] in str(Path.cwd()):
         sys.exit(9)
 """
 
@@ -354,6 +359,8 @@ class Scripts(unittest.TestCase):
                             f"cppmpas/{flavour}/cppmpas_mpi"):
                 (kit / program).write_text(STAND_IN.replace("@PYTHON@", sys.executable))
                 (kit / program).chmod(0o755)
+            (kit / "thompson" / flavour).mkdir(parents=True)
+            (kit / "thompson" / flavour / "MP_THOMPSON_x.DBL").touch()
         (kit / "inputs").mkdir()
         (self.path / "bin").mkdir()
         (self.path / "bin" / "mpiexec").write_text('#!/bin/bash\nwhile [ "$1" != -n ]; do shift; done\nshift 2\nexec "$@"\n')
@@ -434,6 +441,64 @@ class Scripts(unittest.TestCase):
         self.assertEqual(words[-8:], [f"{p}_single{n}{x}" for n in (1, 4) for p in ("mpas", "cppmpas") for x in "+-"])
         self.assertNotIn("mpas_double1!", words)
 
+    def test_large_parts(self):
+        """x442's plan: three parts, each with its digests, verdict and steps; the initial files are made once; a part that fails keeps none away."""
+        code, log = self.large_session("x480p", PACE="0.15", FAIL="x480cp/double4")
+        self.assertEqual(code, 1, log)
+        results = self.path / "results"
+        verdicts = [line.split(" session ")[1] for line in (results / "verdicts.txt").read_text().splitlines()]
+        self.assertEqual(verdicts, ["x480s: every file the same", "x480cp: not complete or different: cppmpas_double4, double4, mpas_double4",
+                                    "x480ml: every file the same"], log)
+        files = lambda part: {x.split()[0] for x in (results / part / "digests.txt").read_text().splitlines()}
+        states = lambda run, steps: {f"{run}/state.{n}.nc" for n in range(steps + 1)}
+        inits = {f"init_{f}/x1.2562.init.nc" for f in ("double", "single")}
+        self.assertEqual(files("x480s"), {"init_single/x1.2562.init.nc"} | states("single4", 2))
+        self.assertEqual(files("x480ml"), inits | states("double4", 12) | states("single4", 12))
+        self.assertEqual(files("x480cp"), inits | states("double1", 3) | states("single1", 3) | states("double4", 1) | states("single4", 12))
+        order = self.order((results / "x480s" / "session.log").read_text())
+        self.assertEqual(order, [p + x for p in ("init_single", "mpas_single4", "cppmpas_single4") for x in "+-"])
+        self.assertEqual(log.count("init_single: ended with 0"), 2, log)  # session.log is printed once: x480s's
+        self.assertEqual(len(list((self.path / "work" / "inits" / "x1.2562").glob("init_*/DONE"))), 2)
+        # the one rank of 15 km starts by itself, later, on the same machine
+        env = {**os.environ, "PATH": f"{self.path / 'bin'}:{os.environ['PATH']}", "GUARD_GIB": "", "PACE": "0.15"}
+        done = subprocess.run([sys.executable, str(CI / "large" / "large.py"), "session", "x480s1", str(self.path / "kit"), str(self.path / "work"), str(results)],
+                              capture_output=True, text=True, env=env, timeout=100)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("init_single: made before", done.stdout)
+        self.assertEqual(files("x480s1"), {"init_single/x1.2562.init.nc"} | states("single1", 1))
+
+    def test_large_parts_guard(self):
+        """The guard ends a part, also with one program running, and the next part goes on."""
+        code, log = self.large_session("x480p", "0.01", PACE="0.1")
+        self.assertEqual(code, 1, log)
+        verdicts = (self.path / "results" / "verdicts.txt").read_text().splitlines()
+        self.assertEqual([v.split(" session ")[1].split(":")[0] for v in verdicts], ["x480s", "x480cp", "x480ml"], log)
+        self.assertTrue(all("not complete" in v for v in verdicts))
+        self.assertEqual(log.count("is not run"), 3, log)
+        self.assertNotIn("atmosphere_model", subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout.replace(str(CI), ""))
+
+    def test_large_parts_plan(self):
+        """What was agreed for x442: the order, the steps, the expected time under 5.7 h, 30 % more under 30 USD, the memory of the machine."""
+        sys.path.insert(0, str(CI / "large"))
+        self.addCleanup(sys.path.remove, str(CI / "large"))
+        import large
+        self.assertEqual(large.PARTS["x442"], ("x15s", "x30cp", "x30ml"))
+        self.assertEqual([large.SESSIONS[p][3] for p in large.PARTS["x442"]], [(1, 2), (3, 12), (3, 12)])
+        self.assertEqual(sorted(f for _, f in large.early_of(large.PARTS["x442"])), ["double", "single"])
+        end = max(large.forecast_parts("x442", 60).values())
+        self.assertLess(end, 5.7 * 3600)
+        self.assertLess(1.3 * end / 3600 * 3.98, 30)
+        limit = int(re.search(r"x442\) limit=(\d+)", (CI / "large" / "run.sh").read_text())[1])
+        self.assertTrue(1.2 * end < limit < 1.3 * end + 600, (end, limit))
+        for part in large.PARTS["x442"]:
+            order = list(large.plan(part))
+            most = max(large.expected(part, p, 60)[0] for p in order)
+            pair = sum(sorted((large.expected(part, p, 60)[0] for p in order if p.endswith("1")), reverse=True)[:2])
+            self.assertLess(max(most, pair), large.SESSIONS[part][6] - 50, part)
+        # 30 minutes: the second radiation call is inside the 12 steps, not inside 3
+        _, _, steps, _ = large.expected("x30ml", "mpas_double48", 60)
+        self.assertEqual([i for i, x in enumerate(steps, 1) if x == steps[0]], [1, 11])
+
     def test_large_different(self):
         code, log = self.large_session("x480b", DIFFERENT="1")
         self.assertEqual(code, 1, log)
@@ -441,7 +506,7 @@ class Scripts(unittest.TestCase):
         self.assertEqual(len(list((self.path / "work" / "double1").glob("state.*.nc"))), 4)
 
     def test_large_failed(self):
-        code, log = self.large_session("x480b", FAIL="1")
+        code, log = self.large_session("x480b", FAIL="double4")
         self.assertEqual(code, 1, log)
         self.assertIn("cppmpas_double4: not run", log)
         self.assertIn("double4/state.0.nc", (self.path / "results" / "digests.txt").read_text())
@@ -492,6 +557,8 @@ class Scripts(unittest.TestCase):
                                      (text + text.replace("a.nc", "b.nc"), 1, "b.nc: only in the reference"), ("", 1, "a.nc: only in the new"),
                                      (text + text[:-3] + "xx\n", 1, "listed twice"), (text[:-9], 1, "not a line")):
             old.write_text(changed)
+            if "only in the" in found and ".nc: only" in found and changed:
+                self.assertEqual(run("common", new, old).returncode, 0, found)  # files of one side do not count
             done = run("compare", new, old)
             self.assertEqual((done.returncode, found in done.stdout + done.stderr), (code, True), (found, done.stdout, done.stderr))
 
