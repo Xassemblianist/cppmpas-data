@@ -3,8 +3,9 @@
 """The large runs (README.md): MPAS and CPPMPAS side by side on one machine, compared there.
     large.py session NAME KIT WORK RESULTS     the runs of SESSIONS[NAME]
     large.py partition STATIC RANKS OUT        the partition file (longitude sectors)
+    large.py preload KIT                       checks the preloaded libraries against the programs of MPAS
     large.py acted OUT FILE...                 what each scheme did in files of a published reference
-KIT holds mpas/{double,single}/{bin,tables}, cppmpas/{double,single}/{cppmpas,cppmpas_mpi}, rrtmg/, libmvec_intel.so, inputs/."""
+KIT holds mpas/{double,single}/{bin,tables}, cppmpas/{double,single}/{cppmpas,cppmpas_mpi}, rrtmg/, libmvec_{double,single}.so, inputs/."""
 import json
 import os
 from pathlib import Path
@@ -253,6 +254,45 @@ def mpi(ranks):
             {"OMPI_MCA_pml": "ob1", "OMPI_MCA_btl": "self,sm"})
 
 
+def preload(kit, flavour):
+    """The library for LD_PRELOAD, for init_atmosphere_model as for the model: ci/ref.py's of this precision (kit.sh)."""
+    return str(kit / f"libmvec_{flavour}.so")
+
+
+# The SSE vector functions of glibc 2.41 that take rcpps or rsqrtps, whose results AMD and Intel define differently (read from the code of
+# libmvec.a); the others (exp, pow, sin, cos, atan, expf, logf, sinf, cosf, atanf, ...) take neither.
+HARDWARE = {f"_ZGVb{name}" for name in (
+    *(f"N2v_{f}" for f in ("acos", "acosh", "asin", "asinh", "atanh", "log", "log10", "log1p", "log2", "tan")), "N2vv_hypot",
+    *(f"N4v_{f}" for f in ("acosf", "acoshf", "asinf", "asinhf", "atanhf", "tanf")), "N4vv_hypotf", "N4vv_powf")}
+# Called by a program but not in its library, as in ci/ref.py: init_atmosphere_model in FP64 takes acos for first guesses on Gaussian grids
+# only (init_atm_llxy: gausll, lggaus) and asin in the static stage only (sphere_distance); a session has neither.
+NOT_REACHED = {("double", "init_atmosphere_model"): {"_ZGVbN2v_acos", "_ZGVbN2v_asin"}}
+
+
+def vector_functions(path, which):
+    done = subprocess.run(["nm", "-D", which, str(path)], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True)
+    return set(re.findall(r"\b_ZGV\w+", done.stdout))
+
+
+def check_preload(kit):
+    """Every function of HARDWARE that a program of MPAS calls must be defined by the library its precision gets."""
+    bad = []
+    for flavour in ("double", "single"):
+        held = vector_functions(preload(kit, flavour), "--defined-only")
+        for program in ("init_atmosphere_model", "atmosphere_model"):
+            called = vector_functions(kit / "mpas" / flavour / "bin" / program, "--undefined-only")
+            missing = (called & HARDWARE) - held
+            allowed = missing & NOT_REACHED.get((flavour, program), set())
+            other = {name for name in called if not name.startswith("_ZGVb")}  # AVX variants: not looked at
+            print(f"{flavour} {program}: calls {' '.join(sorted(called)) or 'none'}; from the library: {' '.join(sorted(called & held)) or 'none'}"
+                  + (f"; not reached: {' '.join(sorted(allowed))}" if allowed else ""))
+            if not called:
+                bad.append(f"{flavour} {program}: no vector function found")
+            bad += [f"{flavour} {program}: {Path(preload(kit, flavour)).name} does not define {name}" for name in sorted(missing - allowed | other)]
+    print(*bad, sep="\n")
+    return bool(bad)
+
+
 def digest(work, results, files):
     """The digests of finished files in results/digests.txt, by a program of its own: the NetCDF library is not safe with threads."""
     if files:
@@ -271,7 +311,7 @@ def initial(kit, work, session, flavour, results, times, stop):
     (run / "FILE:2026-10-12_00").symlink_to(kit / "inputs" / FIRST_GUESS)
     launcher, env = mpi(1)
     execute([*launcher, str(kit / "mpas" / flavour / "bin" / "init_atmosphere_model")], run,
-            {**env, "LD_PRELOAD": str(kit / "libmvec_intel.so")}, results, f"init_{flavour}", lambda: 0, times, stop)
+            {**env, "LD_PRELOAD": preload(kit, flavour)}, results, f"init_{flavour}", lambda: 0, times, stop)
     path = run / f"{mesh}.init.nc"
     if not path.is_file() or list(run.glob("log.*.err")):
         raise RuntimeError(f"init_atmosphere_model failed in {run}")
@@ -360,7 +400,7 @@ def mpas(kit, work, session, flavour, ranks, results, times, stop):
     follower.start()
     stopped = False
     try:
-        record = execute([*launcher, str(kit / "mpas" / flavour / "bin" / "atmosphere_model")], run, {**env, "LD_PRELOAD": str(kit / "libmvec_intel.so")},
+        record = execute([*launcher, str(kit / "mpas" / flavour / "bin" / "atmosphere_model")], run, {**env, "LD_PRELOAD": preload(kit, flavour)},
                          results, f"mpas_{label}", lambda: len(states()), times, stop, mark)
     except Exception:
         stopped = True
@@ -401,7 +441,7 @@ def cppmpas(kit, work, session, flavour, ranks, results, times, stop):
     if ranks > 1:
         command = [*launcher, *command, "--partition", str(run / f"{mesh}.graph.info.part.{ranks}")]
     try:
-        return execute(command, run, {**env, "LD_PRELOAD": str(kit / "libmvec_intel.so")}, results, f"cppmpas_{label}",
+        return execute(command, run, {**env, "LD_PRELOAD": preload(kit, flavour)}, results, f"cppmpas_{label}",
                        lambda: len(list(out.glob("state.*.nc"))), times, stop)
     finally:
         shutil.copy(run / f"cppmpas_{label}.out", results / f"cppmpas_{label}.log")
@@ -585,6 +625,8 @@ if __name__ == "__main__":
     elif mode == "partition":
         static, ranks, out = rest
         Path(out).write_text(cases.rg_partition(static, int(ranks)))
+    elif mode == "preload":
+        sys.exit(check_preload(Path(rest[0])))
     elif mode == "acted":
         out = Path(rest[0])
         out.mkdir(parents=True, exist_ok=True)

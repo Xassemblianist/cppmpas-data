@@ -16,6 +16,11 @@ namelist and first-guess file (`ci/rg60`), started by MPAS's `init_atmosphere_mo
 **Digests.** `results/digests.txt`: the SHA-256 of the raw values of every variable of every file MPAS wrote (initial and state files; `digests.py`), taken while the run goes on, a file
 when the next one is there, and always before a file is deleted. `digests.py compare NEW REFERENCE...` compares two machines variable by variable.
 
+**Preloaded library.** Some of glibc's vector functions take `rcpps` or `rsqrtps`, whose results AMD and Intel define differently. Every program gets Intel's results from the library of its precision, as in `ci/ref.py`:
+`libmvec_double.so` (`ci/mvec_intel`: log, log10), `libmvec_single.so` (`ci/mvec_intel_r4`: also powf, acos, asin, tan and their float forms). `kit.sh` reads the calls from MPAS's executables and stops when one of these functions is missing (`large.py preload KIT`).
+The kits before this rule gave FP32 the FP64 library: **MPAS's FP32 files of the 30-km session on AMD (28 December 2026, `init_single`, `single1`) are not references**. A single exception is allowed by name: `init_atmosphere_model` in FP64
+calls acos (Gaussian first guesses) and asin (static stage), which no session reaches.
+
 **Memory guard.** `large.py` prints what each program is expected to need before the start and looks at the memory in use (MemTotal less MemAvailable) twice a second.
 Above 760 GiB (`x15`) or 210 GiB (`x30i`) with more than one program running it stops the least valuable one that may be stopped, at 30 km the FP32 run. It runs again from its start, alone, after the 48 ranks. Nothing is dropped.
 `x15` never has two running, so there the guard only writes a line: on one rank MPAS holds 120 to 127 GiB at 30 km for more than half of the time, so about 480 to 508 at 15 km, and CPPMPAS beside it would need 283 to 349 more.

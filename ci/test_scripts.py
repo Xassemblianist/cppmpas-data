@@ -56,6 +56,8 @@ import os, sys, time
 from pathlib import Path
 import netCDF4 as nc
 assert sys.stdin.read() == ""
+FLAVOUR = Path(sys.argv[0]).resolve().parts[-3 if len(sys.argv) == 1 else -2]
+assert os.environ["LD_PRELOAD"].endswith(f"/kit/libmvec_{FLAVOUR}.so"), os.environ["LD_PRELOAD"]
 name, mpas = Path(sys.argv[0]).name, len(sys.argv) == 1
 def steps():  # of 1800 s, from the namelist or the command
     if not mpas:
@@ -347,6 +349,39 @@ class Scripts(unittest.TestCase):
         self.assertEqual(code, 1, log)
         self.assertIn("cppmpas_double4: not run", log)
         self.assertIn("double4/state.0.nc", (self.path / "results" / "digests.txt").read_text())
+
+    def test_large_preload(self):
+        """The library of each precision defines what MPAS's programs of that precision call (their calls as read from mpas-8.4.2-*-7be24aab...)."""
+        double = {"init_atmosphere_model": "2v_acos 2v_asin 2v_cos 2v_exp 2v_sin 2vv_pow", "atmosphere_model": "2v_atan 2v_cos 2v_exp 2v_log 2v_log10 2v_sin 2vv_pow"}
+        single = {"init_atmosphere_model": "2v_acos 2v_sin 4v_cosf 4v_expf 4v_sinf 4vv_powf",
+                  "atmosphere_model": "2v_cos 2v_exp 2v_log 2v_log10 2vv_pow 4v_atanf 4v_cosf 4v_expf 4v_logf 4v_sinf 4vv_powf"}
+        kit = self.path / "kit"
+
+        def program(flavour, name, calls):
+            path = kit / "mpas" / flavour / "bin" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            names = [f"_ZGVbN{c}" for c in calls.split()]
+            code = "".join(f"void {n}(void);\n" for n in names) + "int main(void) {" + "".join(f"{n}();" for n in names) + "}\n"
+            subprocess.run(["gcc", "-x", "c", "-", "-o", str(path), "-Wl,--no-as-needed", "-lmvec", "-lm"], input=code, text=True, check=True)
+
+        for flavour, programs in (("double", double), ("single", single)):
+            for name, calls in programs.items():
+                program(flavour, name, calls)
+        subprocess.run(["bash", str(CI / "large" / "preload.sh"), str(CI), str(kit)], check=True)
+        check = lambda: subprocess.run([sys.executable, str(CI / "large" / "large.py"), "preload", str(kit)], capture_output=True, text=True)
+        done = check()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        right = (kit / "libmvec_single.so").read_bytes()
+        (kit / "libmvec_single.so").write_bytes((kit / "libmvec_double.so").read_bytes())  # the old kit
+        done = check()
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        for name, function in (("atmosphere_model", "N4vv_powf"), ("init_atmosphere_model", "N4vv_powf"), ("init_atmosphere_model", "N2v_acos")):
+            self.assertIn(f"\nsingle {name}: libmvec_single.so does not define _ZGVb{function}\n", done.stdout)
+        (kit / "libmvec_single.so").write_bytes(right)
+        program("double", "atmosphere_model", double["atmosphere_model"] + " 2v_acos")  # allowed for init_atmosphere_model alone
+        self.assertIn("double atmosphere_model: libmvec_double.so does not define _ZGVbN2v_acos", check().stdout)
+        (kit / "mpas" / "double" / "bin" / "atmosphere_model").write_text("no program")
+        self.assertNotEqual(check().returncode, 0)
 
     def test_digests(self):
         write(self.path / "a.nc", [START], ("u", "w"))
