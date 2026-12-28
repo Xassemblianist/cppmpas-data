@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """SHA-256 of the raw values of every variable, one line each: `file variable type shape sha256` (file: relative to ROOT).
-    digests.py write ROOT OUT FILE...        appends the lines of finished files to OUT, those of one file at once
+    digests.py write ROOT OUT FILE...        writes OUT whole; not 0 if a file could not be read, OUT then holds the others
     digests.py compare NEW REFERENCE...      variable by variable; 0 only if both sides hold the same files and variables with equal digests
     digests.py common:N NEW REFERENCE...     the same for the files that both sides hold; the others are named and do not count; at least N variables
 compare leaves out what CPPMPAS wrote (directories cppmpas), and a leading extra/ of a file's name (the 30-km session of 28 December 2026)."""
@@ -35,12 +35,22 @@ def lines_of(path, name):
 
 
 def write(root, out, files):
+    """OUT whole or not at all: a temporary name, fsync, rename. A file that cannot be read is named and does not keep the others away."""
+    text, bad = [], 0
     for path in files:
-        text = "".join(lines_of(path, Path(path).relative_to(root)))
-        with open(out, "a") as f:  # one write: two of these programs may append to the same file
-            f.write(text)
-            f.flush()
-            os.fsync(f.fileno())
+        try:
+            text += lines_of(path, Path(path).relative_to(root))
+        except Exception as error:
+            print(f"{path}: {error}", file=sys.stderr)
+            bad += 1
+    out = Path(out)
+    new = out.with_name(out.name + ".new")
+    with new.open("w") as f:
+        f.write("".join(text))
+        f.flush()
+        os.fsync(f.fileno())
+    new.rename(out)
+    return bad
 
 
 def read(paths):
@@ -83,7 +93,7 @@ def compare(new, references, common=False, least=1):
 
 if __name__ == "__main__":
     if len(sys.argv) >= 5 and sys.argv[1] == "write":
-        write(Path(sys.argv[2]), sys.argv[3], sys.argv[4:])
+        sys.exit(write(Path(sys.argv[2]), sys.argv[3], sys.argv[4:]) > 0)
     elif len(sys.argv) >= 4 and (sys.argv[1] == "compare" or sys.argv[1].startswith("common:")):
         common = sys.argv[1].startswith("common:")
         sys.exit(compare(sys.argv[2], sys.argv[3:], common, int(sys.argv[1].split(":")[1]) if common else 1))

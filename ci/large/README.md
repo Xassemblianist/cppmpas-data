@@ -16,8 +16,7 @@ namelist and first-guess file (`ci/rg60`), started by MPAS's `init_atmosphere_mo
 | `x480i` | x1.2562 | 1800 s | 3 | GitHub runner | the rehearsal of `x30i` |
 | `x480d90` | x1.2562 | 90 s | 3 | GitHub runner | which schemes act within three steps of 90 s |
 
-**Digests.** `results/digests.txt`: the SHA-256 of the raw values of every variable of every file MPAS wrote (initial and state files; `digests.py`), taken while the run goes on, a file
-when the next one is there, and always before a file is deleted. `digests.py compare NEW REFERENCE...` compares two machines variable by variable.
+**Digests.** `results/digests.txt`: the SHA-256 of the raw values of every variable of every file MPAS wrote and CPPMPAS wrote (initial and state files; `digests.py`), taken when the program has ended, beside the next one, and always before a file is deleted. `digests.py compare NEW REFERENCE...` compares two machines variable by variable.
 
 **Preloaded library.** Some of glibc's vector functions take `rcpps` or `rsqrtps`, whose results AMD and Intel define differently. Every program gets Intel's results from the library of its precision, as in `ci/ref.py`:
 `libmvec_double.so` (`ci/mvec_intel`: log, log10), `libmvec_single.so` (`ci/mvec_intel_r4`: also powf, acos, asin, tan and their float forms). `kit.sh` reads the calls from MPAS's executables and stops when one of these functions is missing (`large.py preload KIT`).
@@ -30,40 +29,53 @@ Above 760 GiB (`x15`) or 210 GiB (`x30i`) with more than one program running it 
 
 In a session of parts (`x442a`, `x442b`) the guard (415 GiB of 442) ends the part, also with one program running; the next part goes on.
 
-**Limits.** `run.sh`: `x15` 6 h 40 min, second timer 30 min later; `x30i` 2 h 50 min, each with the second timer 10 min later; `x442a` 6 h 20 min and `x442b` 5 h 25 min (30 % over the expected time, with preparation, digests and comparisons), the second timer 15 min later.
-
-**The limit can be moved while the session runs**: `LIMIT_END` beside `run.sh` holds its end in epoch seconds; both timers read it every 20 s, and `run.log` says when it was moved. Two more hours from now:
+**One deadline.** `LIMIT_END` beside `run.sh` holds the end of the session in epoch seconds; `run.sh` reads it every 10 s and ends the container then. `x15` 6 h 40 min, `x30i` 2 h 50 min,
+`x442a` 6 h 35 min, `x442b` 5 h 25 min (30 % over the expected time, with preparation, digests and comparisons). A file that is missing, empty or unreadable, or a time that is over or more than two days away, changes nothing: the last good limit stays, and `run.log` says so.
+`run.sh` never stops the machine. The kill timer at the provider is the one that counts for the money; it belongs 30 min after `LIMIT_END` (an outage of 20 min and one more copy). To give two more hours: **first the provider's timer**, then
 
 ```bash
-ssh -n "$HOST" 'echo $(($(date +%s) + 7200)) | sudo tee kit/LIMIT_END'
+ssh -n "$HOST" 'cd kit && sudo bash run.sh limit 7200'    # prints the new end once the session has taken it, else NOT TAKEN
 ```
 
-The kill timer of whoever rented the machine is another one: set it 15 min after `LIMIT_END`, so that the results can be fetched, and move it first. Never stop a `sleep` of `run.sh`.
-
 **A stalled program** is stopped in two cases: less than 30 s of CPU time in 10 min; or no new state file for 3 times the expected time (at least 10 min) and less than half of one CPU
-in the last 10 min. A program that keeps a core busy goes on until the session's limit, and the log says that it takes longer than expected. A rank of MPI that hangs spins, so it counts as busy; to end only that program, its ranks included, and go on with the next part:
+in the last 10 min. A program that keeps a core busy goes on until the session's limit, and the log says WARNING (the mirror prints it). A rank of MPI that hangs spins, so it counts as busy; to end only that program, its ranks included, and go on with the next part:
 
 ```bash
 ssh -n "$HOST" 'sudo touch kit/results/x15s/CANCEL_mpas_single48'    # results/<part>/CANCEL_<program>, the names as in session.log
 ```
 
-**What is kept.** Digests of every file of both programs; the record of a comparison is on the disk before the files are deleted; the settings, printed output and error logs of every run, also of `init_atmosphere_model`.
-Files that differ stay in `work`, and the last line of `session.log` (`ALL OF x442a: ...`) names them: fetch them before the machine is deleted. `SAVE_COMMAND` is called after every change of the digests, records and verdicts, and again when it fails;
-a session whose last save fails ends with 6. `work` must not be there when `run.sh` starts.
+**Evidence and runs are separate.** No program waits for a digest, a record, a comparison or a copy of a log, or fails with one. What fails is tried again three times, once more at the end of the part and of the session, and otherwise stands in the last line as `EVIDENCE MISSING`.
+The comparison can be repeated from the files at any later time, also after a session that was cut off: `sudo env NO_STOP=1 bash run.sh x442a again` runs no program.
+
+**The verdict** is given against what the plan alone says (`inventory.py`, `init_variables.txt`), printed before the start: the files, their `xtime`, every variable with type and shape, the numbers of comparisons and digests. Two programs that agree on another experiment do not pass.
+
+| Part | Comparisons | Digests | GiB of all files |
+| --- | --- | --- | --- |
+| `x15s` | 3 | 296 | 84 |
+| `x15s1` | 2 | 242 | 64 |
+| `x30cp` | 34 | 2,240 | 308 |
+| `x30ml` | 26 | 1,672 | 218 |
+
+**What is kept.** Files are deleted only when their pair is the same in all of this and its record is on the disk. Everything else stays in `work` until you delete it; `results/KEPT` has the sizes and the command. The last line of `session.log` (`ALL OF x442a: ...`) says it for every part, `results/STATUS` how the session ended:
+0 every file the same, 1 not, 3 refused, 4 a damaged kit, 5 Docker, 6 the time limit, 7 a signal, 8 the container was ended from outside.
+
+**One session a machine.** `run.sh` makes the directory `/run/cppmpas-large.lock`, which holds its container's id. A second start, from any directory, ends with 3 and changes nothing. `run.sh` ends only its own container. `results` and `work` of an earlier session must be moved away first.
+
+**`INIT_RANKS=48`** runs `init_atmosphere_model` on 48 ranks. Not before it is known that the file is the same on a large mesh (PRO48).
 
 **MPAS's start on one rank** grows with the square of the cells: it searches lists of its cells, edges and vertices in a hash table of 27,183 lists whatever the mesh (`mpas_hash.F`).
 Its timer `initialize` without `read_ICs`: 1.0 s at 240 km, 3.0 s at 120 km, 126 s (Intel) and 198 s (AMD) at 30 km. At 15 km this gives 53 min and the reading 2 min; on 28 December 2026
-the rule of that time (2.5 times an expectation in proportion to the cells) ended a healthy run after 39 min. On 48 ranks it does not matter: 166 s at 15 km.
+the rule of that time (2.5 times an expectation in proportion to the cells) ended a healthy run after 39 min; the second one had its first file after 3,700 s, beside other programs, and that is what the table below now takes. On 48 ranks it does not matter: 166 s at 15 km.
 
 **Expected** (30 km as measured on an AMD EPYC 7H12, times the cells; GiB resident at the peak, minutes):
 
 | Program | 15 km GiB | 15 km min | ends at | 30 km GiB | 30 km min | ends at (`x30i`) |
 | --- | --- | --- | --- | --- | --- | --- |
-| `init_double` | 96 | 82 | 82 | 24 | 21 | 21 |
-| `mpas_double1` | 519 | 110 | 193 | 130 | 59 | 79 |
-| `cppmpas_double1` | 349 | 69 | 262 | 87 | 35 | 114 |
-| `mpas_double48` | 683 | 15 | 277 | 171 | 9 | 123 |
-| `cppmpas_double48` | 434 | 15 | 292 | 108 | 9 | 132 |
+| `init_double` | 96 | 86 | 86 | 24 | 21 | 21 |
+| `mpas_double1` | 519 | 157 | 242 | 130 | 59 | 79 |
+| `cppmpas_double1` | 349 | 70 | 313 | 87 | 35 | 114 |
+| `mpas_double48` | 683 | 15 | 328 | 171 | 9 | 123 |
+| `cppmpas_double48` | 434 | 15 | 343 | 108 | 9 | 132 |
 | `init_single` | - | - | - | 12 | 19 | 19 |
 | `mpas_single1` | - | - | - | 65 | 41 | 60 |
 | `cppmpas_single1` | - | - | - | 44 | 28 | 88 |
@@ -76,12 +88,12 @@ These minutes hold neither unpacking nor the last comparisons (at 30 km about 6 
 
 | Part | Program | GiB | min | of it to the first file | silent, start | silent, between |
 | --- | --- | --- | --- | --- | --- | --- |
-| `x15s` | `init_single` | 50 | 76 | 76 | 229 | - |
+| `x15s` | `init_single` | 50 | 80 | 80 | 239 | - |
 | `x15s` | `mpas_single48` | 362 | 8 | 1 | 10 | 10 |
 | `x15s` | `cppmpas_single48` | 224 | 11 | 3 | 10 | 13 |
-| `x15s1` | `mpas_single1` | 261 | 127 | 55 | 164 | 214 |
-| `x15s1` | `cppmpas_single1` | 176 | 57 | 4 | 11 | 156 |
-| `x442a` | **ends** at 102 and 290 min; 19.3 USD at 3.98 an hour, 25.0 with 30 % more | | | | | |
+| `x15s1` | `mpas_single1` | 261 | 134 | 61 | 184 | 214 |
+| `x15s1` | `cppmpas_single1` | 176 | 57 | 4 | 12 | 156 |
+| `x442a` | **ends** at 105 and 301 min; 19.9 USD at 3.98 an hour, 25.9 with 30 % more | | | | | |
 | `x30cp` | `init_double` | 24 | 21 | 21 | 62 | - |
 | `x30cp` | `mpas_double1` | 153 | 70 | 5 | 14 | 82 |
 | `x30cp` | `cppmpas_double1` | 103 | 42 | 2 | 10 | 55 |
@@ -170,13 +182,15 @@ On the rented machine (Ubuntu 24.04, x86 with AVX2 and FMA). `$HOST` is `user@ad
 
 ```bash
 tar -C kit-x15 -cf - . | ssh "$HOST" 'mkdir -p kit && tar -xf - -C kit'
-ssh -n "$HOST" 'cd kit && sudo env NO_STOP=1 nohup bash run.sh x15 > nohup.log 2>&1 < /dev/null &'
-mkdir -p results-x15 && ssh -n "$HOST" 'tar -C kit/results -cf - .' | tar -xf - -C results-x15    # at any time, and at the end
-python3 ci/large/digests.py compare results-x30i/digests.txt "$AMD"    # after x30i; $AMD: the file AMD_30km.digests
+ssh -n "$HOST" 'cd kit && sudo env NO_STOP=1 nohup bash run.sh x15 >> nohup.log 2>&1 < /dev/null &'
+bash ci/large/fetch.sh once "$HOST" got-x15      # BEFORE the start: this way of fetching works with this user and sudo
+bash ci/large/fetch.sh mirror "$HOST" got-x15    # every 4 min until the session has ended; each copy is checked against its SHA-256, outages are waited out
+bash ci/large/fetch.sh kept "$HOST" got-x15      # what a mismatch left, if anything (62 GiB for x15s, 149 for the FP64 pair of x30cp on 48 ranks)
+python3 ci/large/digests.py compare got-x30i/results/digests.txt "$AMD"    # after x30i; $AMD: the file AMD_30km.digests
 ```
 
-With `NO_STOP=1` the machine is left on so that the results can be fetched: whoever rented it must delete it with the provider's own command, on a timer of their own. Without it, `run.sh` runs `STOP_COMMAND` and powers the machine off;
-a provider may charge for a machine that is only powered off.
+`run.sh` refuses to start without `NO_STOP=1`: the machine is left on so that the results can be fetched, and whoever rented it must delete it with the provider's own command, on a timer of their own.
 
 `run.sh` checks every SHA-256, prints the CPU's vendor, loads the image and runs the session. `REQUIRE_CPU_VENDOR=AuthenticAMD` or `GenuineIntel` (the default of `x30i`) stops before any work on the other vendor,
-and `x15` stops on less than 770 GiB, `x442a` and `x442b` on less than 435 GiB of memory or 150 and 600 GiB of free disk, `x30i` on less than 215. Without `NO_STOP=1` the machine is stopped at the end, on an error, after the limit, and by the second timer.
+and `x15` stops on less than 770 GiB, `x442a` and `x442b` on less than 435 GiB of memory or 48 CPUs, on more than 10 GiB in use by others, or less than 150 and 600 GiB of free disk after unpacking (30 more before), `x30i` on less than 215.
+In each rank of every program `large.py` looks whether the library is really mapped, and ends a program without it.

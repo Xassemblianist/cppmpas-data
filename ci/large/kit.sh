@@ -75,16 +75,18 @@ case $session in
     x442|x480p)  # convection_permitting: the tables of the Thompson scheme, made as ci/ref.py makes them; they must be the published references'
         in_image bash -euo pipefail -c '
             ulimit -s unlimited
+            pids=()
             for flavour in double single; do
                 mkdir -p "/kit/thompson/$flavour" "/build/thompson/$flavour"
                 (cd "/build/thompson/$flavour" && LD_PRELOAD=/kit/libmvec_$flavour.so "/kit/mpas/$flavour/bin/build_tables" > build_tables.log 2>&1) &
+                pids+=($!)
             done
-            wait
+            for pid in "${pids[@]}"; do wait "$pid"; done  # each must end with 0
             for flavour in double single; do mv "/build/thompson/$flavour"/MP_THOMPSON_*.DBL "/kit/thompson/$flavour/"; done
             cd /kit/thompson && sha256sum --strict -c /kit/repo/ci/large/thompson.sha256' ;;
 esac
 docker save cppmpas-large > "$kit/image.tar"
-cp "$root/ci/large/run.sh" "$out/run.sh"
+cp "$root/ci/large/run.sh" "$root/ci/large/snapshot.sh" "$out/"
 in_image chown -R "$(id -u):$(id -g)" /kit /build  # the container wrote as root
 (cd "$kit" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
 # in parts, each smaller than 2 GiB
@@ -99,7 +101,7 @@ else
     printf 'CPPMPAS %s\non main of https://github.com/Xassemblianist/CPPMPAS\n' "$commit" > SOURCE
 fi
 printf 'cppmpas-data %s\n' "$(cat "$kit/repo/COMMIT")" >> SOURCE
-sha256sum "large-$session.tar.zst.part"* docker-static.tgz run.sh SOURCE "${sources[@]}" > SHA256SUMS
+sha256sum "large-$session.tar.zst.part"* docker-static.tgz run.sh snapshot.sh SOURCE "${sources[@]}" > SHA256SUMS
 ls -l
 cat SHA256SUMS
 echo "The kit is every file of $out. The directories $kit and $work can be deleted."

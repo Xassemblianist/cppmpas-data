@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# snapshot.sh              on the rented machine, called by fetch.sh: a tar of results as it is now, with MANIFEST (SHA-256 of every file in it)
+# snapshot.sh kept [RUN]   "bytes path" of every state file that is kept in work
+# snapshot.sh sum PATH     its SHA-256;  snapshot.sh file PATH   its bytes. PATH as `kept` prints it
+# Reads only; the copy that it sends lies in a directory of its own, which it deletes.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+inside() { [[ "$1" != /* && "$1" != *..* && "$1" == *state.*.nc ]] || { echo "Not a state file: $1" >&2; exit 2; }; }
+case ${1:-} in
+    kept) cd "$here/work" && find "${2:-.}" -name 'state.*.nc' -type f -printf '%s %P\n' | sed "s| | ${2:+$2/}|" | sort -k 2 ;;
+    sum) inside "$2"; cd "$here/work" && sha256sum < "$2" | cut -d' ' -f1 ;;
+    file) inside "$2"; exec cat "$here/work/$2" ;;
+    '')
+        copy=$(mktemp -d "$here/snapshot.XXXXXX")
+        trap 'rm -rf "$copy"' EXIT
+        mkdir "$copy/results"
+        [ ! -d "$here/results" ] || cp -a "$here/results/." "$copy/results/" 2> /dev/null || true  # a file may be renamed meanwhile; the next copy has it
+        cd "$copy/results"
+        find . -type f ! -name MANIFEST ! -name '*.new' -print0 | sort -z | xargs -0 -r sha256sum > ../MANIFEST
+        mv ../MANIFEST MANIFEST
+        tar -cf - . ;;
+    *) exit 2 ;;
+esac

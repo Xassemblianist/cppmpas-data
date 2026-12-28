@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The large runs (README.md): MPAS and CPPMPAS side by side on one machine, compared there.
     large.py session NAME KIT WORK RESULTS     the runs of SESSIONS[NAME], or the parts of PARTS[NAME] one after another
+    large.py again NAME KIT WORK RESULTS       no program runs: what the comparisons of an earlier `session` lack, from the files in WORK
     large.py partition STATIC RANKS OUT        the partition file (longitude sectors)
     large.py preload KIT                       checks the preloaded libraries against the programs of MPAS
     large.py acted OUT FILE...                 what each scheme did in files of a published reference
@@ -11,6 +12,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import queue
 import re
 import resource
 import shutil
@@ -22,8 +24,9 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
 import cases  # noqa: E402
+import inventory  # noqa: E402
 import nc_same  # noqa: E402
 
 # (mesh, config_dt, config_len_disp, steps on one rank and on several, ranks of the latter, plan, GiB in use above which the guard strikes)
@@ -77,8 +80,11 @@ MEASURED = {
     # CPPMPAS in FP32 on 48 ranks: an Intel Xeon 8480+ with 26 CPUs
     "mpas_single48": (90.5, 22, (41, 31, 31), 20), "cppmpas_single48": (55.9, 51, (67, 41, 40), 10)}
 # Seconds of MPAS's start on one rank at 30 km (of the 231 of its timer `initialize`, without read_ICs) that grow with the square of the cells: it keeps
-# its cells, edges and vertices in a hash table of 27,183 lists whatever the mesh (src/framework/mpas_hash.F). All of them, so not too few.
-LISTS = 198
+# its cells, edges and vertices in a hash table of 27,183 lists whatever the mesh (src/framework/mpas_hash.F). 198 at 30 km; 231 is what the 3,700 s
+# to the first file at 15 km give (FP64, an AMD EPYC 7H12, beside other programs, 28 December 2026).
+LISTS = 231
+# What the same day measured at 15 km against 4 times 30 km, in FP64: init 5,149 s, CPPMPAS's first file on one rank 416 s. Used where it is slower.
+AT_15_KM = {"init": 5149 / 4932, "cppmpas1": 416 / 368}
 # convection_permitting against mesoscale_reference: memory (FP64, FP32) and time, and GiB a process of the Thompson scheme's tables (README.md)
 CP_MEMORY, CP_TABLES, CP_TIME = (1.18, 1.15), 0.35, 1.2
 FIRST_GUESS = "rg-gfs-20261012T00.wps"
@@ -106,10 +112,87 @@ MIXING = ("qc", "qr", "qi", "qs", "qg", "ni", "nr")  # in scalars
 
 
 def say(results, text):
+    """A line in the log. A log that cannot be written stops nothing (evidence is what EVIDENCE keeps, not this)."""
     line = f"{time.strftime('%H:%M:%S', time.gmtime())} {text}"
-    print(line, flush=True)
-    with (results / "session.log").open("a") as log:
-        log.write(line + "\n")
+    for put in (lambda: print(line, flush=True), lambda: add(results / "session.log", line + "\n")):
+        try:
+            put()
+        except (OSError, ValueError):
+            pass
+
+
+def add(path, text):
+    with path.open("a") as log:
+        log.write(text)
+
+
+def publish(path, text):
+    """A small file whole or not at all, and on the disk when this returns."""
+    new = path.with_name(path.name + ".new")
+    with new.open("w") as out:
+        out.write(text)
+        out.flush()
+        os.fsync(out.fileno())
+    new.rename(path)
+    directory = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+class Evidence:
+    """Everything that is written about the runs of a part: digests, records, comparisons, copies of logs. No run waits for it or fails with it.
+    What fails is tried again TRIES times, every RETRY seconds, once more at the end of the part and of the session, and stands in the last line."""
+    TRIES, RETRY = 3, float(os.environ.get("EVIDENCE_RETRY_SECONDS") or 20)
+
+    def __init__(self, results):
+        self.results, self.failed, self.repeated, self.queue, self.lock = results, {}, 0, queue.Queue(), threading.Lock()
+        threading.Thread(target=self.follow, daemon=True).start()  # one after another: the NetCDF library is not safe with threads
+
+    def do(self, key, what):
+        """Now, in this thread."""
+        try:
+            what()
+        except Exception as error:
+            with self.lock:
+                tries = self.failed[key][1] + 1 if key in self.failed else 1
+                self.failed[key] = (what, tries, time.monotonic(), str(error))
+            say(self.results, f"EVIDENCE {key}: failed ({tries}): {error}")
+        else:
+            with self.lock:
+                again = self.failed.pop(key, None)
+                self.repeated += again is not None
+            if again:
+                say(self.results, f"EVIDENCE {key}: worked now")
+
+    def later(self, key, what):
+        self.queue.put((key, what))
+
+    def follow(self):
+        while True:
+            self.do(*self.queue.get())
+            self.queue.task_done()
+
+    def busy(self):
+        return self.queue.unfinished_tasks > 0
+
+    def retry(self, last=False):
+        """What has failed, again; True while there is something to wait for."""
+        if self.busy():
+            return True
+        with self.lock:
+            left = {k: v for k, v in self.failed.items() if last or v[1] < self.TRIES}
+        if not left:
+            return False
+        if last or all(time.monotonic() - v[2] >= self.RETRY for v in left.values()):
+            for key, row in left.items():
+                self.later(key, row[0])
+        return True
+
+    def finish(self):
+        self.retry(last=True)
+        self.queue.join()
 
 
 def schemes_of(session):
@@ -142,6 +225,8 @@ def expected(session, program, cpus=None):
         memory = memory * CP_MEMORY[single] + CP_TABLES * (ranks if several else 1)
         slow *= CP_TIME
     first = row[1] * slow
+    if mesh == "x1.2621442" and not several:
+        first *= AT_15_KM.get("init" if program.startswith("init") else "cppmpas1" if program.startswith("cppmpas") else "", 1)
     if program.startswith("mpas") and not several:
         first += LISTS * (size - 1) * slow
     return max(memory, 0.3 * (ranks if several else 1)), first, [x * slow for x in steps], row[3] * slow
@@ -262,29 +347,71 @@ MARK = "CPPMPAS_LARGE_RUN"  # in the environment of every process of a run, also
 
 
 def marked(value):
-    found, entry = [], f"{MARK}={value}".encode()
+    found = []
     for directory in Path("/proc").glob("[0-9]*"):
-        try:
-            if entry in (directory / "environ").read_bytes().split(b"\0"):
-                found.append(int(directory.name))
-        except OSError:  # gone, or another user's
-            pass
+        if carries(directory.name, value):
+            found.append(int(directory.name))
     return found
 
 
-def kill(process, value):
-    """Every process of a run, until none is left. What is left after 30 s is returned."""
-    end = time.monotonic() + 30
-    while True:
-        left = set(marked(value)) | {n for n in tree(process.pid)[0] if process.poll() is None}
-        if not left or time.monotonic() > end:
-            return left
+def carries(pid, value):
+    try:
+        return f"{MARK}={value}".encode() in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+    except OSError:  # gone, or another user's
+        return False
+
+
+def group(pid):
+    """The processes of a process group: a rank whose environment cannot be read is still in it, unless the launcher gave it another."""
+    found = []
+    for path in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            state, _, its = path.read_text().rpartition(")")[2].split()[:3]
+        except (OSError, ValueError):
+            continue
+        if its == str(pid) and state != "Z":
+            found.append(int(path.parent.name))
+    return found
+
+
+LEFT = {}  # {process group: (mark, label)} of the runs that had processes left after kill(): nothing starts beside them
+
+
+def alive(pid, value):
+    return set(marked(value)) | set(group(pid))
+
+
+def survivors():
+    for pid, (value, _) in list(LEFT.items()):
+        if not alive(pid, value):
+            del LEFT[pid]
+    return [label for _, label in LEFT.values()]
+
+
+def kill(pid, value, seconds=30):
+    """Every process of a run, until none is left. What is left after the time is returned."""
+    end = time.monotonic() + seconds
+    while (left := alive(pid, value)) and time.monotonic() < end:
         for number in left:
             try:
-                os.kill(number, signal.SIGKILL)
+                if carries(number, value) or number in group(pid):  # still the same process
+                    os.kill(number, signal.SIGKILL)
             except (ProcessLookupError, PermissionError):
                 pass
         time.sleep(0.1)
+    return left
+
+
+def ranks_of(program, value):
+    """The processes of a run that execute the program."""
+    found = []
+    for pid in marked(value):
+        try:
+            if os.path.samefile(f"/proc/{pid}/exe", program):
+                found.append(pid)
+        except OSError:
+            pass
+    return found
 
 
 def in_use():
@@ -304,63 +431,95 @@ STALL_SECONDS, STALL_FACTOR = 600, 3
 BUSY, IDLE = 0.5, 0.05
 
 
-def execute(command, directory, env, results, label, progress, times=(0, 0), stop=None, mark=lambda count: None):
+def execute(command, directory, env, results, label, progress, times=(0, 0), stop=None, ranks=None):
     """Run a program; one line for each new file `progress` counts: seconds since the last one, memory. between_files: those seconds from
     the first file on, for a file a step the step and the writing of one file (looked at every half second). times: the expected seconds to
-    the first file and between two. stop: an event of the guard. mark(count) is called after each new file."""
+    the first file and between two. stop: an event of the guard. ranks: (program, their number): each must have the preloaded library in its memory,
+    or the run ends at once. An error of this watching ends no run, and no run outlives this function unwatched."""
     began = last = time.monotonic()
-    seen, highest, between, reason = 0, (0, 0), [], None
+    seen, highest, between, reason, checked, full = 0, (0, 0), [], None, 0, 0
     mark_of_run, cancel = uuid.uuid4().hex, results / f"CANCEL_{label}"
-    looks, told = deque([(began, 0)]), False  # CPU seconds in the last STALL_SECONDS
+    looks, told, blind = deque([(began, 0)]), False, None  # CPU seconds in the last STALL_SECONDS
+
+    def look():
+        nonlocal seen, last, highest, between, told, checked, full
+        _, now_kib, peak_kib, used = tree(process.pid)
+        highest = tuple(map(max, highest, (now_kib, peak_kib)))
+        count, now = progress(), time.monotonic()
+        if count > seen:
+            say(results, f"{label}: {count} of the marks, {(now - last) / (count - seen):.1f} s each, {now_kib / 2 ** 20:.2f} GiB resident")
+            between += [round((now - last) / (count - seen), 1)] * (count - max(seen, 1))
+            seen, last, told = count, now, False
+        if ranks and not checked and len(pids := ranks_of(ranks[0], mark_of_run)) == ranks[1]:
+            without = [pid for pid in pids if env["LD_PRELOAD"] not in Path(f"/proc/{pid}/maps").read_text()]
+            if not without:
+                checked = len(pids)
+                say(results, f"{label}: {checked} ranks, each with {Path(env['LD_PRELOAD']).name}")
+            elif now - (full := full or now) > 5:  # the loader maps it just after the program appears
+                return f"{len(without)} of {len(pids)} ranks run without {env['LD_PRELOAD']}"
+        allowed = max(STALL_SECONDS, STALL_FACTOR * times[seen > 0])
+        if used < looks[-1][1]:  # a process has ended, and its seconds are gone from the sum
+            looks.clear()
+        looks.append((now, used))
+        while now - looks[1 if len(looks) > 1 else 0][0] >= STALL_SECONDS:
+            looks.popleft()
+        span = now - looks[0][0]
+        cpu = (used - looks[0][1]) / span if span else 1
+        if span >= STALL_SECONDS and cpu < IDLE:
+            return f"stalled: under {IDLE * STALL_SECONDS:.0f} s of CPU time in {STALL_SECONDS} s"
+        if now - last > allowed and span >= STALL_SECONDS and cpu < BUSY:
+            return f"stalled: no new file for {allowed:.0f} s, and {cpu:.2f} CPUs busy"
+        if now - last > allowed and span >= STALL_SECONDS and not told:
+            told = True
+            say(results, f"WARNING {label}: no new file for {allowed:.0f} s, longer than expected, but {cpu:.1f} CPUs busy: it goes on")
+        return None
+
     with (directory / f"{label}.out").open("wb") as out:
         # never the caller's stdin: mpiexec reads it, and with it the rest of a `while read` loop or of a script that is piped to a shell
         process = subprocess.Popen(command, cwd=directory, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True,
                                    env={**os.environ, **env, MARK: mark_of_run})
-        while process.poll() is None:
+    try:
+        while process.poll() is None and not reason:
             time.sleep(0.5)
-            _, now_kib, peak_kib, used = tree(process.pid)
-            highest = tuple(map(max, highest, (now_kib, peak_kib)))
-            count, now = progress(), time.monotonic()
-            if count > seen:
-                say(results, f"{label}: {count} of the marks, {(now - last) / (count - seen):.1f} s each, "
-                             f"{now_kib / 2 ** 20:.2f} GiB resident")
-                between += [round((now - last) / (count - seen), 1)] * (count - max(seen, 1))
-                seen, last, told = count, now, False
-                mark(count)
-            allowed = max(STALL_SECONDS, STALL_FACTOR * times[seen > 0])
-            if used < looks[-1][1]:  # a process has ended, and its seconds are gone from the sum
-                looks.clear()
-            looks.append((now, used))
-            while now - looks[1 if len(looks) > 1 else 0][0] >= STALL_SECONDS:
-                looks.popleft()
-            span = now - looks[0][0]
-            cpu = (used - looks[0][1]) / span if span else 1
             if stop is not None and stop.is_set():
                 reason = "stopped by the memory guard"
-            elif cancel.exists():
-                cancel.unlink()
+            elif os.path.exists(cancel):
                 reason = f"stopped by hand ({cancel.name})"
-            elif span >= STALL_SECONDS and cpu < IDLE:
-                reason = f"stalled: under {IDLE * STALL_SECONDS:.0f} s of CPU time in {STALL_SECONDS} s"
-            elif now - last > allowed and span >= STALL_SECONDS and cpu < BUSY:
-                reason = f"stalled: no new file for {allowed:.0f} s, and {cpu:.2f} CPUs busy"
-            elif now - last > allowed and span >= STALL_SECONDS and not told:
-                told = True
-                say(results, f"{label}: no new file for {allowed:.0f} s, longer than expected, but {cpu:.1f} CPUs busy: it goes on")
-            if reason:
-                left = kill(process, mark_of_run)
-                process.wait()
-                if left:
-                    say(results, f"{label}: processes that did not end: {sorted(left)}")
+            else:
+                try:
+                    reason = look()
+                except Exception as error:
+                    if str(error) != blind:
+                        blind = str(error)
+                        say(results, f"WARNING {label}: not watched for a moment: {error}")
+    finally:
+        # also when the launcher has ended by itself: no rank may be left beside the next program
+        left = kill(process.pid, mark_of_run)
+        if left:
+            LEFT[process.pid] = (mark_of_run, label)
+            say(results, f"WARNING {label}: processes that did not end: {sorted(left)}; nothing starts beside them")
+        try:
+            process.wait(60)
+        except subprocess.TimeoutExpired:
+            pass
+    try:
+        cancel.unlink(missing_ok=True)
+    except OSError:
+        pass
     seconds = time.monotonic() - began
+    if ranks and not checked and not reason:
+        say(results, f"WARNING {label}: the library was not seen in its {ranks[1]} ranks")
     say(results, f"{label}: " + (reason or f"ended with {process.returncode}") + f" after {seconds:.1f} s, peak {highest[1] / 2 ** 20:.2f} GiB")
     if stop is not None and stop.is_set() and reason:
         raise Stopped(label)
-    if process.returncode:
-        tail = (directory / f"{label}.out").read_text(errors="replace").splitlines()[-30:]
+    if process.returncode or reason:
+        try:
+            tail = (directory / f"{label}.out").read_text(errors="replace").splitlines()[-30:]
+        except OSError as error:
+            tail = [str(error)]
         say(results, "\n".join([f"{label} failed", *tail]))
         raise RuntimeError(f"{label}: " + (reason or f"exit status {process.returncode}"))
-    return {"seconds": round(seconds, 1), "peak_gib": round(highest[1] / 2 ** 20, 3), "between_files": between}
+    return {"seconds": round(seconds, 1), "peak_gib": round(highest[1] / 2 ** 20, 3), "between_files": between, "ranks_with_library": checked}
 
 
 def mpi(ranks):
@@ -404,12 +563,23 @@ def check_loaded(kit):
 
 
 def cgroup_gib():
-    """What the container may use, inf without a limit."""
+    """What the container may use, inf without a limit, None when that cannot be read."""
+    for name in ("memory.max", "memory/memory.limit_in_bytes"):  # cgroup v2, v1
+        path = Path("/sys/fs/cgroup") / name
+        if path.is_file():
+            text = path.read_text().strip()
+            return float("inf") if text == "max" or int(text) > 2 ** 60 else int(text) / 2 ** 30
+    return None
+
+
+def cpus_here():
+    """CPUs that this container may use: its affinity, and its quota."""
+    count = len(os.sched_getaffinity(0))
     try:
-        text = Path("/sys/fs/cgroup/memory.max").read_text().strip()
-        return float("inf") if text == "max" else int(text) / 2 ** 30
+        quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()
+        return count if quota == "max" else min(count, max(1, int(quota) // int(period)))
     except (OSError, ValueError):
-        return float("inf")
+        return count
 
 
 def check_preload(kit):
@@ -419,6 +589,7 @@ def check_preload(kit):
         held = vector_functions(preload(kit, flavour), "--defined-only")
         programs = [kit / "mpas" / flavour / "bin" / p for p in ("init_atmosphere_model", "atmosphere_model", "build_tables")]
         programs += [kit / "cppmpas" / flavour / p for p in ("cppmpas", "cppmpas_mpi")]
+        bad += [f"{flavour} {p.name}: not in the kit" for p in programs if not p.is_file()]
         for path in (p for p in programs if p.is_file()):
             program = path.name
             called = vector_functions(path, "--undefined-only")
@@ -434,17 +605,26 @@ def check_preload(kit):
     return bool(bad)
 
 
-def digest(work, results, files):
-    """The digests of finished files in results/digests.txt, by a program of its own: the NetCDF library is not safe with threads."""
-    if files:
-        subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "digests.py"), "write", str(work), str(results / "digests.txt"),
-                        *map(str, files)], stdin=subprocess.DEVNULL, check=True)
+UNION = threading.Lock()
+
+
+def digest(root, results, name, files):
+    """The digests of the files of a program that has ended, in results/digests/NAME.txt, and all of the part in results/digests.txt.
+    By a program of its own. An error if a file could not be read; the others are there then."""
+    pieces = results / "digests"
+    pieces.mkdir(exist_ok=True)
+    done = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "digests.py"), "write", str(root), str(pieces / f"{name}.txt"),
+                           *map(str, files)], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    with UNION:
+        publish(results / "digests.txt", "".join(p.read_text() for p in sorted(pieces.glob("*.txt"))))
+    if done.returncode:
+        raise RuntimeError(f"digests of {name}: {done.stderr.strip()[-500:]}")
 
 
 INITIAL, INITIAL_LOCKS = threading.Lock(), {}
 
 
-def initial(kit, inits, session, flavour, results, times, stop):
+def initial(kit, inits, session, flavour, results, times, stop, evidence):
     """The initial file in inits/MESH/init_FLAVOUR, made once: by an earlier part, or by another thread that this one waits for."""
     mesh = SESSIONS[session][0]
     run = inits / mesh / f"init_{flavour}"
@@ -454,28 +634,43 @@ def initial(kit, inits, session, flavour, results, times, stop):
         if not (run / "DONE").is_file():
             shutil.rmtree(run, ignore_errors=True)  # one that was cut off
             run.mkdir(parents=True)
-            make_initial(kit, run, mesh, flavour, results, times, stop)
+            make_initial(kit, run, mesh, flavour, results, times, stop, evidence)
             (run / "DONE").touch()
         else:
             say(results, f"init_{flavour}: made before, {run / f'{mesh}.init.nc'}")
     return run / f"{mesh}.init.nc"
 
 
-def make_initial(kit, run, mesh, flavour, results, times, stop):
+def make_initial(kit, run, mesh, flavour, results, times, stop, evidence):
+    """INIT_RANKS (one rank without it): init_atmosphere_model on so many ranks, for which the kit must have the partition. Not before it is known
+    that the file is the same (README.md)."""
     source = Path(__file__).resolve().parent.parent / "rg60"
+    ranks = int(os.environ.get("INIT_RANKS") or 1)
     for name in ("namelist.init_atmosphere", "streams.init_atmosphere"):
         (run / name).write_text((source / name).read_text().replace("x1.163842", mesh))
     (run / f"{mesh}.static.nc").symlink_to(kit / "inputs" / f"{mesh}.static.nc")
     (run / "FILE:2026-10-12_00").symlink_to(kit / "inputs" / FIRST_GUESS)
-    launcher, env = mpi(1)
+    if ranks > 1:
+        partition = kit / "inputs" / f"{mesh}.graph.info.part.{ranks}"
+        if not partition.is_file():
+            raise RuntimeError(f"INIT_RANKS={ranks}: the kit has no {partition.name}")
+        (run / partition.name).symlink_to(partition)
+        say(results, f"init_{flavour}: on {ranks} ranks (INIT_RANKS)")
+    launcher, env = mpi(ranks)
+    program = kit / "mpas" / flavour / "bin" / "init_atmosphere_model"
     try:
-        execute([*launcher, str(kit / "mpas" / flavour / "bin" / "init_atmosphere_model")], run,
-                {**env, "LD_PRELOAD": preload(kit, flavour)}, results, f"init_{flavour}", lambda: 0, times, stop)
+        execute([*launcher, str(program)], run, {**env, "LD_PRELOAD": preload(kit, flavour)}, results, f"init_{flavour}", lambda: 0, times, stop,
+                loaded(kit, flavour, program, ranks))
     finally:
-        keep(run, results / f"init_{flavour}.log", "log.init_atmosphere.0000.out")
+        evidence.do(f"logs of init_{flavour}", lambda: keep(run, results / f"init_{flavour}.log", "log.init_atmosphere.0000.out"))
     path = run / f"{mesh}.init.nc"
     if not path.is_file() or list(run.glob("log.*.err")):
         raise RuntimeError(f"init_atmosphere_model failed in {run}")
+
+
+def loaded(kit, flavour, program, ranks):
+    """What execute() looks for in each rank; nothing in a kit without the libraries (the stand-ins of ci/test_scripts.py)."""
+    return (program, ranks) if Path(preload(kit, flavour)).is_file() else None
 
 
 def values(data, name):
@@ -535,12 +730,33 @@ def keep(run, target, *names):
             shutil.copy(path, beside)
 
 
-def mpas(kit, work, inits, session, flavour, ranks, results, times, stop):
-    """MPAS's run. The digests of a file are taken as soon as the next one is there, or 3 minutes after its last change, so that a run that
-    ends early leaves them too."""
-    mesh, steps = SESSIONS[session][0], steps_of(session, ranks)
+def names_of(session, flavour, ranks):
+    """{file: its variables} that a run must leave, from the plan (inventory.py)."""
+    mesh, dt, *_ = SESSIONS[session]
+    return inventory.states(mesh, flavour, dt, steps_of(session, ranks), session in CONVECTION_PERMITTING)
+
+
+def finished(run, label, record, evidence):
+    """The record of a program that has ended well, beside its files: `again` compares from it."""
+    evidence.do(f"record of {label}", lambda: publish(run / f"{label}.done.json", json.dumps(record, indent=1) + "\n"))
+    return record
+
+
+def room(directory, files, results, label, evidence):
+    """Waits for the free space that the files of a program need: earlier ones go after their comparison."""
+    need = 1.02 * sum(map(inventory.size_of, files.values()))
+    while (free := shutil.disk_usage(directory).free) < need:
+        if not evidence.busy():
+            raise RuntimeError(f"{label}: needs {need / 2 ** 30:.1f} GiB of disk, {free / 2 ** 30:.1f} are free: not started")
+        time.sleep(1)
+
+
+def mpas(kit, work, inits, session, flavour, ranks, results, times, stop, evidence):
+    """MPAS's run. The digests of its files are taken when it has ended, beside the next program."""
+    mesh, want = SESSIONS[session][0], names_of(session, flavour, ranks)
     label = f"{flavour}{ranks}"
     run = work / label
+    room(run, want, results, f"mpas_{label}", evidence)
     (run / f"{mesh}.init.nc").symlink_to(inits / mesh / f"init_{flavour}" / f"{mesh}.init.nc")
     for directory in (kit / "mpas" / flavour / "tables", *((kit / "thompson" / flavour,) if session in CONVECTION_PERMITTING else ())):
         for path in directory.iterdir():
@@ -548,68 +764,35 @@ def mpas(kit, work, inits, session, flavour, ranks, results, times, stop):
     launcher, env = mpi(ranks)
     log = run / "log.atmosphere.0000.out"
     states = lambda: sorted(run.glob("state.*.nc"))
-    done, wrong, early, ready = [], [], {}, threading.Condition()
-    ended = False
-
-    def follow():
-        while True:
-            with ready:
-                ready.wait_for(lambda: ended or len(states()) > len(done) + 1, 5)
-                files, last = states(), ended
-            files = [p for p in files if p not in done and (last or p != files[-1] or settled(p, 180))]
-            if files:
-                if not last:
-                    early.update({p: (p.stat().st_size, p.stat().st_mtime_ns) for p in files})
-                try:
-                    digest(work, results, files)
-                except (OSError, subprocess.CalledProcessError) as error:
-                    wrong.append(error)
-                done.extend(files)
-            elif last:
-                return
-
-    def mark(count):
-        with ready:
-            ready.notify()
-
-    follower = threading.Thread(target=follow)
-    follower.start()
-    stopped = False
+    program = kit / "mpas" / flavour / "bin" / "atmosphere_model"
+    good = False
     try:
-        record = execute([*launcher, str(kit / "mpas" / flavour / "bin" / "atmosphere_model")], run, {**env, "LD_PRELOAD": preload(kit, flavour)},
-                         results, f"mpas_{label}", lambda: len(states()), times, stop, mark)
-    except Exception:
-        stopped = True
-        raise
+        record = execute([*launcher, str(program)], run, {**env, "LD_PRELOAD": preload(kit, flavour)}, results, f"mpas_{label}",
+                         lambda: len(states()), times, stop, loaded(kit, flavour, program, ranks))
+        found = [p.name for p in states()]
+        if list(run.glob("log.*.err")) or found != sorted(want):
+            raise RuntimeError(f"mpas_{label}: error messages, or not the files of the plan: {' '.join(found)}")
+        good = True
     finally:
-        if stopped:
-            for path in states()[-1:]:
-                if path not in done and not settled(path, 30):  # it may be cut off
-                    path.rename(path.with_name(f"unfinished.{path.name}"))
-        with ready:
-            ended = True
-            ready.notify()
-        follower.join()
-        keep(run, results / f"mpas_{label}.log", log.name)
-    files = states()
-    if list(run.glob("log.*.err")) or len(files) != steps + 1:
-        raise RuntimeError(f"mpas_{label}: {len(files)} state files, or error messages")
-    changed = [p.name for p, was in early.items() if (p.stat().st_size, p.stat().st_mtime_ns) != was]
-    if wrong or changed:  # the run itself is good, and CPPMPAS's can be compared with it
-        record["digest_error"] = "; ".join([*map(str, wrong), *(f"{n} changed after its digest" for n in changed)])
-        say(results, f"mpas_{label}: DIGESTS NOT COMPLETE: {record['digest_error']}")
-    record["step_seconds"] = [float(x) for x in re.findall(r"Timing for integration step:\s*([0-9.]+)", log.read_text(errors="replace"))]
-    with NETCDF:
-        record["acted"] = acted(files, results, f"mpas_{label}", schemes_of(session))
-    return record
+        evidence.do(f"logs of mpas_{label}", lambda: keep(run, results / f"mpas_{label}.log", log.name))
+        whole = states() if good else states()[:-1]  # of a run that was cut off the last file may be: no digest
+        if whole:
+            evidence.later(f"digests of mpas_{label}", lambda: digest(work, results, f"mpas_{label}", whole))
+    try:
+        record["step_seconds"] = [float(x) for x in re.findall(r"Timing for integration step:\s*([0-9.]+)", log.read_text(errors="replace"))]
+    except OSError as error:
+        record["step_seconds"] = []
+        say(results, f"mpas_{label}: {error}")
+    return finished(run, f"mpas_{label}", record, evidence)
 
 
-def cppmpas(kit, work, inits, session, flavour, ranks, results, times, stop):
-    mesh, steps = SESSIONS[session][0], steps_of(session, ranks)
+def cppmpas(kit, work, inits, session, flavour, ranks, results, times, stop, evidence):
+    mesh, steps, want = SESSIONS[session][0], steps_of(session, ranks), names_of(session, flavour, ranks)
     label = f"{flavour}{ranks}"
     run = work / label
     out = run / "cppmpas"
     out.mkdir()
+    room(out, want, results, f"cppmpas_{label}", evidence)
     launcher, env = mpi(ranks)
     cp = session in CONVECTION_PERMITTING
     program = kit / "cppmpas" / flavour / ("cppmpas" if ranks == 1 else "cppmpas_mpi")
@@ -621,46 +804,99 @@ def cppmpas(kit, work, inits, session, flavour, ranks, results, times, stop):
     if ranks > 1:
         command = [*launcher, *command, "--partition", str(run / f"{mesh}.graph.info.part.{ranks}")]
     try:
-        return execute(command, run, {**env, "LD_PRELOAD": preload(kit, flavour)}, results, f"cppmpas_{label}",
-                       lambda: len(list(out.glob("state.*.nc"))), times, stop)
+        record = execute(command, run, {**env, "LD_PRELOAD": preload(kit, flavour)}, results, f"cppmpas_{label}",
+                         lambda: len(list(out.glob("state.*.nc"))), times, stop, loaded(kit, flavour, program, ranks))
     finally:
-        shutil.copy(run / f"cppmpas_{label}.out", results / f"cppmpas_{label}.log")
+        evidence.do(f"logs of cppmpas_{label}", lambda: shutil.copy(run / f"cppmpas_{label}.out", results / f"cppmpas_{label}.log"))
+    return finished(run, f"cppmpas_{label}", record, evidence)
 
 
-def together(work, session, label, records, results):
-    """The comparison of every file of both programs, after the digests of MPAS's; equal files are deleted."""
-    run = work / label
-    record = {"run": label, "steps": steps_of(session, split(label)[1]), "mpas": records[f"mpas_{label}"], "cppmpas": records[f"cppmpas_{label}"]}
-    record["acted"] = record["mpas"].pop("acted")
-    files, failures = sorted(run.glob("state.*.nc")), 0
-    extra = sorted({p.name for p in (run / "cppmpas").glob("state.*.nc")} - {p.name for p in files})
-    if extra or len(files) != record["steps"] + 1:
-        failures += 1
-        say(results, f"{label}: {len(files)} files of MPAS for {record['steps']} steps; only from CPPMPAS: {extra or 'none'}")
-    digest(work, results, sorted((run / "cppmpas").glob("state.*.nc")))  # MPAS's are there already
-    for path in files:
-        other = run / "cppmpas" / path.name
-        if other.is_file():
-            done = subprocess.run([sys.executable, str(Path(nc_same.__file__).resolve()), str(path), str(other)], stdin=subprocess.DEVNULL,
-                                  capture_output=True, text=True)
-            same = done.returncode == 0 and done.stdout.strip() == "DATA-SAME"
-            found = (done.stdout + done.stderr).strip().splitlines()[-20:]
-        else:
-            same, found = False, ["not written by CPPMPAS"]
-        failures += not same
-        say(results, f"{label} {path.name}: " + ("the same" if same else "DIFFERENT " + "; ".join(found)))
-    record["files"], record["different"] = len(files), failures
-    failures += "digest_error" in record["mpas"]
-    whole = results / f"{label}.json.new"  # table() reads the .json files at any time
-    with whole.open("w") as out:
-        out.write(json.dumps(record, indent=1) + "\n")
-        out.flush()
-        os.fsync(out.fileno())
-    whole.rename(results / f"{label}.json")
-    if failures == 0:  # only now, with the record on the disk
-        for path in (*files, *(run / "cppmpas").glob("state.*.nc")):
-            path.unlink()
-    return failures
+def initial_digest(path, session, flavour, results):
+    """The digests of the initial file, held against the inventory."""
+    digest(path.parent.parent, results, f"init_{flavour}", [path])
+    wrong = inventory.check({path.name: inventory.read(results / "digests" / f"init_{flavour}.txt")[f"init_{flavour}/{path.name}"]},
+                            {path.name: inventory.initial(SESSIONS[session][0], flavour)}, f"init_{flavour}")
+    publish(results / f"init_{flavour}.json", json.dumps({"digests": len(inventory.initial(SESSIONS[session][0], flavour)), "problems": wrong}) + "\n")
+    if wrong:
+        say(results, "\n".join([f"init_{flavour}: NOT THE INVENTORY", *wrong]))
+
+
+def same_values(path, other):
+    """(True, []) or (False, every difference) by ci/nc_same.py; an error when it could not compare."""
+    done = subprocess.run([sys.executable, str(Path(nc_same.__file__).resolve()), str(path), str(other)], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    if done.returncode == 0 and done.stdout.strip() == "DATA-SAME":
+        return True, []
+    if done.returncode == 1 and done.stdout.startswith("DATA-DIFF "):
+        return False, done.stdout.strip().splitlines()
+    raise RuntimeError(f"{path.name}: not compared: {(done.stdout + done.stderr).strip()[-500:]}")
+
+
+def status_of(results, label):
+    """same, different, incomplete (something could not be read or written) or, without a record, missing."""
+    try:
+        return json.loads((results / f"{label}.json").read_text())["status"]
+    except (OSError, ValueError, KeyError):
+        return "missing"
+
+
+def together(work, session, label, results):
+    """The verdict of a pair, from the files of both programs, which have ended, against the inventory: every file, time, variable, type, shape and
+    digest of the plan on both sides, and every comparison the same. It can be repeated at any time. The files are deleted only when all of this is
+    so and its record is on the disk."""
+    run, (flavour, ranks) = work / label, split(label)
+    want, sides = names_of(session, flavour, ranks), {"mpas": run, "cppmpas": run / "cppmpas"}
+    remove = lambda: [path.unlink() for directory in sides.values() for path in directory.glob("state.*.nc")]
+    if status_of(results, label) == "same":
+        remove()
+        return
+    record = {"run": label, "steps": steps_of(session, ranks), **{p: json.loads((run / f"{p}_{label}.done.json").read_text()) for p in sides}}
+    problems, errors, tables, equal, texts = [], [], {}, {}, []
+    if len(record["mpas"]["step_seconds"]) != record["steps"]:
+        problems.append(f"MPAS's log has {len(record['mpas']['step_seconds'])} steps, the plan {record['steps']}")
+    for program, directory in sides.items():
+        files = sorted(directory.glob("state.*.nc"))
+        prefix = f"{directory.relative_to(work)}/"
+        piece = results / "digests" / f"{program}_{label}.txt"
+        try:
+            try:
+                there = {name.removeprefix(prefix) for name in inventory.read(piece)}
+            except (OSError, ValueError):
+                there = set()
+            if there != {p.name for p in files}:
+                digest(work, results, f"{program}_{label}", files)
+            tables[program] = {name.removeprefix(prefix): row for name, row in inventory.read(piece).items()}
+            problems += inventory.check(tables[program], want, program)
+        except Exception as error:
+            errors.append(str(error))
+    for name in want:
+        try:
+            pair = [directory / name for directory in sides.values()]
+            missing = [str(p.relative_to(work)) for p in pair if not p.is_file()]
+            equal[name], found = (False, [f"not there: {x}" for x in missing]) if missing else same_values(*pair)
+        except Exception as error:
+            errors.append(str(error))
+            continue
+        if len(tables) == 2 and equal[name] != (tables["mpas"].get(name) == tables["cppmpas"].get(name)) and all("value bytes" in x for x in found):
+            errors.append(f"{name}: the comparison and the digests contradict each other")
+        texts += [f"{name}: {x}" for x in found]
+        say(results, f"{label} {name}: " + ("the same" if equal[name] else "DIFFERENT " + "; ".join(found[:20])))
+    try:
+        record["acted"] = acted([run / name for name in want], results, f"mpas_{label}", schemes_of(session))
+    except Exception as error:
+        errors.append(f"the table of schemes: {error}")
+    record["files"], record["compared"], record["different"] = len(want), len(equal), sum(not x for x in equal.values())
+    record["digests"], record["digests_expected"] = sum(len(v) for t in tables.values() for v in t.values()), 2 * sum(map(len, want.values()))
+    record["problems"], record["errors"] = problems, errors
+    record["status"] = "different" if problems or record["different"] else "incomplete" if errors else "same"
+    if problems:
+        say(results, "\n".join([f"{label}: NOT THE INVENTORY", *problems[:20]]))
+    if texts or problems:
+        publish(results / f"{label}.differences.txt", "\n".join([*problems, *texts]) + "\n")
+    publish(results / f"{label}.json", json.dumps(record, indent=1) + "\n")
+    if status_of(results, label) == "same":  # only now, with the record on the disk
+        remove()
+    if errors:
+        raise RuntimeError("; ".join(errors))
 
 
 def table(records):
@@ -678,42 +914,157 @@ def table(records):
     return "\n".join(lines)
 
 
+TOP = [None, None]  # work and results of the whole session
+
+
+def runs_of(name):
+    return [p.partition("_")[2] for p in plan(name) if p.startswith("mpas_")]
+
+
+def wanted(name):
+    """(comparisons, digests) that a part or session must have."""
+    comparisons = digests = 0
+    for label in runs_of(name):
+        files = names_of(name, *split(label))
+        comparisons, digests = comparisons + len(files), digests + 2 * sum(map(len, files.values()))
+    return comparisons, digests + sum(len(inventory.initial(SESSIONS[name][0], p[5:])) for p in plan(name) if p.startswith("init_"))
+
+
+def kept(over=False):
+    """Every directory with state files of a pair that is not `the same`, its GiB, and how to copy them: in results/KEPT. over: no program runs any
+    more, so what a program that failed has left counts too."""
+    work, results = TOP
+    lines, total = [], 0
+    for run in sorted({p.parent for p in work.glob("**/state.*.nc")}):
+        pair = run.parent if run.name == "cppmpas" else run
+        if not over and status_of(results / pair.relative_to(work).parent, pair.name) == "missing":
+            continue
+        size = sum(p.stat().st_size for p in run.glob("state.*.nc"))
+        total += size
+        lines.append(f"{size / 2 ** 30:8.2f} GiB {run.relative_to(work)}")
+    if lines:
+        lines += [f"{total / 2 ** 30:8.2f} GiB in all, kept until you delete them. To copy them: bash ci/large/fetch.sh kept HOST DIRECTORY [RUN]",
+                  "or on the machine: sudo tar -C kit/work -cf - RUN --exclude='*.init.nc'"]
+    publish(results / "KEPT", "\n".join(lines) + "\n")
+    return lines
+
+
+def verdict(name, results, evidence=None):
+    """(what is wrong, the line) of a part or session, from what is in its results, held against the plan."""
+    bad, compared, digests = set(), 0, 0
+    for label in runs_of(name):
+        status = status_of(results, label)
+        if status == "missing":
+            bad.add(f"{label} has no comparison")
+        else:
+            record = json.loads((results / f"{label}.json").read_text())
+            compared, digests = compared + record["compared"] - record["different"], digests + record["digests"]
+            if status != "same":
+                bad.add(f"{label} {status}")
+    for p in (p for p in plan(name) if p.startswith("init_")):
+        try:
+            record = json.loads((results / f"{p}.json").read_text())
+            digests += record["digests"]
+            if record["problems"]:
+                bad.add(f"{p} different from the inventory")
+        except (OSError, ValueError):
+            bad.add(f"{p} has no digests")
+    comparisons, all_digests = wanted(name)
+    if (compared, digests) != (comparisons, all_digests):
+        bad.add("not the numbers of the plan")
+    if (results / "GUARD").exists() and name in {p for x in PARTS.values() for p in x}:
+        bad.add("memory guard")
+    if evidence:
+        bad |= {f"EVIDENCE MISSING {key} ({row[3][:80]})" for key, row in evidence.failed.items()}
+    return bad, (f"session {name}: " + ("every file the same" if not bad else "not complete or different: " + ", ".join(sorted(bad)))
+                 + f" ({compared} of {comparisons} comparisons the same, {digests} of {all_digests} digests)")
+
+
+def conclude(name, rows, results):
+    """verdicts.txt and the last line of a session of parts. rows: {part: (what is wrong, the line)}, as far as they are over."""
+    publish(results / "verdicts.txt", "".join(line + "\n" for _, line in rows.values()))
+    if len(rows) < len(PARTS[name]):
+        return
+    done = sum(not bad for bad, _ in rows.values())
+    lines = kept(over=True)
+    say(results, f"ALL OF {name}: {done} of {len(rows)} parts with every file the same" + (", COMPLETE" if done == len(rows) else ", NOT COMPLETE OR DIFFERENT")
+        + "".join(f"; {part}: {', '.join(sorted(bad))}" for part, (bad, _) in rows.items() if bad)
+        + (f"; files kept in work: {', '.join(' '.join(x.split()) for x in lines[:-2])}" if lines else ""))
+
+
 def parts(name, kit, work, results):
     """The parts of PARTS[name], each a session of its own; a part that fails or is stopped does not keep the next one from running."""
-    cpus = os.cpu_count()
+    cpus = cpus_here()
     ends = forecast_parts(name, cpus)
     say(results, f"session {name}: " + ", ".join(f"{part} expected to end at {end / 60:.0f} min" for part, end in ends.items()))
-    bad, done, kept = 0, 0, []
+    rows, books = {}, {}
+    summary = Evidence(results)
     for part in PARTS[name]:
         for directory in (work / part, results / part):
             directory.mkdir()
+        books[part] = Evidence(results / part)
+        end = time.monotonic() + 300  # what the guard has stopped may take a moment to give its memory back
+        while (survivors() or in_use() > float(SESSIONS[part][6] or "inf") / 2) and time.monotonic() < end:
+            time.sleep(1)
         try:
-            wrong = session(part, kit, work / part, results / part, work / "inits")
+            session(part, kit, work / part, results / part, work / "inits", books[part])
         except Exception as error:
             say(results / part, f"{part}: FAILED: {error}")
-            wrong = 1
-        bad += wrong > 0
-        verdict = [line for line in (results / part / "session.log").read_text().splitlines() if f" session {part}: " in line][-1:]
-        with (results / "verdicts.txt").open("a") as out:
-            out.write((verdict or [f"session {part}: not complete"])[0] + "\n")
-            out.flush()
-            os.fsync(out.fileno())
-        done += not wrong
-        left = sorted({str(p.parent.relative_to(work)) for p in (work / part).glob("*/state.*.nc")})
-        kept += [f"{x} and {x}/cppmpas" for x in left]
-        say(results, f"part {part} is over: " + ("every file the same" if not wrong else "not complete or different"))
-    say(results, f"ALL OF {name}: {done} of {len(PARTS[name])} parts with every file the same" + (", COMPLETE" if not bad else ", NOT COMPLETE OR DIFFERENT")
-        + (f"; files kept in work: {', '.join(kept)}" if kept else ""))
-    return bad
+        rows[part] = verdict(part, results / part, books[part])
+        summary.do("verdicts", lambda: publish(results / "verdicts.txt", "".join(line + "\n" for _, line in rows.values())))
+        say(results, f"part {part} is over: {rows[part][1]}")
+    for part, book in books.items():  # what could not be written before, once more
+        if book.failed:
+            book.finish()
+            rows[part] = verdict(part, results / part, book)
+    summary.do("last line", lambda: conclude(name, rows, results))
+    repeated = sum(book.repeated for book in books.values())
+    if repeated:
+        say(results, f"{repeated} pieces of evidence failed at first and were written later")
+    return sum(bool(bad) for bad, _ in rows.values()) + len(summary.failed)
 
 
-def session(name, kit, work, results, inits=None):
+def again(name, work, results):
+    """After a session that was cut off, or whose evidence failed: the comparisons that are missing, from the files; no program runs."""
+    rows = {}
+    for part in PARTS.get(name, (name,)):
+        a, b = (work / part, results / part) if name in PARTS else (work, results)
+        inits = (work if name in PARTS else a) / "inits" / SESSIONS[part][0]
+        b.mkdir(exist_ok=True)
+        book = Evidence(b)
+        for p in (p for p in plan(part) if p.startswith("init_")):
+            path = inits / p / f"{SESSIONS[part][0]}.init.nc"
+            if not (b / f"{p}.json").is_file() and (inits / p / "DONE").is_file():
+                book.later(f"digests of {p}", lambda path=path, p=p: initial_digest(path, part, p[5:], b))
+        for label in runs_of(part):
+            if status_of(b, label) in ("missing", "incomplete") and all((a / label / f"{p}_{label}.done.json").is_file() for p in ("mpas", "cppmpas")):
+                book.later(f"comparison of {label}", lambda label=label: together(a, part, label, b))
+        book.queue.join()
+        write_table(runs_of(part), b)
+        rows[part] = verdict(part, b, book)
+        say(b, rows[part][1])
+    if name in PARTS:
+        conclude(name, rows, results)
+    return sum(bool(bad) for bad, _ in rows.values())
+
+
+def guard_on(state):
+    """GUARD_FROM=PROGRAM (a rehearsal): the guard looks only once this program of the part has begun, for a strike late in a part."""
+    program = os.environ.get("GUARD_FROM")
+    return not program or state.get(program, "waits") != "waits"
+
+
+def session(name, kit, work, results, inits=None, evidence=None):
     """One session, or with inits (the directory of the initial files that the parts share) one part: then the guard ends the part."""
     part, inits = inits is not None, inits or work / "inits"
-    cpu = Path("/proc/cpuinfo").read_text()
-    cpus = os.cpu_count()
-    say(results, "CPU: " + ", ".join(dict.fromkeys(re.findall(r"(?:vendor_id|model name)\s*: (.*)", cpu))) + f", {cpus} CPUs")
-    say(results, Path("/proc/meminfo").read_text().splitlines()[0])
+    evidence = evidence or Evidence(results)
+    cpus = cpus_here()
+    try:
+        cpu = Path("/proc/cpuinfo").read_text()
+        say(results, "CPU: " + ", ".join(dict.fromkeys(re.findall(r"(?:vendor_id|model name)\s*: (.*)", cpu))) + f", {cpus} CPUs")
+        say(results, Path("/proc/meminfo").read_text().splitlines()[0])
+    except OSError as error:
+        say(results, str(error))
     guard = float(os.environ.get("GUARD_GIB") or SESSIONS[name][6] or "inf")
     order = plan(name)
     made = [p[5:] for p in order if p.startswith("init_") and (inits / SESSIONS[name][0] / p / "DONE").is_file()]
@@ -722,12 +1073,16 @@ def session(name, kit, work, results, inits=None):
                             f"{'program':18} {'peak GiB':>8} {'minutes':>8} {'ends at':>8}  after the guard  silent and not busy: stopped after min",
                             *(f"{p:18} {e[0]:8.1f} {(e[1] + sum(e[2]) + e[3]) / 60:8.1f} {ends[p] / 60:8.1f} {struck[p] / 60:16.1f}  "
                               f"{max(STALL_SECONDS, STALL_FACTOR * max(e[1], *e[2], 0)) / 60:.0f}" for p in order for e in [expected(name, p, cpus)])]))
-    runs = [p.partition("_")[2] for p in order if p.startswith("mpas_")]
+    runs = runs_of(name)
+    comparisons, digests = wanted(name)
+    say(results, f"the plan: {comparisons} comparisons, {digests} digests\n" + "\n".join(
+        f"  {label}: {len(files)} files of {len(next(iter(files.values())))} variables in {inventory.real(split(label)[0])}: {' '.join(files)}"
+        for label in runs for files in [names_of(name, *split(label))]))
     for label in runs:
         stage(kit, work, name, *split(label))
     state = dict.fromkeys(order, "waits")  # waits, runs, stopped, done, failed
-    records, stops, threads, alone, compared, bad, above = {}, {}, {}, set(), {}, set(), set()
-    given_up = False
+    stops, threads, alone, compared, above = {}, {}, set(), set(), set()
+    given_up, told = False, None
 
     def work_on(program):
         kind, _, label = program.partition("_")
@@ -735,11 +1090,10 @@ def session(name, kit, work, results, inits=None):
         times = (first, max([*steps, rest]))
         try:
             if kind == "init":
-                path = initial(kit, inits, name, label, results, times, stops[program])
-                records[program] = {}
-                digest(path.parent.parent, results, [path])
+                path = initial(kit, inits, name, label, results, times, stops[program], evidence)
+                evidence.later(f"digests of {program}", lambda: initial_digest(path, name, label, results))
             else:
-                records[program] = {"mpas": mpas, "cppmpas": cppmpas}[kind](kit, work, inits, name, *split(label), results, times, stops[program])
+                {"mpas": mpas, "cppmpas": cppmpas}[kind](kit, work, inits, name, *split(label), results, times, stops[program], evidence)
             state[program] = "done"
         except Stopped:
             state[program] = "stopped"
@@ -749,11 +1103,11 @@ def session(name, kit, work, results, inits=None):
 
     def compare(label):
         try:
-            if together(work, name, label, records, results):
-                bad.add(label)
-        except Exception as error:
-            say(results, f"{label}: the comparison FAILED: {error}")
-            bad.add(label)
+            together(work, name, label, results)
+        finally:
+            write_table(runs, results)
+            if status_of(results, label) != "same":
+                kept()
 
     def ready(program):
         running = [p for p in order if state[p] == "runs"]
@@ -766,11 +1120,7 @@ def session(name, kit, work, results, inits=None):
                 return False
         return True
 
-    def comparable(label):
-        return label not in compared and all(state[f"{p}_{label}"] == "done" for p in ("mpas", "cppmpas"))
-
-    # "stopped" too, and a run that ended after the last look: every pair that is done gets its comparison
-    while {"waits", "runs", "stopped"} & set(state.values()) or any(map(comparable, runs)) or any(t.is_alive() for t in compared.values()):
+    while {"waits", "runs", "stopped"} & set(state.values()):
         for program in order:
             if state[program] == "stopped":  # clean up; it waits again
                 threads[program].join()
@@ -780,6 +1130,7 @@ def session(name, kit, work, results, inits=None):
                 kind, _, label = program.partition("_")
                 shutil.rmtree(work / label / "cppmpas", ignore_errors=True)
                 if kind == "mpas":
+                    evidence.queue.join()  # the digests of its first files are being read
                     shutil.rmtree(work / label)
                     stage(kit, work, name, *split(label))
                 alone.add(program)
@@ -800,41 +1151,57 @@ def session(name, kit, work, results, inits=None):
                     say(results, f"{program}: not run, what it needs has failed")
                     state[program] = "failed"
                     continue
+                if left := survivors():
+                    if left != told:
+                        told = left
+                        say(results, f"WARNING {program} waits: processes of {', '.join(left)} are still there")
+                    continue
                 stops[program], state[program] = threading.Event(), "runs"
                 threads[program] = threading.Thread(target=work_on, args=(program,), daemon=True)
                 say(results, f"{program}: starts, {in_use():.1f} GiB in use, {expected(name, program, cpus)[0]:.1f} expected"
                              + (", alone" if program in alone else ""))
                 threads[program].start()
         for label in runs:
-            if comparable(label):
-                compared[label] = threading.Thread(target=compare, args=(label,), daemon=True)
-                compared[label].start()
+            if label not in compared and all(state[f"{p}_{label}"] == "done" for p in ("mpas", "cppmpas")):
+                compared.add(label)
+                evidence.later(f"comparison of {label}", lambda label=label: compare(label))
         running = [p for p in order if state[p] == "runs"]
         stoppable = [p for p in running if order[p][1]]
-        if part:
+        if not guard_on(state):
+            pass
+        elif part:
             if running and not given_up and (used := in_use()) > guard:
                 given_up = True
-                (results / "GUARD").touch()
+                evidence.do("guard", (results / "GUARD").touch)
                 say(results, f"memory guard: {used:.1f} GiB in use, more than {guard:g}: {', '.join(running)} stopped, the rest of {name} is not run")
                 for program in running:
                     stops[program].set()
         elif len(running) > 1 and stoppable and not any(stops[p].is_set() for p in running) and (used := in_use()) > guard:
             program = stoppable[-1]  # the least valuable
-            (results / "GUARD").touch()  # run.sh adds GUARD_EXTRA_SECONDS
+            evidence.do("guard", (results / "GUARD").touch)
             say(results, f"memory guard: {used:.1f} GiB in use, more than {guard:g}: {program} is stopped and runs again alone")
             stops[program].set()
         elif len(running) == 1 and running[0] not in above and (used := in_use()) > guard:
             above.add(running[0])
             say(results, f"memory guard: {used:.1f} GiB in use, more than {guard:g}, but {running[0]} runs alone: it goes on")
+        evidence.retry()
         time.sleep(0.5)
-        write_table(runs, results)
+    for label in runs:  # pairs that ended after the last look
+        if label not in compared and all(state[f"{p}_{label}"] == "done" for p in ("mpas", "cppmpas")):
+            evidence.later(f"comparison of {label}", lambda label=label: compare(label))
+    while evidence.retry():
+        time.sleep(0.5)
     text = write_table(runs, results)
     if text:
         say(results, "seconds a step (the step and one state file) and peak memory (resident, the sum over the ranks)\n" + text)
-    if given_up:
-        bad.add("memory guard")
-    bad |= {p for p in order if state[p] != "done"} | {r for r in runs if not (results / f"{r}.json").is_file()}
-    say(results, f"session {name}: " + ("every file the same" if not bad else "not complete or different: " + ", ".join(sorted(bad))))
+    try:
+        killed = re.search(r"^oom_kill (\d+)", Path("/sys/fs/cgroup/memory.events").read_text(), re.M)
+        say(results, f"processes that the kernel ended for memory: {killed[1] if killed else 'not known'}")
+    except OSError:
+        pass
+    bad, line = verdict(name, results, evidence)
+    programs = [p for p in order if state[p] != "done"]
+    say(results, line + (f"; not ended well: {', '.join(programs)}" if programs else ""))
     return len(bad)
 
 
@@ -846,27 +1213,36 @@ def split(label):
 
 def write_table(runs, results):
     """table.txt after each run, so that a session that is cut off has it."""
-    rows = [json.loads(path.read_text()) for r in runs if (path := results / f"{r}.json").is_file()]
-    text = table(rows) if rows else ""
-    if text and (not (results / "table.txt").is_file() or (results / "table.txt").read_text() != text + "\n"):
-        (results / "table.txt").write_text(text + "\n")
-    return text
+    try:
+        rows = [json.loads(path.read_text()) for r in runs if (path := results / f"{r}.json").is_file()]
+        text = table(rows) if rows else ""
+        if text:
+            publish(results / "table.txt", text + "\n")
+        return text
+    except (OSError, ValueError, KeyError) as error:
+        say(results, f"table.txt: {error}")
+        return ""
 
 
 if __name__ == "__main__":
     mode, *rest = sys.argv[1:] or [""]
-    if mode == "session":
+    if mode in ("session", "again"):
         name, kit, work, results = rest
         for directory in (work, results):
             Path(directory).mkdir(parents=True, exist_ok=True)
-        text = [limits(), f"memory of the container: {cgroup_gib():g} GiB; in use before the start: {in_use():.1f} GiB"]
+        text = [limits(), f"memory of the container: {cgroup_gib()} GiB, {cpus_here()} CPUs; in use before the start: {in_use():.1f} GiB"]
         if (Path(kit) / "libmvec_double.so").is_file():  # the stand-ins of ci/test_scripts.py have none
             text += check_loaded(Path(kit).resolve())
         say(Path(results), "; ".join(text))
         need = max(SESSIONS[p][6] or 0 for p in PARTS.get(name, (name,)))
-        if cgroup_gib() < need:
-            sys.exit(f"The container has less than {need} GiB")
-        sys.exit((parts if name in PARTS else session)(name, Path(kit).resolve(), Path(work).resolve(), Path(results).resolve()) > 0)
+        if mode == "session" and need and (cgroup_gib() or 0) < need + 10:  # not known: no start either
+            sys.exit(f"The container has less than {need + 10} GiB, or its limit cannot be read")
+        if name in PARTS and mode == "session" and need and cpus_here() < SESSIONS[PARTS[name][0]][4]:
+            sys.exit(f"The container has {cpus_here()} CPUs, fewer than the ranks")
+        TOP[:] = [Path(work).resolve(), Path(results).resolve()]
+        if mode == "again":
+            sys.exit(again(name, *TOP) > 0)
+        sys.exit((parts if name in PARTS else session)(name, Path(kit).resolve(), *TOP) > 0)
     elif mode == "partition":
         static, ranks, out = rest
         Path(out).write_text(cases.rg_partition(static, int(ranks)))
