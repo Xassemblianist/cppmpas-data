@@ -302,7 +302,23 @@ def level_init(trial, plan, build):
     return {"patch_sha256": sha256(levels.PATCH), "executable_sha256": sha256(LEVEL_INIT), "phase": "init", "proof": proof}
 
 
-def main():
+class Hooks:
+    """What ci/pair/pair.py adds between the steps of main; the reference itself does not change."""
+
+    def before(self, trial, phase):
+        """The run directory is staged, nothing has run in it."""
+
+    def after(self, trial, phase):
+        """The phase has ended well; cases.after_phase has not yet removed anything."""
+
+    def validated(self, trial):
+        """cases.validate has passed."""
+
+    def staged(self, case, replicas, target):
+        """The trials agree and trial A is staged in `target`; both are deleted afterwards."""
+
+
+def main(hooks=Hooks()):
     downloads, build, target = WORK / "downloads", WORK / "build", WORK / "reference"
     target.mkdir()
     build_preload()
@@ -373,12 +389,15 @@ def main():
                 level_receipt = level_init(trial_path, plan, build)
             for phase in phases:
                 if phase == "tables":
+                    hooks.before(trial_path, phase)
                     print(f"{case}/{trial}/{phase}: build_tables", flush=True)
                     timings[trial][phase], peaks[trial][phase] = build_tables(
                         trial_path / phase, build / "bin" / "build_tables")
+                    hooks.after(trial_path, phase)
                     continue
                 core = "init_atmosphere" if phase in cases.INIT_CORE_PHASES else "atmosphere"
                 cases.before_phase(trial_path, phase)
+                hooks.before(trial_path, phase)
                 # a multi-rank case runs its model phases on plan["mpi_ranks"] ranks, its init on one
                 ranks = 1 if core == "init_atmosphere" else plan_ranks(trial_path, phase)
                 print(f"{case}/{trial}/{phase} on {ranks} MPI rank{'s' if ranks > 1 else ''}", flush=True)
@@ -386,8 +405,10 @@ def main():
                     trial_path / phase, LEVEL_INIT if phase == "init" and "layers" in plan else build / "bin" / f"{core}_model", ranks,
                     phase in json.loads((trial_path / "plan.json").read_text()).get("allow_errors", []),
                     0 if core == "init_atmosphere" else phase_steps(json.loads((trial_path / "plan.json").read_text()), phase))
+                hooks.after(trial_path, phase)
                 cases.after_phase(trial_path, phase)
             cases.validate(trial_path)
+            hooks.validated(trial_path)
 
         if len(trials) == 2:
             compare_trials(replicas / "A", replicas / "B", case_path / "determinism.txt", phases)
@@ -454,6 +475,7 @@ def main():
             receipt["cases"][case]["thompson_tables_sha256"] = {
                 name: sha256(case_path / "tables" / name) for name in plan["thompson_tables"]}
         print((case_path / "determinism.txt").read_text().rstrip(), flush=True)
+        hooks.staged(case, replicas, case_path)
         shutil.rmtree(replicas)
 
     (target / "provenance.json").write_text(json.dumps(receipt, indent=2) + "\n")
