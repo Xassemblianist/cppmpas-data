@@ -626,6 +626,56 @@ class Scripts(unittest.TestCase):
             self.assertEqual(case in cases.CP_CASES, not case.startswith("RGLT"), case)
             self.assertLessEqual(dt, 6.01 * spacing / 1000, case)
 
+    def test_off_mesh(self):
+        """OFF_CASES: the option lines are those of the one-rank case's own namelist, the lengths fit, the inputs are known."""
+        def physics(text):
+            body = re.search(r"(?ms)^&physics[ \t]*\n(.*?)^/", text)[1]
+            return dict(re.split(r"\s*=\s*", line.strip(), maxsplit=1) for line in body.splitlines())
+
+        plain = physics((CI / "rg" / "namelist.atmosphere").read_text())
+        for case, (base, kind) in cases.OFF_CASES.items():
+            lines = dict(cases.INTERVAL_CASES.get(case, ()))
+            for table in (cases.OPTION_CASES, cases.CAM_CASES, cases.MYNN_CASES, cases.NOAHMP_CASES, cases.UGWP_CASES, cases.DYN_CASES):
+                self.assertFalse(lines.keys() & dict(table.get(case, ())).keys(), case)
+                lines.update(table.get(case, ()))
+            acts = lines or case in cases.OML_CASES or case in cases.IAU_CASES or case in cases.SOUNDING_CASES
+            self.assertTrue(acts, f"{case} changes nothing")
+            if base not in (*cases.SURFACE_CASES, *cases.SWITCH_CASES, *cases.CADENCE_CASES):
+                package = physics((CI / cases.RG_PACKAGES[base][0] / "namelist.atmosphere").read_text())
+                changed = {key: value for key, value in package.items() if plain.get(key) != value and key != "config_physics_suite"}
+                self.assertLessEqual(changed.items(), lines.items(), case)
+            self.assertEqual([case in t for t in (cases.CP_CASES, cases.THOMPSON_CASES)], [base in t for t in (cases.CP_CASES, cases.THOMPSON_CASES)], case)
+            dt, (forecast, _), first = cases.OFF_DT[kind], cases.LONG_CASES[case], cases.FORECAST_RESTART_SECONDS[case]
+            self.assertEqual((forecast % dt, first % dt, forecast % first), (0, 0, 0), case)
+            self.assertEqual(first + cases.RESTART_CASES.get(case, (0,))[0], forecast, case)
+            self.assertGreaterEqual(forecast // dt, 12, case)
+            self.assertNotIn(case, cases.NO_STEPS_CASES)
+
+    def test_off_mesh_evidence(self):
+        """What validate_set takes as evidence for a case of OFF_CASES, and what it refuses."""
+        for phase in ("steps", cases.SUITE_PHASE, "init", "forecast"):
+            (self.path / phase).mkdir()
+        end = START + timedelta(seconds=7200)
+        plan = {"case": "RGREML", "bisection_template": f"step.{cases.STAMP}.nc", "bisection_steps": 10, "suite_steps": 12, "init_file": "i.nc",
+                "restart_template": f"restart.{cases.STAMP}.nc"}
+        check = lambda *evidence: cases.validate_set(self.path, {**plan, "set_evidence": list(evidence)})
+        last = self.path / "forecast" / cases.expand(plan["restart_template"], end)
+        write(self.path / "init" / "i.nc", [START], ["sst", "snoalb"])
+        write(last, [end], ["u", "qv", "sst", "snoalb", "tlag"])
+        write(self.path / cases.SUITE_PHASE / cases.expand(plan["bisection_template"], end), [end], ["u", "qv"])
+        for evidence, text in (("suite end", "did not change"), ("sst", "both halves"), ("snoalb", "init file's"), ("tlag", "did not move"),
+                               ("green", "0 greenness")):
+            with self.assertRaisesRegex(ValueError, text):
+                check(evidence)
+        with nc.Dataset(last, "a") as data:
+            for name in ("u", "sst", "snoalb", "tlag"):
+                data[name][0, 1] = 2.0
+        (self.path / "forecast" / "log.atmosphere.0000.out").write_text(f" {cases.GREEN_LINE}\n" * 2)
+        check("suite end", "sst", "snoalb", "tlag", "green")
+        for phase in ("steps", cases.SUITE_PHASE):
+            write(self.path / phase / cases.expand(plan["bisection_template"], end + timedelta(seconds=1)), [end], ["u", "qv"])
+        check("suite printed")
+
     def test_sets(self):
         """The 120 option sets on 48 ranks: their definitions, and what validate_set accepts as evidence."""
         self.assertEqual(len(cases.SET_CASES), 120)

@@ -71,7 +71,18 @@ case "$mode" in
                 MWP8|MWP100) ids=(MW) ;;
                 JWP16|JWIDR2) ids=(JW) ;;
                 SCP16|SCP48) ids=(SC) ;;
+                *ML60) ids=(RG RGL RG60) ;;  # the option sets off the mesh they ran on (OFF_CASES of ci/cases.py)
+                *M60) ids=(RG RG60) ;;
+                *M120) ids=(RG RG120) ;;
+                *M240) ids=(RG) ;;
+                *ML) ids=(RG RGL) ;;
+                *MV) ids=(RG RGV48 GEOG) ;;
                 *) ids=("$id") ;;
+            esac
+            case "$id" in  # what the option set itself reads there
+                RG*SSTM*|RG*SUS*M*) ids+=(RGSST) ;;
+                RGIAUM*) ids+=(RGL) ;;
+                RGUGWPM*|RGNGWM*) ids+=(UGWP) ;;
             esac
             for id in "${ids[@]}"; do
                 [[ " ${roles[*]} " == *" $id "* ]] || roles+=("$id")

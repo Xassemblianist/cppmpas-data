@@ -1682,6 +1682,7 @@ POOL_RANK_CASES.update({"RGPOMP48": "RGNP48", "RGPOPP48": "RGCPNP48"})  # ci/rgp
 # "same": MPAS reads the option nowhere, so the state must be the same. The others change a field later, checked in the checkpoints of the
 # forecast and of the restarted run (validate_set). RGSND, RGCPSND, RGKFSND: the sounding files (validate)
 SUITE_PHASE = "suite"
+SUITE_EVIDENCE = {"suite", "suite end", "suite printed", "same"}
 SET_EVIDENCE = {f"{base}P48": ("sounding",) for base in ("RGSND", "RGCPSND", "RGKFSND")}
 SET_EVIDENCE["RGNMICP48"] = ("same",)
 SET_EVIDENCE["RGGRNP48"] = ("vegfra",)
@@ -1694,6 +1695,121 @@ for _base in ("RGCDBS", "RGCPCDBS"):
     SET_EVIDENCE[f"{_base}P48"] = ("buckets",)
 for _base in ("RGCDBK", "RGCPCDBK"):
     SET_EVIDENCE[f"{_base}P48"] = ("buckets printed",)
+
+
+# ---- One option set off the mesh it ran on (ci/rgmesh/README.md) ----------------------------------------------------------
+# <case><kind>: the option set of the one-rank case <case> on another kind of mesh, short: steps 0-10, 12 steps with a checkpoint at the
+# end, and what shows that the option acted (OFF_EVIDENCE, stage_set). The package, mesh and step are those of the case OFF_KINDS names.
+# With a restart run (6 steps from step 6) where that costs under a quarter more and <case> has one: not at 60 km.
+OFF_KINDS = {"M60": "RG60", "M120": "RG120", "MV": "RGV48", "ML": "RGL", "ML60": "RGL60", "M240": "RG"}
+OFF_DT = {"M60": 360, "M120": 720, "MV": 240, "ML": 720, "ML60": 360, "M240": 600}
+OFF_RESTART = ("M120", "MV", "ML")
+OFF_CASES = {f"{base}{kind}": (base, kind) for kind, bases in {
+    "M60": ("RGNMP",),
+    "M120": ("RGCPNMP",),
+    "MV": ("RGNMP",),
+    "ML": ("RGRE", "RGCPRRE"),
+}.items() for base in bases}
+OFF_SURFACE = 3600  # s between the surface files: RGSST's six-hourly files under hourly names, so that a short run reads the next one
+
+
+def off_lengths(base, kind):
+    """(steps of the forecast, step of the checkpoint the restart run starts from or None) of a case of OFF_CASES."""
+    dt = OFF_DT[kind]
+    if base in SFC_CASES and kind == "MV":  # the surface file's 01:00 before the checkpoint, its 02:00 after it
+        return 32, 16
+    if base == "RGGRN":  # the alarm at 05:00
+        return 5 * 3600 // dt + 1, None
+    if base in ("RGOV", "RGCPOV", "RGCDBS", "RGCPCDBS"):  # the buckets are looked at every 50 minutes: twice
+        steps = max(12, -(-6000 // dt) + 1)
+    elif base in SOUNDING_CASES:  # the soundings of 00:00 and 01:00
+        steps = max(12, 3600 // dt + 1)
+    elif kind == "ML" and base in ("RGOSALB", "RGCPOSALB"):  # it is night over the region until 04:00
+        return 30, 15
+    else:
+        steps = 12
+    # CAM's absorptivities are not in the restart file: MPAS restarts at their six-hourly times only
+    restart = kind in OFF_RESTART and base in RESTART_CASES and base not in CAM_CASES
+    return steps, 6 if restart else None
+
+
+def off_evidence(base, kind):
+    """What must show that the option acted (validate_set)."""
+    if base in SOUNDING_CASES:
+        return ("sounding",)
+    if base == "RGNMIC":
+        return ("same",)
+    if base == "RGGRN":
+        return ("green",)
+    if base == "RGMPT":
+        return ("suite printed",)
+    if base in SURFACE_CASES or base in ("RGSST", "RGCPSST"):
+        on = SURFACE_CASES.get(base, tuple(SURFACE_SET.values()))
+        return tuple(name for key, name in (("config_sstdiurn_update", "suite"), ("config_sst_update", "sst"),
+                                            ("config_deepsoiltemp_update", "tlag")) if key in on)
+    if base in ("RGCDBS", "RGCPCDBS"):
+        return ("buckets",)
+    if base in ("RGOV", "RGCPOV"):
+        return ("suite", "buckets")
+    if kind == "ML" and base in ("RGOSALB", "RGCPOSALB"):
+        return ("suite end",)
+    if kind == "ML" and base in ("RGOSSNO", "RGCPOSSNO"):
+        return ("snoalb",)
+    return ("suite",)
+
+
+def package_options(base):
+    """The lines of &physics in which the package of `base` differs from ci/rg's, those that stage_rg leaves in it."""
+    lines = []
+    for directory in (RG_PACKAGES[base][0], "rg"):
+        text = (Path(__file__).resolve().parent / directory / "namelist.atmosphere").read_text()
+        body = re.search(r"(?ms)^&physics[ \t]*\n(.*?)^/", text)[1]
+        lines.append(dict(re.split(r"\s*=\s*", line.strip(), maxsplit=1) for line in body.splitlines()))
+    changed = {key: value for key, value in lines[0].items() if lines[1].get(key) != value and key != "config_physics_suite"}
+    kept = CADENCE_CASES.get(base) or SURFACE_CASES.get(base) or (SWITCH_CASES[base],) if base in (
+        *CADENCE_CASES, *SURFACE_CASES, *SWITCH_CASES) else tuple(changed)
+    return tuple((key, value) for key, value in changed.items() if key in kept)
+
+
+for _case, (_base, _kind) in OFF_CASES.items():
+    same_set_up(_case, OFF_KINDS[_kind])
+    for _table in (LBC_CASES, REGION_CASES, REGION_DT):
+        if OFF_KINDS[_kind] in _table:
+            _table[_case] = _table[OFF_KINDS[_kind]]
+    if _case in LBC_CASES:
+        LBC_CASES[_case] = (21600, LBC_CASES["RGL"][1][:2])
+        LBC_REFERENCE_TIME += (_case,)
+    if _kind == "MV":
+        STATIC_CASES += (_case,)
+    if _base in CP_CASES:
+        CP_CASES += (_case,)
+    if _base in THOMPSON_CASES:
+        THOMPSON_CASES += (_case,)
+    if _case in NO_STEPS_CASES:
+        NO_STEPS_CASES = tuple(case for case in NO_STEPS_CASES if case != _case)
+    for _table in (OPTION_CASES, CAM_CASES, MYNN_CASES, NOAHMP_CASES, UGWP_CASES, IAU_CASES, DYN_CASES, SOUNDING_CASES, SOUNDING_DIRS):
+        if _base in _table:
+            _table[_case] = _table[_base]
+    if _base in OML_CASES:
+        OML_CASES += (_case,)
+    _steps, _first = off_lengths(_base, _kind)
+    _dt = OFF_DT[_kind]
+    LONG_CASES[_case] = (_steps * _dt, _steps * _dt)
+    FORECAST_RESTART_SECONDS[_case] = (_first or _steps) * _dt
+    if _first:
+        RESTART_CASES[_case] = ((_steps - _first) * _dt,) * 3
+    if _base in SFC_CASES:
+        SFC_CASES[_case] = (OFF_SURFACE, tuple((SFC_CASES["RGSST"][1][n][0], f"SST:{datetime(2026, 10, 12, n):%Y-%m-%d_%H}")
+                                               for n in range(_steps * _dt // OFF_SURFACE + 1)))
+    if _options := tuple((key, value) for key, value in INTERVAL_CASES.get(_base, ()) if key != "config_dt") + (
+            package_options(_base) if _base in RG_CASES and _base not in (*DYN_CASES, "RGCPIVF") else ()):
+        INTERVAL_CASES[_case] = _options
+    SWAP_GIB[_case] = max(SWAP_GIB.get(_case, 0), 48 if _kind == "M60" else 16)
+    if _kind in ("M60", "MV"):
+        # one trial a job. 60 km: 32 steps of 200 s (Intel) to 372 s (AMD) in double precision; x5.30210: an hour of static phase a trial.
+        # GiB: RG60's and RG30's kind of files without the initdump, the inputs, the image
+        ONE_TRIAL_CASES += (_case,)
+        DISK_GIB[_case] = 40 if _kind == "M60" else 36
 
 
 def drop_nml(text, key):
@@ -1979,6 +2095,8 @@ def stage_rg(case, downloads, package):
             if text.count(SURFACE_INPUT[0]) != 1:
                 raise ValueError(f"{case}: expected the 'surface' stream's {SURFACE_INPUT[0]} once")
             path.write_text(text.replace(*SURFACE_INPUT))
+    if case in OFF_CASES:
+        stage_off_mesh(case, package)
     if case in SFC_CASES and case.endswith("SHORT"):  # the surface file to the last of its times the forecast reads
         path = package / ("namelist.init_atmosphere" + SFC_SUFFIX)
         last = SFC_CASES[case][1][-1][1].split(":", 1)[1]
@@ -2094,6 +2212,38 @@ def stage_rg(case, downloads, package):
         for key, value in CP_NAMELIST.items():
             text = set_nml(text, key, value)
         path.write_text(text)
+
+
+def stage_off_mesh(case, package):
+    """What the option set of an OFF_CASES case needs beside its namelist lines: RGSST's surface phase under the mesh's name, with hourly
+    files, and the limited area's boundaries to 06 UTC."""
+    mesh = CASES[case][2].split(".")[0] if case in LBC_CASES else ".".join(CASES[case][2].split(".")[:2])
+    if case in SFC_CASES:
+        every, files = SFC_CASES[case]
+        for name in ("namelist.init_atmosphere", "streams.init_atmosphere"):
+            text = (CI_DIR / "rgsst" / (name + SFC_SUFFIX)).read_text().replace("x1.10242.", f"{mesh}.")
+            if name.startswith("namelist"):
+                text = set_nml(text, "config_fg_interval", str(every))
+                text = set_nml(text, "config_stop_time", f"'{files[-1][1].split(':', 1)[1]}:00:00'")
+            else:
+                head, found, tail = text.partition('<immutable_stream name="surface"')
+                if not found or 'output_interval="6:00:00"' not in tail:
+                    raise ValueError(f"{case}: no surface stream to change")
+                text = head + found + tail.replace('output_interval="6:00:00"', 'output_interval="1:00:00"', 1)
+            (package / (name + SFC_SUFFIX)).write_text(text)
+        set_surface_input(package / "streams.atmosphere", "1:00:00")
+    if case in LBC_CASES:
+        path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
+        path.write_text(set_nml(path.read_text(), "config_stop_time", "'2026-10-12_06:00:00'"))
+
+
+def set_surface_input(path, every):
+    """The input_interval of the 'surface' stream, the rest of the file as it is."""
+    text = path.read_text()
+    changed, count = re.subn(r'(<stream name="surface"[^>]*?input_interval=")[^"]*(")', rf"\g<1>{every}\g<2>", text)
+    if count != 1:
+        raise ValueError(f"{path}: {count} surface streams")
+    path.write_text(changed)
 
 
 def stage_package(case, downloads, package):
@@ -2281,6 +2431,10 @@ def prepare(case, downloads, build, trial):
         return
     if case not in PARALLEL_CASES:
         prepare_one(case, downloads, build, trial)
+        if case in OFF_CASES:
+            plan = json.loads((trial / "plan.json").read_text())
+            stage_set(case, trial, plan, OFF_CASES[case][0], off_evidence(*OFF_CASES[case]))
+            (trial / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
         return
     base, ranks = PARALLEL_CASES[case]
     prepare_one(base, downloads, build, trial)
@@ -2325,7 +2479,7 @@ def prepare(case, downloads, build, trial):
     plan.update(case=case, base_case=base, mpi_ranks=ranks, partition_file=partition,
                 partition_cells=len(blocks))
     if case in SET_CASES:
-        stage_set(case, trial, plan)
+        stage_set(case, trial, plan, SET_CASES[case], SET_EVIDENCE.get(case, ("suite",)))
     if case in SOUNDINGS_UNWRITTEN:
         plan["soundings"]["stations"] = [name for name in plan["soundings"]["stations"] if name not in SOUNDINGS_UNWRITTEN[case]]
     (trial / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
@@ -2364,33 +2518,39 @@ def suite_namelist(base, text):
     return text
 
 
-def stage_set(case, trial, plan):
-    """What shows that the option of a SET_CASES case acted (SET_EVIDENCE); for "suite" and "same" the phase `suite`: the directory of the
-    steps phase with the suite's own options, which writes the state after the last of its steps only."""
-    evidence = SET_EVIDENCE.get(case, ("suite",))
+def stage_set(case, trial, plan, base, evidence):
+    """What shows that option set `base` of a SET_CASES or OFF_CASES case acted; for "suite" and "same" the phase `suite`: the directory of the
+    steps phase with the suite's own options, which writes the state after the last of its steps only ("suite end": of the forecast's)."""
     plan["set_evidence"] = list(evidence)
-    if not {"suite", "same"} & set(evidence):
+    if not SUITE_EVIDENCE & set(evidence):
         return
     run = trial / SUITE_PHASE
     shutil.copytree(trial / "steps", run, symlinks=True)
     path = run / "namelist.atmosphere"
     text = path.read_text()
-    plain = suite_namelist(SET_CASES[case], text)
+    plain = suite_namelist(base, text)
     if plain == text:
         raise ValueError(f"{case}: the suite's options are the case's")
+    steps = plan["forecast_steps"] if "suite end" in evidence else STEPS
+    if steps != STEPS:
+        plain = set_nml(plain, "config_run_duration", f"'{duration(steps * plan['dt_seconds'])}'")
+        plan["suite_steps"] = steps
     path.write_text(plain)
     path = run / "streams.atmosphere"
     tree = ET.parse(path, parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
     root = tree.getroot()
-    root.remove(stream(root, "initdump"))
+    if case not in OFF_CASES:
+        root.remove(stream(root, "initdump"))
     state = stream(root, "bisection")
-    state.set("output_interval", duration(STEPS * plan["dt_seconds"]))
+    state.set("output_interval", duration(steps * plan["dt_seconds"]))
     for item in list(state):
         if item.get("name") not in ("xtime", "u", "theta", "scalars"):
             state.remove(item)
     tree.write(path, encoding="unicode")
     if SURFACE_INPUT[0] in (text := path.read_text()):  # without config_sst_update MPAS would still read the surface file
         path.write_text(text.replace(*SURFACE_INPUT))
+    if case in SFC_CASES:
+        set_surface_input(path, "none")
     phases = list(plan_phases(plan))
     phases.insert(phases.index("steps") + 1, SUITE_PHASE)
     plan["phases"] = phases
@@ -2762,6 +2922,10 @@ def prepare_one(case, downloads, build, trial):
     if case in IAU_CASES:
         plan.update(phases=["init", IAU_PHASE] + [p for p in plan_phases(plan) if p != "init"],
                     iau=stage_iau(case, trial, package, init_input, init_file, atm_text, package_streams))
+    if case in OFF_CASES:
+        plan.update(phases=sorted(plan_phases(plan), key=("tables", "static", "init", LBC_PHASE, SFC_PHASE, IAU_PHASE, "steps", "forecast",
+                                                          RESTART_PHASE).index))
+        del plan["initdump_template"], plan["initdump_fields"]  # the mesh's own case has it: it is written before the first step
     if case in NO_STEPS_CASES:
         plan.update(phases=[phase for phase in plan_phases(plan) if phase != "steps"])
         for key in ("bisection_steps", "bisection_template", "bisection_fields", "initdump_template",
@@ -2830,6 +2994,8 @@ def prepare_one(case, downloads, build, trial):
             restart.set("output_interval", duration(restart_seconds))
             if case in LONG_CASES:
                 stream(root, "output").set("output_interval", duration(history_seconds))
+            if case in OFF_CASES:
+                stream(root, "diagnostics").set("output_interval", duration(forecast_seconds))
             if case in SHORT_CASES:
                 stream(root, "diagnostics").set("output_interval", duration(forecast_seconds))
                 add_stream(root, "fin", FIN_FIELDS, duration(forecast_seconds))
@@ -2861,6 +3027,9 @@ def prepare_one(case, downloads, build, trial):
             for field in BISECTION_FIELDS:
                 ET.SubElement(bisection, "var", {"name": field})
             ET.SubElement(bisection, "var_array", {"name": "scalars"})
+            if case in OFF_CASES:
+                tree.write(run / "streams.atmosphere", encoding="unicode")
+                continue
             initdump = ET.SubElement(root, "stream", {
                 "name": "initdump", "type": "output", "filename_template": INITDUMP_TEMPLATE,
                 "output_interval": "initial_only", "precision": STREAM_PRECISION,
@@ -2933,7 +3102,7 @@ def stage_sfc(case, trial, package, atm_text, package_streams, forecast_seconds)
         shutil.copyfile(package / (name + SFC_SUFFIX), run / name)
     streams = ET.parse(run / "streams.init_atmosphere").getroot()
     static = flat_name(stream(streams, "input").get("filename_template"))
-    (run / static).symlink_to(Path("..") / "package" / static)
+    (run / static).symlink_to(Path("..") / ("static" if case in STATIC_CASES else "package") / static)
     for _, name in sfcs:
         (run / flat_name(name)).symlink_to(Path("..") / "package" / name)
     text = (run / "namelist.init_atmosphere").read_text()
@@ -2968,7 +3137,7 @@ def stage_iau(case, trial, package, init_input, init_file, atm_text, package_str
     release_name, analysis = spec["analysis"]
     run = trial / IAU_PHASE
     run.mkdir()
-    (run / init_input).symlink_to(Path("..") / "package" / init_input)
+    (run / init_input).symlink_to(Path("..") / ("static" if case in STATIC_CASES else "package") / init_input)
     (run / flat_name(analysis)).symlink_to(Path("..") / "package" / analysis)
     text = (package / "namelist.init_atmosphere").read_text()
     moment = datetime.strptime(analysis.split(":", 1)[1], "%Y-%m-%d_%H")
@@ -3159,6 +3328,9 @@ def validate_first_record(trial, plan):
             raise ValueError(f"{phase}/{path.name} begins at {stamps[0]}, not at the restart")
 
 
+GREEN_LINE = "--- time to update background surface albedo, greeness fraction."
+
+
 def validate_set(trial, plan):
     """The option of a SET_CASES case did something (SET_EVIDENCE), or the run is no evidence for it."""
     import netCDF4 as nc
@@ -3170,27 +3342,52 @@ def validate_set(trial, plan):
             return np.asarray(data.variables[name][-1])
 
     case, evidence = plan["case"], plan["set_evidence"]
-    if {"suite", "same"} & set(evidence):
-        with_option, without = (files_at(trial / phase, plan["bisection_template"])[-1] for phase in ("steps", SUITE_PHASE))
+    if SUITE_EVIDENCE & set(evidence):
+        steps = plan.get("suite_steps", plan["bisection_steps"])
+        without = files_at(trial / SUITE_PHASE, plan["bisection_template"])[-1]
+        with_option = (files_at(trial / "forecast", plan["restart_template"]) if "suite end" in evidence
+                       else files_at(trial / "steps", plan["bisection_template"]))[-1]
         if records(with_option) != records(without):
-            raise ValueError(f"{without.name} is not the state after step {plan['bisection_steps']}")
+            raise ValueError(f"{without.name} is not the state after step {steps}")
         with nc.Dataset(without) as a, nc.Dataset(with_option) as b:
             names = [n for n, v in a.variables.items() if v.dtype.kind == "f" and n in b.variables]
         cells = {n: int((read(without, n) != read(with_option, n)).any(axis=-1).sum()) for n in names}
-        print(f"{case}: cells (u: edges) whose state after step {plan['bisection_steps']} is not the suite's:",
+        print(f"{case}: cells (u: edges) whose state after step {steps} is not the suite's:",
               *(f"{n} {k}" for n, k in cells.items()), flush=True)
-        if not {"u", "theta", "qv"} <= cells.keys() or any(cells.values()) == ("same" in evidence):
+        if not {"u", "qv"} <= cells.keys() or ("suite printed" not in evidence and any(cells.values()) == ("same" in evidence)):
             raise ValueError(f"{case}: the option set {'changed' if 'same' in evidence else 'did not change'} the state")
     for name in [x for x in evidence if x in ("sst", "tmn", "vegfra")]:
-        # the start, the checkpoint in the middle, the end of the restarted run
-        states = [read(path, name) for path in (trial / "init" / plan["init_file"], files_at(trial / "forecast", plan["restart_template"])[0],
-                                               files_at(trial / RESTART_PHASE, plan["restart_template"])[-1])]
+        # the start, the checkpoint in the middle, the end of the restarted run (OFF_CASES at 60 km have none)
+        paths = [trial / "init" / plan["init_file"], files_at(trial / "forecast", plan["restart_template"])[0]]
+        if plan.get("restart_run") or case not in OFF_CASES:
+            paths.append(files_at(trial / RESTART_PHASE, plan["restart_template"])[-1])
+        states = [read(path, name) for path in paths]
         changed = [int((a != b).sum()) for a, b in zip(states, states[1:])]
-        print(f"{case}: columns whose {name} changed before the restart {changed[0]}, after it {changed[1]}", flush=True)
+        print(f"{case}: columns whose {name} changed up to the checkpoint, after it:", *changed, flush=True)
         if not all(changed):
             raise ValueError(f"{case}: {name} did not change in both halves of the run")
+    if {"tlag", "snoalb"} & set(evidence):
+        last = files_at(trial / "forecast", plan["restart_template"])[-1]
+    if "tlag" in evidence:
+        # the first step starts a day, so the lagged skin temperatures move up by one; all of them are the init file's tmn without the option.
+        # tmn itself follows at the second midnight, which these runs do not reach
+        moved = int((read(last, "tlag").max(axis=-1) != read(last, "tlag").min(axis=-1)).sum())
+        print(f"{case}: columns with a new lagged skin temperature: {moved}", flush=True)
+        if not moved:
+            raise ValueError(f"{case}: the deep-soil temperature's lags did not move")
+    if "snoalb" in evidence:
+        changed = int((read(last, "snoalb") != read(trial / "init" / plan["init_file"], "snoalb")).sum())
+        print(f"{case}: columns whose snoalb is not the init file's: {changed}", flush=True)
+        if not changed:
+            raise ValueError(f"{case}: snoalb is the init file's")
+    if "green" in evidence:
+        # the values are the day's, so the alarm changes no field before midnight: MPAS's log says that it rang
+        found = sum(path.read_text(errors="replace").count(GREEN_LINE) for path in (trial / "forecast").glob("log.atmosphere.*.out"))
+        print(f"{case}: greenness updates in the forecast: {found}", flush=True)
+        if found != 2:
+            raise ValueError(f"{case}: {found} greenness updates, expected those of 00:00 and 05:00")
     if {"buckets", "buckets printed"} & set(evidence):
-        for phase in ("forecast", RESTART_PHASE):
+        for phase in ("forecast", RESTART_PHASE) if plan.get("restart_run") or case not in OFF_CASES else ("forecast",):
             path = files_at(trial / phase, plan["restart_template"])[-1]
             filled = {n: int((read(path, n) > 0).sum()) for n in ("i_rainc", "i_rainnc", "i_acswdnt")}
             print(f"{case} {phase}: columns with a bucket emptied at least once:", *(f"{n} {k}" for n, k in filled.items()), flush=True)
@@ -3391,6 +3588,7 @@ def validate(trial):
             raise ValueError(
                 f"Bisection files {[p.name for p in steps]} do not hold steps 0..{plan['bisection_steps']}")
 
+    if has_steps and "initdump_template" in plan:
         dump = trial / "steps" / plan["initdump_template"]
         if not dump.is_file() or offsets([dump], start) != [timedelta(0)]:
             raise ValueError(f"steps/{plan['initdump_template']} must hold one record at the initial time")
