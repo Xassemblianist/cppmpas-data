@@ -216,16 +216,23 @@ def small():
 
 
 def decomposition():
-    """D1, D2 and the message sizes of D3."""
+    """D1, D2 and D3."""
     out = WORK / "lists.bin"
     step("MPAS's lists of colliding IDs", [BIN / "decomp", "lists", out], 0)
     step("CPPMPAS's against them", [BIN / "test_forced_decomp", "lists", out], 0)
     step("mutant: an ID taken for another one of its bucket", [BIN / "test_forced_decomp_bucket", "lists", out], 0, expect="1", says=r": [1-9]\d* differ from MPAS")
     plane = WORK / "plane.nc"
 
-    def both(name, path, prefix, ranks, mutant=False):
+    def both(name, path, prefix, ranks, mutant=False, values=True):
         lists = WORK / "blocks"
-        step(f"MPAS's blocks of {name} on {ranks} ranks", [BIN / "decomp", "mesh", path, prefix, lists], ranks)
+        values &= ranks > 1  # D3; not at 2 million cells: every rank of CPPMPAS's test holds the lists of all blocks
+        step(f"MPAS's blocks of {name} on {ranks} ranks{', its halo exchanges' * values}", [BIN / "decomp", "halo" if values else "mesh", path, prefix, lists],
+             ranks, says=r"values: 0 wrong" if values else None)
+        if values:
+            step(f"CPPMPAS's halo exchanges, {name} on {ranks} ranks", [BIN / "test_forced_halo", path, f"{prefix}{ranks}"], ranks, says=r"values: 0 wrong")
+        if mutant:
+            step("mutant: a layer sent in the opposite order", [BIN / "test_forced_halo_mutant", path, f"{prefix}{ranks}"], ranks, expect="not 0",
+                 says=r"values: [1-9]\d* wrong")
         args = ["mesh", path, ranks, f"{prefix}{ranks}", lists]
         step(f"CPPMPAS's against them, {name} on {ranks} ranks", [BIN / "test_forced_decomp", *args], 0)
         if mutant:
@@ -242,7 +249,7 @@ def decomposition():
     if SCALE == 1:
         # one rank or a few of this size take hours: every search walks a bucket of up to 453 entries, and mpas_block_decomp.F:275 sorts equal keys
         step("the plane of 12,288,000 edges", [*make, 2048, 2000, plane, 48], 0)
-        both("the plane of 12,288,000 edges", plane, f"{plane}.part.", 48)
+        both("the plane of 12,288,000 edges", plane, f"{plane}.part.", 48, values=False)
     meshes = sorted((WORK / "meshes").glob("*.nc"))
     if SCALE == 1 and [m.name.split(".")[1] for m in meshes] != ["10242", "163842", "2621442"]:
         failed.append("the meshes of 240, 60 and 15 km are not all there")
@@ -253,7 +260,7 @@ def decomposition():
             prefix = f"{mesh}.part."
             if ranks > 1:
                 Path(f"{prefix}{ranks}").write_text(cases.rg_partition(mesh, ranks))
-            both(f"{mesh.name}, longitude sectors,", mesh, prefix, ranks)
+            both(f"{mesh.name}, longitude sectors,", mesh, prefix, ranks, values=cells < 1000000)
 
 
 def levels():

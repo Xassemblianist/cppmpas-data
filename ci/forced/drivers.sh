@@ -26,7 +26,7 @@ gcc -O2 -Wall -Wextra -o pattern_test "$here/pattern_test.c"
 mpif90 -D_MPI -DMPAS_SMIOL_SUPPORT -O2 -ffree-line-length-none "${macro[@]}" "${reals[@]}" -I"$S/src/framework" -I"$smiol" -c "$here/bigio.F90"
 mpif90 -o bigio bigio.o pattern.o "${io[@]}"
 mpif90 -D_MPI -DMPAS_SMIOL_SUPPORT -O2 -ffree-line-length-none "${macro[@]}" "${reals[@]}" -I"$S/src/framework" -I"$smiol" -c "$here/decomp.F90"
-mpif90 -o decomp decomp.o "${io[@]}"
+mpif90 -o decomp decomp.o pattern.o "${io[@]}"
 # P1 and P2 call two private routines: their names made global in a copy of the published object, the code untouched
 ar x "$S/src/core_atmosphere/libdycore.a" mpas_isobaric_diagnostics.o
 objcopy --globalize-symbol=__mpas_isobaric_diagnostics_MOD_interp_tofixed_pressure \
@@ -71,6 +71,14 @@ for kind in decomp decomp_mutant; do
     source=$P/core/decomp.cpp; [[ "$kind" == decomp ]] || source=decomp_mutant.cpp
     g++ "${cxx[@]}" -I"$P" -o "test_forced_$kind" "$C/tests/forced/test_forced_decomp.cpp" "$source" "$P/io/netcdf_file.cpp" -lnetcdf
 done
+# D3; its mutant sends the elements of a layer in the opposite order
+sed 's/plan\.send\[e\]\[L - 1\]\[q\]\.push_back(\(.*\));$/plan.send[e][L - 1][q].insert(plan.send[e][L - 1][q].begin(), \1);/' "$P/core/halo.cpp" > halo_mutant.cpp
+[[ $(diff "$P/core/halo.cpp" halo_mutant.cpp | grep -c '^>') == 1 ]] || { echo "halo.cpp no longer has its line" >&2; exit 1; }
+for kind in halo halo_mutant; do
+    source=$P/core/halo.cpp; [[ "$kind" == halo ]] || source=halo_mutant.cpp
+    mpicxx "${cxx[@]}" -I"$C/tests/forced" -I"$P" -o "test_forced_$kind" "$C/tests/forced/test_forced_halo.cpp" "$C/tools/par_mpi.cpp" "$source" \
+        "$P"/core/{backend,decomp,mesh,par}.cpp "$P/io/netcdf_file.cpp" "${extra[@]}" -lnetcdf
+done
 # D1's mutant: a cell belongs to the block when any cell of the block has its bucket in MPAS's hash table (mpas_hash_types.inc:1)
 sed -E 's/h\.insert\(cellIDList\[i - 1\]\);/h.insert(cellIDList[i - 1] % 27183);/; s/if \(h\.count\((cellsOnEdge\[at2\(j, i, maxCells\)\])\)\)/if (h.count(\1 % 27183))/' \
     "$P/core/decomp.cpp" > decomp_bucket.cpp
@@ -104,5 +112,5 @@ for kind in core core_narrow; do
     pids+=($!)
 done
 for pid in "${pids[@]}"; do wait "$pid"; done
-rm -r -- port ./*.o smiol_mutant.c smiol_fixed.c decomp_mutant.cpp decomp_bucket.cpp
+rm -r -- port ./*.o smiol_mutant.c smiol_fixed.c decomp_mutant.cpp decomp_bucket.cpp halo_mutant.cpp
 ls -l

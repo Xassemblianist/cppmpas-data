@@ -3,6 +3,9 @@
 !   decomp lists OUT              mpas_block_decomp_all_edges_in_block and _partitioned_edge_list with IDs that all fall into one bucket of
 !                                 mpas_hash.F's table of 27183 (deeper than any bucket of a 12-km mesh)
 !   decomp mesh FILE PREFIX OUT   mpas_bootstrapping.F:165-283 on a mesh file: the block of every rank with its halos, written to OUT.<rank>
+!   decomp halo FILE PREFIX OUT   the same, then the model's exchange groups (mpas_halo.F, the default method) on those blocks: every field
+!                                 holds pattern.h's values on the owned elements and NaN elsewhere, and every value is checked afterwards
+! CPPMPAS's tests/forced/test_forced_halo.cpp does the same with halo_exchange, and
 ! CPPMPAS's tests/forced/test_forced_decomp.cpp makes the same lists and compares them entry by entry, order included.
 program decomp
    use iso_c_binding
@@ -16,10 +19,37 @@ program decomp
    use mpas_block_creator
    use mpas_bootstrapping
    use mpas_timer, only : mpas_timer_init
+   use mpas_kind_types, only : RKIND
+   use mpas_pool_routines, only : mpas_pool_create_pool, mpas_pool_add_field
+   use mpas_halo
    implicit none
+   interface
+      subroutine forced_fill(ids, n, base, inner, width, a) bind(c)
+         import
+         integer(c_int), intent(in) :: ids(*)
+         integer(c_int64_t), value :: n, base, inner
+         integer(c_int), value :: width
+         type(c_ptr), value :: a
+      end subroutine
+      integer(c_int64_t) function forced_check(ids, n, base, inner, width, a, first) bind(c)
+         import
+         integer(c_int), intent(in) :: ids(*)
+         integer(c_int64_t), value :: n, base, inner
+         integer(c_int), value :: width
+         type(c_ptr), value :: a
+         integer(c_int64_t), intent(out) :: first
+      end function
+   end interface
    character(len=StrKIND) :: mode, path, prefix, out, name
    integer :: ierr, unit
    real(c_double) :: t0
+   type (domain_type), pointer :: world                    ! mode halo: the blocks and the sums
+   type (field1dInteger), pointer :: cell_ids, cell_ends, edge_ids, edge_ends
+   integer :: at
+   integer(I8KIND) :: checked(2)
+   type any_field
+      type (field3DReal), pointer :: f
+   end type
 
    call get_command_argument(1, mode)
    if (mode == 'lists') then
@@ -128,8 +158,119 @@ contains
       call MPI_Allreduce(most, all_most, 1, MPI_INTEGER8, MPI_MAX, MPI_COMM_WORLD, ierr)
       if (domain % dminfo % my_proc_id == 0) write(*, '(4(a,i0),a,f0.1,a)') 'decomp mesh: ', n(1), ' cells, ', n(2), ' edges, ', &
          domain % dminfo % nprocs, ' ranks; the largest list of cells between two ranks: ', all_most, '; ', MPI_Wtime() - t0, ' s'
+      if (mode == 'halo') call exchange(domain, bC, nC, bE, nE)
       call MPI_Finalize(ierr)
    end subroutine
+
+   ! mpas_atm_halos.F:180-300: groups of cells, of edges, of both, of one layer and of several, with 2 and 3 dimensions
+   subroutine exchange(domain, bC, nC, bE, nE)
+      type (domain_type), pointer :: domain
+      type (field1dInteger), pointer :: bC, nC, bE, nE
+      integer(I8KIND) :: all(2)
+      world => domain; cell_ids => bC; cell_ends => nC; edge_ids => bE; edge_ends => nE
+      checked = 0; at = 0
+      call mpas_pool_create_pool(domain % blocklist % allFields)
+      call mpas_halo_init(domain)
+      call group('theta_m,scalars,pressure_p', [character(8) :: 'c55x1:12', 'c8x55:12', 'c55x1:12'])
+      call group('rw_p,ru_p,rho_pp,rtheta_pp', [character(8) :: 'c56x1:1', 'e55x1:2', 'c55x1:12', 'c55x1:2'])
+      call group('w,pv_edge,rho_edge,scalars', [character(8) :: 'c56x1:12', 'e55x1:12', 'e55x1:12', 'c8x55:12'])
+      call group('u_123', ['e55x1:123'])
+      call group('u_3', [character(8) :: 'e55x1:3'])
+      call group('tend_u', [character(8) :: 'e55x1:1'])
+      call group('scale', [character(8) :: 'c55x2:12'])
+      call MPI_Allreduce(checked, all, 2, MPI_INTEGER8, MPI_SUM, MPI_COMM_WORLD, ierr)
+      if (domain % dminfo % my_proc_id == 0) write(*, '(3(a,i0),a)') 'decomp halo: ', domain % dminfo % nprocs, ' ranks, ', all(1), &
+         ' values: ', all(2), ' wrong'
+      if (all(2) /= 0) then
+         call MPI_Finalize(ierr)
+         stop 1
+      end if
+   end subroutine
+
+   subroutine group(name, what)
+      character(len=*), intent(in) :: name, what(:)
+      type (field3DReal), pointer :: f
+      type (field1dInteger), pointer :: ids, solve
+      type (any_field) :: all(size(what))
+      character(len=StrKIND) :: key
+      integer :: i, d1, d2, layers, layer, from, to
+      integer, allocatable :: list(:)
+      call mpas_halo_exch_group_create(world, name)
+      do i = 1, size(what)
+         at = at + 1
+         call read_one(what(i), ids, solve, d1, d2, list)
+         allocate(f)
+         write(key, '(a,i0)') 'field', at
+         f % fieldName = key; f % block => world % blocklist; f % isActive = .true.
+         f % dimSizes = [d1, d2, size(ids % array)]
+         f % sendList => ids % sendList; f % recvList => ids % recvList; f % copyList => ids % copyList
+         allocate(f % array(d1, d2, size(ids % array)))
+         f % array = transfer(-1_I8KIND, 1.0_RKIND)                     ! NaN: the pattern has none
+         call forced_fill(ids % array, int(solve % array(1), c_int64_t), base(at), int(d1 * d2, c_int64_t), storage_size(1.0_RKIND) / 8, &
+                          c_loc(f % array))
+         call mpas_pool_add_field(world % blocklist % allFields, trim(key), f)
+         call mpas_halo_exch_group_add_field(world, name, trim(key), timeLevel=1, haloLayers=list)
+         all(i) % f => f
+      end do
+      call mpas_halo_exch_group_complete(world, name)
+      call mpas_halo_exch_group_full_halo_exch(world, name)
+      do i = 1, size(what)
+         call read_one(what(i), ids, solve, d1, d2, list)
+         f => all(i) % f
+         layers = merge(2, 3, what(i)(1:1) == 'c')
+         do layer = 0, layers                                          ! 0: the owned elements
+            from = 1; if (layer > 0) from = solve % array(layer) + 1
+            to = solve % array(layer + 1)
+            if (to < from) cycle
+            call check(ids % array(from:to), f % array(:, :, from:to), at - size(what) + i, layer == 0 .or. any(list == layer), name, layer)
+         end do
+         deallocate(f % array)
+      end do
+   end subroutine
+
+   ! c or e, the inner dimensions, the halo layers
+   subroutine read_one(what, ids, solve, d1, d2, list)
+      character(len=*), intent(in) :: what
+      type (field1dInteger), pointer, intent(out) :: ids, solve
+      integer, intent(out) :: d1, d2
+      integer, allocatable, intent(out) :: list(:)
+      integer :: x, colon, k
+      x = index(what, 'x'); colon = index(what, ':')
+      read(what(2:x - 1), *) d1; read(what(x + 1:colon - 1), *) d2
+      list = [(ichar(what(k:k)) - ichar('0'), k = colon + 1, len_trim(what))]
+      ids => cell_ids; solve => cell_ends
+      if (what(1:1) == 'e') then
+         ids => edge_ids; solve => edge_ends
+      end if
+   end subroutine
+
+   subroutine check(ids, a, number, filled, name, layer)
+      integer, intent(in) :: ids(:), number, layer
+      real(RKIND), intent(in), target, contiguous :: a(:, :, :)
+      logical, intent(in) :: filled
+      character(len=*), intent(in) :: name
+      integer(c_int64_t) :: bad, first
+      if (filled) then
+         bad = forced_check(ids, size(ids, kind=c_int64_t), base(number), size(a, kind=c_int64_t) / size(ids), storage_size(1.0_RKIND) / 8, &
+                            c_loc(a), first)
+      else
+         bad = count_of(a == a)                                         ! a layer that is not exchanged keeps its NaN
+         first = -1
+      end if
+      checked = checked + [size(a, kind=I8KIND), int(bad, I8KIND)]
+      if (bad /= 0) write(*, '(3a,i0,a,i0,a,i0)') 'decomp halo: ', name, ', layer ', layer, ': ', bad, ' wrong, first at ', first
+   end subroutine
+
+   integer(c_int64_t) function count_of(mask)
+      logical, intent(in) :: mask(:, :, :)
+      count_of = 0
+      if (any(mask)) count_of = sum(merge(1_c_int64_t, 0_c_int64_t, mask))
+   end function
+
+   integer(c_int64_t) function base(number)                            ! every field has its own values
+      integer, intent(in) :: number
+      base = 20000000_c_int64_t * number
+   end function
 
    subroutine put(ids, solve, layers)
       type (field1dInteger), pointer :: ids, solve
