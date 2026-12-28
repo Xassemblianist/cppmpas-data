@@ -13,6 +13,7 @@ case "$mode" in
     build) roles=(build) ;;
     cases)   # RG24, RGR, RGR24, RGCP, RGCP24, RGCPR, RGOV, RGOFF, RGKF, RGNMP, RGCFT, RGSFC, RGTDK, RGTHA, RGRE, RGCPRE, RGCPRRE, RGCPTHA, RGCPKF, RGCPTDK, RGCPNTK, RGCPNMP, RGCPCFT, RGCPCAM, RGCPYSU, RGCPYSO, RGMYNN, RGCPOV, RGCPOFF, RGLY, RGSND, RGCPSND, RGKFSND, RGOML, RGCAM and the single-option cases RGOVLN ... RGGRN and the Noah-MP option cases RGNMA ... RGNMH and the scheme-off cases RGXLW ... RGCPXSFC and RGMY2 and RGXT use RG's inputs; the larger-mesh cases also RG's first-guess file; RGDEF, RGDT, RGCP120, RGURB and RGKF120 are RG120's; RGKFV48 is RGV48's; RGL, RGLR, RGCPL and RGCPLR add the regional static archive, the region tool and the 6-hourly first guess; RGSST, RGCPSST, RGSSTYE and the surface-update parts with config_sst_update (RGSUS, RGSUSD, RGSUST and their RGCPSU twins) add RGSST's 6-hourly surface files, the other parts (RGSUD, RGSUT, RGSUDT, RGCPSUD, RGCPSUT, RGCPSUDT) use RG's inputs; RGOFF's switches one at a time (RGOSCU ... RGOSYSU, RGCPOSCU ... RGCPOSSNO) use RG's inputs; the year-end cases RGYE, RGCPYE, RGCPNMPYE, RGCAMYE and RGOVLELYE use RG's inputs; RGIAU adds RGL's inputs for its 06 UTC analysis; the dynamics-coefficient cases RGDYA, RGDYB, RGDYC, RGDYD, RGCPDYA and RGCPDYAP4 use RG's inputs, RGDYL and RGDYM RGL's; the diagnostic-field cases RGDG, RGCPDG and RGDGP4 use RG's inputs; RGUGWP and RGNGW add NCAR's topo_ugwp data set and ugwp_limb_tau.nc; RGTHAG, RGCPTHAG and RGTHAGP4 add NCAR's GOCART aerosol climatology QNWFA_QNIFA_SIGMA_MONTHLY.dat; the multi-rank cases MWP2 ... RGCPSNDP4 use their one-rank case's; SCLES and SCTKE use SC's
         roles=()
+        static=false
         for id in "$@"; do
             case "$id" in  # an option set on 48 ranks (SET_CASES) reads its one-rank case's inputs
                 RGNP48|RGCPNP48|RGNL41P48|RGCPNL41P48|SCP48) ;;
@@ -82,7 +83,8 @@ case "$mode" in
                 *M120) ids=(RG RG120) ;;
                 *M240) ids=(RG) ;;
                 *ML) ids=(RG RGL) ;;
-                *MV) ids=(RG RGV48 GEOG) ;;
+                RGNMPMV) ids=(RG RGV48 GEOG) ;;
+                *MV) ids=(RG RGV48); static=true ;;  # the static file from RGV48's release (below)
                 *) ids=("$id") ;;
             esac
             case "$id" in  # what the option set itself reads there
@@ -129,4 +131,17 @@ expected=$(awk -F'\t' -v r=" ${roles[*]} " -v u="$unread" '$1 !~ /^#/ && $1 != "
 if (( ${#fetched[@]} != expected )); then
     echo "Fetched ${#fetched[@]} tarballs for ${roles[*]}, expected $expected" >&2
     exit 1
+fi
+# the static file of x5.30210 out of RGV48's published archive: each part and the whole archive checked, the file taken from the stream
+if [[ "${static:-false}" == true ]]; then
+    tag=mpas842-dbl-rgv48-001
+    if [[ "${FLAVOUR:?}" == single ]]; then tag=mpas842-sgl-rgv48-001; fi
+    mkdir "$dest/static"
+    gh release download "$tag" --repo "${GITHUB_REPOSITORY:?}" --pattern "$tag.tar.zst.part*" --dir "$dest/static" < /dev/null
+    grep -F "  $tag.tar.zst.part" "$root/ci/rgmesh/static.sha256" > "$dest/static/sums"
+    (cd "$dest/static" && sha256sum -c sums)
+    cat "$dest/static/$tag.tar.zst.part"* | zstd -q -dc | tar -xOf - --wildcards '*/static/x5.30210.static.nc' > "$dest/x5.30210.static.nc"
+    rm -r "$dest/static"
+    [[ $(head -c 3 "$dest/x5.30210.static.nc") == CDF ]] || { echo "$tag has no static/x5.30210.static.nc" >&2; exit 1; }
+    sha256sum "$dest/x5.30210.static.nc"
 fi

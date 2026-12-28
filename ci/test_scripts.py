@@ -681,8 +681,8 @@ class Scripts(unittest.TestCase):
             self.assertEqual((forecast % dt, first % dt, forecast % first), (0, 0, 0), case)
             self.assertEqual(first + cases.RESTART_CASES.get(case, (0,))[0], forecast, case)
             self.assertGreaterEqual(forecast // dt, 12, case)
-            self.assertEqual(case in cases.NO_STEPS_CASES, cases.off_one_phase(base, kind), case)
-            if cases.off_one_phase(base, kind):
+            self.assertEqual(case in cases.NO_STEPS_CASES, case not in cases.OFF_ALL_PHASES, case)
+            if case not in cases.OFF_ALL_PHASES:
                 self.assertNotIn(case, cases.RESTART_CASES)
                 self.assertGreater((forecast // dt - 1) * dt, 1800, case)  # the second radiation call, at 30 minutes, is inside the run
                 self.assertFalse(set(cases.off_evidence(base, kind)) & cases.SUITE_EVIDENCE, case)
@@ -708,28 +708,24 @@ class Scripts(unittest.TestCase):
 
     def test_off_mesh_evidence(self):
         """What validate_set takes as evidence for a case of OFF_CASES, and what it refuses."""
-        for phase in ("steps", cases.SUITE_PHASE, "init", "forecast"):
+        for phase in ("init", "forecast"):
             (self.path / phase).mkdir()
         end = START + timedelta(seconds=7200)
-        plan = {"case": "RGREML", "bisection_template": f"step.{cases.STAMP}.nc", "bisection_steps": 10, "suite_steps": 12, "init_file": "i.nc",
+        plan = {"case": "RGREML", "bisection_template": f"step.{cases.STAMP}.nc", "bisection_steps": 10, "init_file": "i.nc",
                 "restart_template": f"restart.{cases.STAMP}.nc"}
         check = lambda *evidence: cases.validate_set(self.path, {**plan, "set_evidence": list(evidence)})
         last = self.path / "forecast" / cases.expand(plan["restart_template"], end)
         write(self.path / "init" / "i.nc", [START], ["sst", "snoalb"])
         write(last, [end], ["u", "qv", "sst", "snoalb", "tlag"])
-        write(self.path / cases.SUITE_PHASE / cases.expand(plan["bisection_template"], end), [end], ["u", "qv"])
-        for evidence, text in (("suite end", "did not change"), ("sst", "both halves"), ("snoalb", "init file's"), ("tlag", "did not move"),
+        for evidence, text in (("sst", "both halves"), ("snoalb", "init file's"), ("tlag", "did not move"),
                                ("green", "0 greenness")):
             with self.assertRaisesRegex(ValueError, text):
                 check(evidence)
         with nc.Dataset(last, "a") as data:
-            for name in ("u", "sst", "snoalb", "tlag"):
+            for name in ("sst", "snoalb", "tlag"):
                 data[name][0, 1] = 2.0
         (self.path / "forecast" / "log.atmosphere.0000.out").write_text(f" {cases.GREEN_LINE}\n" * 2)
-        check("suite end", "sst", "snoalb", "tlag", "green")
-        for phase in ("steps", cases.SUITE_PHASE):
-            write(self.path / phase / cases.expand(plan["bisection_template"], end + timedelta(seconds=1)), [end], ["u", "qv"])
-        check("suite printed")
+        check("sst", "snoalb", "tlag", "green")
 
     def test_sets(self):
         """The 120 option sets on 48 ranks: their definitions, and what validate_set accepts as evidence."""

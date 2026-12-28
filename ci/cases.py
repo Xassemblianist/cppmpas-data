@@ -1687,7 +1687,7 @@ POOL_RANK_CASES.update({"RGPOMP48": "RGNP48", "RGPOPP48": "RGCPNP48"})  # ci/rgp
 # "same": MPAS reads the option nowhere, so the state must be the same. The others change a field later, checked in the checkpoints of the
 # forecast and of the restarted run (validate_set). RGSND, RGCPSND, RGKFSND: the sounding files (validate)
 SUITE_PHASE = "suite"
-SUITE_EVIDENCE = {"suite", "suite end", "suite printed", "same"}
+SUITE_EVIDENCE = {"suite", "same"}
 SET_EVIDENCE = {f"{base}P48": ("sounding",) for base in ("RGSND", "RGCPSND", "RGKFSND")}
 SET_EVIDENCE["RGNMICP48"] = ("same",)
 SET_EVIDENCE["RGGRNP48"] = ("vegfra",)
@@ -1755,81 +1755,71 @@ PARALLEL_CASES["RGLT0375P4"], CASES["RGLT0375P4"] = ("RGLT0375", 4), CASES["RGLT
 METIS_PARTITIONS["RGLT0375P4"], SWAP_GIB["RGLT0375P4"] = METIS_DIR / "rgcpf.graph.info.part.4", 16
 
 # <case><kind>: the option set of the one-rank case <case> on another kind of mesh, short. The package, mesh and step are those of the case
-# OFF_KINDS names. OFF_ONE_PHASE: one run of 12 steps, which also writes the state after steps 1, 2 and 10 (OFF_STATES), with the usual files
-# at its end; no step runs twice. The others: steps 0-10, the phase `suite` (off_evidence, stage_set), 12 steps, and a restart run of 6 steps
-# from step 6 if <case> has one.
+# OFF_KINDS names. One run of 12 steps, which also writes the state after steps 1, 2 and 10 (OFF_STATES), with the usual files at its end; no
+# step runs twice. OFF_ALL_PHASES, the four that ran before this was so: steps 0-10, the phase `suite`, 12 steps, a restart run of 6 from step 6
 OFF_KINDS = {"M60": "RG60", "M120": "RG120", "MV": "RGV48", "ML": "RGL", "ML60": "RGL60", "M240": "RG"}
 OFF_DT = {"M60": 360, "M120": 720, "MV": 240, "ML": 720, "ML60": 360, "M240": 600}
-OFF_ONE_PHASE = ("M60", "M120", "ML60")
-OFF_ALL_PHASES = ("RGCPNMPM120",)  # run before OFF_ONE_PHASE had its kind
+OFF_ALL_PHASES = ("RGCPNMPM120", "RGNMPMV", "RGREML", "RGCPRREML")
+# The static file of x5.30210 from RGV48's first release, whose static phase it is (ci/inputs.sh): it takes about an hour to make
+OFF_STATIC = "x5.30210.static.nc"
 OFF_STATES = (1, 2, 10)
+_OVERLAP = ("RGOVLE", "RGOVLEL", "RGOVLX", "RGOVLXL", "RGOVLM", "RGOVLN", "RGOVLR")
+_SURFACE = ("RGSST", "RGSUS", "RGSUSD", "RGSUST", "RGSUD", "RGSUT", "RGSUDT", "RGOSALB", "RGOSSNO")  # what the model reads or changes at the surface
+_SURFACE_CP = tuple(case.replace("RG", "RGCP", 1) for case in _SURFACE)
+_MYNN = ("RGMY2", "RGMYP", "RGMYC", "RGMYM", "RGMYT", "RGMYB")
+# mesoscale_reference on global meshes; _UNIFORM: accepted on uniform ones only
+_GLOBAL = (*_OVERLAP, *_SURFACE, "RGSND", "RGIAU", "RGTDK", "RGOSCU", "RGOFF", "RGOSGW", "RGXLSM", "RGNMP", "RGNMA", "RGURB", "RGRE", "RGTHA", "RGXMP",
+           "RGMPT", "RGNMIC", "RGOML", "RGOSCLD", "RGCAM", "RGXLW", "RGOSYSU")
+_UNIFORM = ("RGCDBS", "RGCDCU", "RGCDPBL", "RGCDLW", "RGCDRAD", "RGOV", "RGUGWP", "RGNGW", "RGMYNN", "RGCFT", "RGSFC")
 OFF_CASES = {f"{base}{kind}": (base, kind) for kind, bases in {
-    "M60": ("RGNMP",),
-    "M120": ("RGCPNMP",),
-    "MV": ("RGNMP",),
-    "ML": ("RGRE", "RGCPRRE"),
+    "M60": _GLOBAL + _UNIFORM,
+    # RGGRN: its alarm at 05:00 is 51 steps of 60 km away, more than a job has time for
+    "M120": ("RGGRN", *_SURFACE_CP, *_MYNN, "RGCPSND", "RGCPCDBS", "RGCPCDCU", "RGCPCDPBL", "RGCPCDLW", "RGCPCDRAD", "RGCPOV", "RGCPNTK", "RGCPTDK",
+             "RGCPOSCU", "RGCPOFF", "RGCPOSGW", "RGCPXLSM", "RGCPNMP", "RGCPRRE", "RGCPXMP", "RGCPYSO", "RGCPYSU", "RGCPCFT", "RGCPOSCLD", "RGCPCAM",
+             "RGCPXLW"),
+    "M240": ("RGCPIVF",),
+    "MV": ("RGGRN", *_GLOBAL),
+    "ML": ("RGGRN", *_OVERLAP, *_SURFACE, "RGIAU", "RGRE", "RGMPT", "RGNMIC", "RGOML", "RGOSYSU", *_SURFACE_CP, *_MYNN, "RGCPRRE"),
+    "ML60": ("RGDYL", "RGDYM", "RGDYO", "RGCPIVF"),
 }.items() for base in bases}
 OFF_SURFACE = 3600  # s between the surface files: RGSST's six-hourly files under hourly names, so that a short run reads the next one
-
-
-def off_one_phase(base, kind):
-    return kind in OFF_ONE_PHASE and f"{base}{kind}" not in OFF_ALL_PHASES
 
 
 def off_lengths(base, kind):
     """(steps of the forecast, step of the checkpoint the restart run starts from or None) of a case of OFF_CASES."""
     dt = OFF_DT[kind]
-    if base in SFC_CASES and kind == "MV":  # the surface file's 01:00 before the checkpoint, its 02:00 after it
-        return 32, 16
+    if f"{base}{kind}" in OFF_ALL_PHASES:
+        return 12, 6
     if base == "RGGRN":  # the alarm at 05:00
         return 5 * 3600 // dt + 1, None
+    if kind == "ML" and base in ("RGOSALB", "RGCPOSALB"):  # it is night over the region until 04:00
+        return 30, None
     if base in ("RGOV", "RGCPOV", "RGCDBS", "RGCPCDBS"):  # the buckets are looked at every 50 minutes: twice
-        steps = max(12, -(-6000 // dt) + 1)
-    elif base in SOUNDING_CASES:  # the soundings of 00:00 and 01:00
-        steps = max(12, 3600 // dt + 1)
-    elif kind == "ML" and base in ("RGOSALB", "RGCPOSALB"):  # it is night over the region until 04:00
-        return 30, 15
-    else:
-        steps = 12
-    # CAM's absorptivities are not in the restart file: MPAS restarts at their six-hourly times only
-    restart = not off_one_phase(base, kind) and base in RESTART_CASES and base not in CAM_CASES
-    return steps, 6 if restart else None
+        return max(12, -(-6000 // dt) + 1), None
+    if base in SOUNDING_CASES or base in SFC_CASES:  # the soundings and the surface file of 00:00 and 01:00
+        return max(12, 3600 // dt + 2), None
+    return 12, None
 
 
 def off_evidence(base, kind):
-    """What must show that the option acted (validate_set). One phase: the fields alone; where no field tells, "reference": the same option set
-    at 240 km, against the suite's own options (ci/rgsets48's phase `suite`)."""
-    if off_one_phase(base, kind):
-        if base in ("RGOSSNO", "RGCPOSSNO", "RGOFF", "RGCPOFF"):
-            return ("snoalb",)
-        if base == "RGURB":
-            return ("urban", "reference")
-        return tuple(name for name in all_evidence(base, kind) if name not in SUITE_EVIDENCE) or ("reference",)
-    return all_evidence(base, kind)
-
-
-def all_evidence(base, kind):
+    """What must show that the option acted (validate_set): a field; where none tells, "reference": the runs of the same option set elsewhere, most
+    of them against the suite's own options (ci/rgsets48's phase `suite`)."""
+    if f"{base}{kind}" in OFF_ALL_PHASES:
+        return ("suite",)
     if base in SOUNDING_CASES:
         return ("sounding",)
-    if base == "RGNMIC":
-        return ("same",)
     if base == "RGGRN":
         return ("green",)
-    if base == "RGMPT":
-        return ("suite printed",)
-    if base in SURFACE_CASES or base in ("RGSST", "RGCPSST"):
-        on = SURFACE_CASES.get(base, tuple(SURFACE_SET.values()))
-        return tuple(name for key, name in (("config_sstdiurn_update", "suite"), ("config_sst_update", "sst"),
-                                            ("config_deepsoiltemp_update", "tlag")) if key in on)
-    if base in ("RGCDBS", "RGCPCDBS"):
+    if base in ("RGCDBS", "RGCPCDBS", "RGOV", "RGCPOV"):
         return ("buckets",)
-    if base in ("RGOV", "RGCPOV"):
-        return ("suite", "buckets")
-    if kind == "ML" and base in ("RGOSALB", "RGCPOSALB"):
-        return ("suite end",)
-    if kind == "ML" and base in ("RGOSSNO", "RGCPOSSNO"):
+    if base in ("RGOSSNO", "RGCPOSSNO", "RGOFF", "RGCPOFF"):
         return ("snoalb",)
-    return ("suite",)
+    if base == "RGURB":
+        return ("urban", "reference")
+    if base in SURFACE_CASES or base in SFC_CASES:
+        on = SURFACE_CASES.get(base, tuple(SURFACE_SET.values()))
+        return tuple(name for key, name in (("config_sst_update", "sst"), ("config_deepsoiltemp_update", "tlag")) if key in on) or ("reference",)
+    return ("reference",)
 
 
 def package_options(base):
@@ -1853,15 +1843,15 @@ for _case, (_base, _kind) in OFF_CASES.items():
     if _case in LBC_CASES:
         LBC_CASES[_case] = (21600, LBC_CASES["RGL"][1][:2])
         LBC_REFERENCE_TIME += (_case,)
-    if _kind == "MV":
+    if _kind == "MV" and _case in OFF_ALL_PHASES:
         STATIC_CASES += (_case,)
+    elif _kind == "MV":
+        CASES[_case] = (*CASES[_case][:2], OFF_STATIC)
     if _base in CP_CASES:
         CP_CASES += (_case,)
     if _base in THOMPSON_CASES:
         THOMPSON_CASES += (_case,)
-    if _case in NO_STEPS_CASES and not off_one_phase(_base, _kind):
-        NO_STEPS_CASES = tuple(case for case in NO_STEPS_CASES if case != _case)
-    elif _case not in NO_STEPS_CASES and off_one_phase(_base, _kind):
+    if _case not in NO_STEPS_CASES and _case not in OFF_ALL_PHASES:
         NO_STEPS_CASES += (_case,)
     for _table in (OPTION_CASES, CAM_CASES, MYNN_CASES, NOAHMP_CASES, UGWP_CASES, IAU_CASES, DYN_CASES, SOUNDING_CASES, SOUNDING_DIRS):
         if _base in _table:
@@ -1881,7 +1871,7 @@ for _case, (_base, _kind) in OFF_CASES.items():
             package_options(_base) if _base in RG_CASES and _base not in (*DYN_CASES, "RGCPIVF") else ()):
         INTERVAL_CASES[_case] = _options
     SWAP_GIB[_case] = max(SWAP_GIB.get(_case, 0), 48 if _kind == "M60" else 16)
-    if _kind in ("M60", "MV"):
+    if _kind == "M60" or _case == "RGNMPMV":
         # one trial a job. 60 km: 12 steps of 200 s (Intel) to 372 s (AMD) in double precision; x5.30210: an hour of static phase a trial.
         # GiB: RG60's and RG30's kind of files without the initdump, the inputs, the image
         ONE_TRIAL_CASES += (_case,)
@@ -2115,6 +2105,8 @@ def stage_rg(case, downloads, package):
                 if member.isfile() and name in ({mesh, graph} if case not in TINY_CASES else {tiny_source(case)}):
                     with source.extractfile(member) as data, (package / flat_name(name)).open("xb") as out:
                         shutil.copyfileobj(data, out)
+    if mesh == OFF_STATIC:
+        shutil.copyfile(downloads / mesh, package / mesh)
     if case in make_mesh.ROTATED:
         make_mesh.rotate_mesh(downloads / make_mesh.TOOLS_ARCHIVE, case, package / mesh)
     if case in TINY_CASES:
@@ -2604,7 +2596,7 @@ def suite_namelist(base, text):
 
 def stage_set(case, trial, plan, base, evidence):
     """What shows that option set `base` of a SET_CASES or OFF_CASES case acted; for "suite" and "same" the phase `suite`: the directory of the
-    steps phase with the suite's own options, which writes the state after the last of its steps only ("suite end": of the forecast's)."""
+    steps phase with the suite's own options, which writes the state after the last of its steps only."""
     plan["set_evidence"] = list(evidence)
     if not SUITE_EVIDENCE & set(evidence):
         return
@@ -2615,10 +2607,6 @@ def stage_set(case, trial, plan, base, evidence):
     plain = suite_namelist(base, text)
     if plain == text:
         raise ValueError(f"{case}: the suite's options are the case's")
-    steps = plan["forecast_steps"] if "suite end" in evidence else STEPS
-    if steps != STEPS:
-        plain = set_nml(plain, "config_run_duration", f"'{duration(steps * plan['dt_seconds'])}'")
-        plan["suite_steps"] = steps
     path.write_text(plain)
     path = run / "streams.atmosphere"
     tree = ET.parse(path, parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
@@ -2626,7 +2614,7 @@ def stage_set(case, trial, plan, base, evidence):
     if case not in OFF_CASES:
         root.remove(stream(root, "initdump"))
     state = stream(root, "bisection")
-    state.set("output_interval", duration(steps * plan["dt_seconds"]))
+    state.set("output_interval", duration(STEPS * plan["dt_seconds"]))
     for item in list(state):
         if item.get("name") not in ("xtime", "u", "theta", "scalars"):
             state.remove(item)
@@ -3015,7 +3003,7 @@ def prepare_one(case, downloads, build, trial):
         for key in ("bisection_steps", "bisection_template", "bisection_fields", "initdump_template",
                     "initdump_fields"):
             plan.pop(key, None)
-    if case in OFF_CASES and off_one_phase(*OFF_CASES[case]):
+    if case in OFF_CASES and case not in OFF_ALL_PHASES:
         plan.update(state_steps=list(OFF_STATES), bisection_template=BISECTION_TEMPLATE, bisection_fields=[*BISECTION_FIELDS, "scalars"])
 
     restart_run = plan.get("restart_run")
@@ -3145,7 +3133,7 @@ def add_bisection(root, dt):
 
 
 def after_phase(trial, phase):
-    """An OFF_ONE_PHASE case keeps the state after the steps of plan["state_steps"]: MPAS's streams have one interval, so it wrote every step."""
+    """A case of OFF_CASES keeps the state after the steps of plan["state_steps"]: MPAS's streams have one interval, so it wrote every step."""
     plan = json.loads((trial / "plan.json").read_text())
     if phase != "forecast" or "state_steps" not in plan:
         return
@@ -3451,18 +3439,16 @@ def validate_set(trial, plan):
 
     case, evidence = plan["case"], plan["set_evidence"]
     if SUITE_EVIDENCE & set(evidence):
-        steps = plan.get("suite_steps", plan["bisection_steps"])
         without = files_at(trial / SUITE_PHASE, plan["bisection_template"])[-1]
-        with_option = (files_at(trial / "forecast", plan["restart_template"]) if "suite end" in evidence
-                       else files_at(trial / "steps", plan["bisection_template"]))[-1]
+        with_option = files_at(trial / "steps", plan["bisection_template"])[-1]
         if records(with_option) != records(without):
-            raise ValueError(f"{without.name} is not the state after step {steps}")
+            raise ValueError(f"{without.name} is not the state after step {plan['bisection_steps']}")
         with nc.Dataset(without) as a, nc.Dataset(with_option) as b:
             names = [n for n, v in a.variables.items() if v.dtype.kind == "f" and n in b.variables]
         cells = {n: int((read(without, n) != read(with_option, n)).any(axis=-1).sum()) for n in names}
-        print(f"{case}: cells (u: edges) whose state after step {steps} is not the suite's:",
+        print(f"{case}: cells (u: edges) whose state after step {plan['bisection_steps']} is not the suite's:",
               *(f"{n} {k}" for n, k in cells.items()), flush=True)
-        if not {"u", "qv"} <= cells.keys() or ("suite printed" not in evidence and any(cells.values()) == ("same" in evidence)):
+        if not {"u", "qv"} <= cells.keys() or any(cells.values()) == ("same" in evidence):
             raise ValueError(f"{case}: the option set {'changed' if 'same' in evidence else 'did not change'} the state")
     for name in [x for x in evidence if x in ("sst", "tmn", "vegfra")]:
         # the start, the checkpoint in the middle, the end of the restarted run (OFF_CASES at 60 km have none)
@@ -3494,7 +3480,7 @@ def validate_set(trial, plan):
         if not cells:
             raise ValueError(f"{case}: no urban cell")
     if "reference" in evidence:
-        print(f"{case}: that the option acts is shown at 240 km only, by the case of {OFF_CASES[case][0]} in ci/rgsets48", flush=True)
+        print(f"{case}: no field here shows that the option acts; {OFF_CASES[case][0]}'s own runs do", flush=True)
     if "green" in evidence:
         # the values are the day's, so the alarm changes no field before midnight: MPAS's log says that it rang
         found = sum(path.read_text(errors="replace").count(GREEN_LINE) for path in (trial / "forecast").glob("log.atmosphere.*.out"))
