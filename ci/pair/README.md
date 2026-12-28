@@ -37,7 +37,8 @@ common code. The set of files, the number of records and their times must also b
 For each case and job (artifact `pair-*`, 90 days): `mpas.json.gz` (digests by file, variable and record), `result.json`, `provenance.json` (commits, container, CPU, preload
 library, sums of mesh and inputs), `recipe.tar.gz` (namelists, streams, logs), `job.log` with the line VERDICT. `accept.py make` turns the results of an Intel and
 an AMD job into one directory; it refuses anything but two complete SAME of one recipe. Both sides of any other verdict stay 14 days (artifact `failed-*`).
-`archive_cases` also publishes the full archive, as `mpasref` does.
+`archive_cases` also publishes the full archive, as `mpasref` does. `accept.py archive` checks an unpacked archive, of this route or of `mpasref`, against the digests;
+the states that an archive leaves out by plan (`state_steps`) are counted.
 
 `plant` flips one bit in one of CPPMPAS's files before the comparison: such a run must end DIFFERENT with that file, variable and record, and is never accepted.
 

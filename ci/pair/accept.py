@@ -3,10 +3,12 @@
 """A reference of digests from two jobs, one on each CPU vendor.
 
     accept.py make OUT INTEL AMD      INTEL, AMD: result directories of one case (an artifact pair-*, its directory CASE); writes OUT/PRECISION/CASE
+    accept.py archive MANIFEST DIR    an unpacked reference of mpasref (its directory CASE) has the digests of MANIFEST (mpas.json.gz)
     accept.py check DIR               the directory is complete and its two results still say what the acceptance says
 
 What is kept: mpas.json.gz (the digests, equal on both), acceptance.json, and for each vendor result.json, provenance.json, recipe.tar.gz and job.log.
 Refused: any verdict but SAME, a planted difference, two results of one run or one vendor, another recipe, commit or input, trials the rules do not allow."""
+from datetime import datetime, timedelta
 import hashlib
 import json
 from pathlib import Path
@@ -17,6 +19,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 import cases
 import digest
+import port
 from acceptance import SAME_INPUTS
 
 VENDORS = {"GenuineIntel": "intel", "AuthenticAMD": "amd"}
@@ -109,10 +112,37 @@ def check(target):
     return record
 
 
+def archive(manifest, directory):
+    """(files compared, states the archive does not hold by plan): every other file of the manifest is there, and no other NetCDF file"""
+    digest.check(manifest)
+    plan = json.loads((directory / "plan.json").read_text())
+    if plan["case"] != manifest["case"]:
+        raise Refused(f"the archive is of {plan['case']}")
+    dropped = set()  # as cases.after_phase
+    if "state_steps" in plan:
+        start = datetime.strptime(cases.nml_value((directory / "forecast" / "namelist.atmosphere").read_text(), "config_start_time"), "%Y-%m-%d_%H:%M:%S")
+        dropped = {("forecast", cases.expand(plan["bisection_template"], start + timedelta(seconds=n * plan["dt_seconds"])))
+                   for n in range(plan["forecast_steps"] + 1) if n not in plan["state_steps"]}
+    listed = {(f["phase"], f["path"]) for f in manifest["files"]}
+    held = {(phase, name) for phase, name in listed if (directory / phase / name).is_file() and not (directory / phase / name).is_symlink()}
+    more = {(phase, p.relative_to(directory / phase).as_posix()) for phase in {f["phase"] for f in manifest["files"]} for p in (directory / phase).rglob("*.nc") if not p.is_symlink()}
+    if listed - held != dropped & listed or not dropped <= listed or more - listed:
+        raise Refused(f"other files: missing {sorted(listed - held - dropped)}, more {sorted(more - listed)}")
+    known = port.ancestors(directory, plan)
+    bare = lambda item: {k: v for k, v in item.items() if k not in ("phase", "path")}
+    sides = [[(f["phase"], f["path"], make(f)) for f in manifest["files"] if (f["phase"], f["path"]) in held]
+             for make in (bare, lambda f: digest.entry(directory / f["phase"] / f["path"], known))]
+    if lines := digest.compare(*(digest.manifest(manifest["case"], manifest["precision"], manifest["ranks"], side) for side in sides)):
+        raise Refused("; ".join(lines[:20]))
+    return len(held), len(dropped)
+
+
 if __name__ == "__main__":
     try:
         if len(sys.argv) == 5 and sys.argv[1] == "make":
             print(make(Path(sys.argv[2]), [Path(sys.argv[3]), Path(sys.argv[4])]))
+        elif len(sys.argv) == 4 and sys.argv[1] == "archive":
+            print("%d files have the digests of the manifest; %d states are not in the archive by plan" % archive(digest.load(Path(sys.argv[2])), Path(sys.argv[3])))
         elif len(sys.argv) == 3 and sys.argv[1] == "check":
             print(f"accepted {check(Path(sys.argv[2]))['manifest_sha256']}")
         else:

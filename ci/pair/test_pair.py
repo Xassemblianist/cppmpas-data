@@ -491,6 +491,41 @@ class Pair(unittest.TestCase):
         with self.assertRaisesRegex(accept.Refused, "kept file"):
             accept.check(target)
 
+    def test_archive(self):
+        """An archive of the old route against the digests; the case drops the states of steps 1 and 3, as cases.after_phase does"""
+        held = self.work / "archive"
+        self.stage(held)
+        plan = json.loads((held / "plan.json").read_text())
+        write(held / "init" / "x.init.nc", ["2026-10-12_00:00:00"], "mesh000000\n")
+        for phase, start in (("forecast", "x.init.nc"), ("restart", "restart.2026-10-12_00.24.00.nc")):
+            model(held / phase, held / phase, parent_of(held / phase / start))
+        states = [f"step.2026-10-12_00.{m:02d}.00.nc" for m in range(0, 49, 12)]
+        for i, name in enumerate(states):
+            write(held / "forecast" / name, [f"t{i}"], "p")
+        plan.update(state_steps=[0, 2, 4], forecast_steps=4, dt_seconds=720, bisection_template="step.$Y-$M-$D_$h.$m.$s.nc")
+        (held / "plan.json").write_text(json.dumps(plan))
+        known = port.ancestors(held, plan)
+        whole = digest.manifest("RG", "dbl", 1, [i for phase in ("init", "forecast", "restart") for i in port.entries(phase, {
+            p.name: p for p in (held / phase).iterdir() if not p.is_symlink() and (p.suffix == ".nc" or p.name == "restart_timestamp")}, known)])
+        for n in (1, 3):
+            (held / "forecast" / states[n]).unlink()
+        count = len(whole["files"])
+        self.assertEqual(accept.archive(whole, held), (count - 2, 2))
+        self.assertEqual(count, 1 + 7 + 5 + 4)
+        diag = held / "restart" / "diag.nc"
+        pair.flip(diag, "qv", 1)
+        with self.assertRaisesRegex(accept.Refused, "restart/diag.nc: qv: values of record 1"):
+            accept.archive(whole, held)
+        pair.flip(diag, "qv", 1)
+        self.assertEqual(accept.archive(whole, held)[1], 2)
+        shutil.copyfile(diag, held / "restart" / "more.nc")
+        with self.assertRaisesRegex(accept.Refused, "more .*more.nc"):
+            accept.archive(whole, held)
+        (held / "restart" / "more.nc").unlink()
+        (held / "forecast" / states[2]).unlink()
+        with self.assertRaisesRegex(accept.Refused, "missing .*00.24.00.nc"):
+            accept.archive(whole, held)
+
     def test_regress(self):
         """The later test: inputs made again, the port alone, its own checkpoint"""
         self.assertEqual(self.run_one()["verdict"], "SAME")
