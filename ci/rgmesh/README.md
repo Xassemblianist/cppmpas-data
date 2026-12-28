@@ -1,6 +1,6 @@
 # One option set off the mesh it ran on (none of these cases has run)
 
-`<case><kind>`: the option set of the one-rank case `<case>` on another kind of mesh, 166 cases on one rank. Definitions: `OFF_CASES` and what follows it
+`<case><kind>`: the option set of the one-rank case `<case>` on another kind of mesh, 165 cases on one rank. Definitions: `OFF_CASES` and what follows it
 in `ci/cases.py`.
 
 | Kind | Mesh, step, package | Cases, `mesoscale_reference` / `convection_permitting` | Trials a job |
@@ -9,7 +9,7 @@ in `ci/cases.py`.
 | `M120` | x1.40962, 720 s, RG120's: the largest of `convection_permitting` | 1 / 37 | 2 |
 | `M240` | x1.10242, 600 s, RG's | 0 / 1 | 2 |
 | `MV` | x5.30210 (240-48 km), 240 s, RGV48's | 37 / 0 | 2 |
-| `ML` | RGL's limited area, 3,621 cells of 120 km, 720 s | 23 / 16 | 2 |
+| `ML` | RGL's limited area, 3,621 cells of 120 km, 720 s | 22 / 16 | 2 |
 | `ML60` | RGL60's limited area, 74,554 cells of 60 km, 360 s | 3 / 1 | 2 |
 
 - **One phase:** `forecast`, 12 steps, writes the state after steps 1, 2 and 10 (every variable of the step files of the other cases), history and
@@ -30,3 +30,4 @@ in `ci/cases.py`.
 - **Evidence that the option acted** (`off_evidence`): a field, where one tells (the surface temperature, the deep-soil lags, `snoalb`, the emptied
   buckets, the soundings, urban cells) or the log line of the greenness update; the job fails without it. For the other option sets the job only prints
   that it has none: that they act is shown by the runs of the same option set elsewhere, most of them against the suite's own options (`ci/rgsets48`).
+- **Not here:** `config_IAU_option` on a limited area, which CPPMPAS refuses (`check_iau_supported`).

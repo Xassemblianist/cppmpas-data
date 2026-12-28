@@ -638,7 +638,7 @@ class Scripts(unittest.TestCase):
             self.assertGreater(forecast - dt, 1800, case)  # the second radiation call is inside the run
             self.assertEqual([case in t for t in (cases.CP_CASES, cases.THOMPSON_CASES)], [case.startswith("RGCP")] * 2, case)
             self.assertRegex(inputs, rf"[ |]{case}[|)]")
-        for case in [f"{case}P4" for case in cases.END_CASES if "V48" not in case] + ["RGL60P2", "RGCPL60P2", "RGLT0375P4"]:
+        for case in [f"{case}P4" for case in cases.END_CASES if "V48" not in case] + ["RGL60P2", "RGCPL60P2", "RGLT0375P4", "RG120RP2", "RGCP120RP2"]:
             self.assertEqual(cases.PARALLEL_CASES[case], (case[:-2], int(case[-1])))
             self.assertRegex(inputs, rf"[ |]{case}[|)]")
         self.assertEqual(sum(cases.SIZED_PARTITIONS["RGL60P2"]), 74554)

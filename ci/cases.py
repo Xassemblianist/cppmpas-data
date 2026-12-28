@@ -1714,6 +1714,8 @@ END_REGION = ("x1.10242.static.nc", "Name: rgls\nType: circle\nPoint: 40.0, 20.0
 STRETCHED = {}  # case: the factor between the largest and the smallest scale is its square
 STRETCH, STRETCH_MESH, STRETCH_LENGTH = 1.1, "s11.10242", "181903.3"
 END_CASES = {}  # case: config_dt
+# The static file of x5.30210 from RGV48's first release, whose static phase it is (ci/inputs.sh): it takes about an hour to make
+OFF_STATIC = "x5.30210.static.nc"
 for _suite in ("RG", "RGCP"):
     for _dt in (720, 15):
         _tail = "" if _dt == 720 else f"S{_dt}"
@@ -1739,14 +1741,24 @@ for _suite in ("RG", "RGCP"):
         # x5.30210 itself, RGV48R's and RGCPV48's package: 15 s to the step after the second radiation call, 720 s for 12 steps
         _case = f"{_suite}V48S{_dt}"
         END_CASES[_case] = _dt
-        CASES[_case], RG_PACKAGES[_case], SWAP_GIB[_case] = CASES["RGV48"], RG_PACKAGES["RGV48"], SWAP_GIB["RGV48"]
+        CASES[_case], RG_PACKAGES[_case], SWAP_GIB[_case] = (*CASES["RGV48"][:2], OFF_STATIC), RG_PACKAGES["RGV48"], SWAP_GIB["RGV48"]
         RG_CASES += (_case,)
-        STATIC_CASES += (_case,)
         LONG_CASES[_case] = (12 * 720,) * 2 if _dt == 720 else (2100, 2100)
         FORECAST_RESTART_SECONDS[_case] = LONG_CASES[_case][0]
         if _suite == "RGCP":
             CP_CASES += (_case,)
             THOMPSON_CASES += (_case,)
+    # x1.40962 on 1, 2 and 4 ranks with a restart: for several GPUs
+    _case = f"{_suite}120R"
+    END_CASES[_case] = 720
+    CASES[_case], RG_PACKAGES[_case], SWAP_GIB[_case] = CASES[f"{_suite}120"], RG_PACKAGES[f"{_suite}120"], 16
+    RG_CASES += (_case,)
+    LONG_CASES[_case], FORECAST_RESTART_SECONDS[_case], RESTART_CASES[_case] = END_RUNS[720][:2], END_RUNS[720][2], (END_RUNS[720][3],) * 3
+    if _suite == "RGCP":
+        CP_CASES += (_case,)
+        THOMPSON_CASES += (_case,)
+    for _ranks in (2, 4):
+        PARALLEL_CASES[f"{_case}P{_ranks}"], CASES[f"{_case}P{_ranks}"], SWAP_GIB[f"{_case}P{_ranks}"] = (_case, _ranks), CASES[_case], 16
     # RGL60 and RGCPL60 on two ranks, one with all cells but one: the largest block a limited area can have
     PARALLEL_CASES[f"{_suite}L60P2"], CASES[f"{_suite}L60P2"] = (f"{_suite}L60", 2), CASES[f"{_suite}L60"]
     SIZED_PARTITIONS[f"{_suite}L60P2"], SWAP_GIB[f"{_suite}L60P2"] = (74553, 1), SWAP_GIB["RGL60"]
@@ -1760,8 +1772,6 @@ METIS_PARTITIONS["RGLT0375P4"], SWAP_GIB["RGLT0375P4"] = METIS_DIR / "rgcpf.grap
 OFF_KINDS = {"M60": "RG60", "M120": "RG120", "MV": "RGV48", "ML": "RGL", "ML60": "RGL60", "M240": "RG"}
 OFF_DT = {"M60": 360, "M120": 720, "MV": 240, "ML": 720, "ML60": 360, "M240": 600}
 OFF_ALL_PHASES = ("RGCPNMPM120", "RGNMPMV", "RGREML", "RGCPRREML")
-# The static file of x5.30210 from RGV48's first release, whose static phase it is (ci/inputs.sh): it takes about an hour to make
-OFF_STATIC = "x5.30210.static.nc"
 OFF_STATES = (1, 2, 10)
 _OVERLAP = ("RGOVLE", "RGOVLEL", "RGOVLX", "RGOVLXL", "RGOVLM", "RGOVLN", "RGOVLR")
 _SURFACE = ("RGSST", "RGSUS", "RGSUSD", "RGSUST", "RGSUD", "RGSUT", "RGSUDT", "RGOSALB", "RGOSSNO")  # what the model reads or changes at the surface
@@ -1779,7 +1789,7 @@ OFF_CASES = {f"{base}{kind}": (base, kind) for kind, bases in {
              "RGCPXLW"),
     "M240": ("RGCPIVF",),
     "MV": ("RGGRN", *_GLOBAL),
-    "ML": ("RGGRN", *_OVERLAP, *_SURFACE, "RGIAU", "RGRE", "RGMPT", "RGNMIC", "RGOML", "RGOSYSU", *_SURFACE_CP, *_MYNN, "RGCPRRE"),
+    "ML": ("RGGRN", *_OVERLAP, *_SURFACE, "RGRE", "RGMPT", "RGNMIC", "RGOML", "RGOSYSU", *_SURFACE_CP, *_MYNN, "RGCPRRE"),
     "ML60": ("RGDYL", "RGDYM", "RGDYO", "RGCPIVF"),
 }.items() for base in bases}
 OFF_SURFACE = 3600  # s between the surface files: RGSST's six-hourly files under hourly names, so that a short run reads the next one
@@ -2201,7 +2211,7 @@ def stage_rg(case, downloads, package):
             path.write_text(path.read_text().replace("x1.163842", name))
         path = package / "namelist.atmosphere"
         path.write_text(set_nml(set_nml(path.read_text(), "config_dt", dt), "config_len_disp", len_disp))
-    if case in END_CASES and case in STATIC_CASES:
+    if case in END_CASES and mesh == OFF_STATIC:
         path = package / "namelist.atmosphere"
         path.write_text(set_nml(path.read_text(), "config_dt", f"{END_CASES[case]}.0"))
     if case in REGION_CASES:  # RGL's files under the region's name, the time step of its mesh, the boundaries to 06 UTC
