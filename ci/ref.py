@@ -393,7 +393,8 @@ def main():
             "trials": len(trials), "seconds": timings, "peak_rss_kib": peaks, "plan": plan,
         }
         # a multi-rank case's inputs are its one-rank case's
-        base = cases.PARALLEL_CASES.get(case, (case, 1))[0]
+        base = cases.STREAMS_CASES.get(case, case)
+        base = cases.PARALLEL_CASES.get(base, (base, 1))[0]
         if base in cases.LBC_CASES:
             receipt["cases"][case]["lbc_first_guess_sha256"] = {
                 release_name: sha256(downloads / release_name) for release_name, _ in cases.LBC_CASES[base][1]}

@@ -649,7 +649,8 @@ class Scripts(unittest.TestCase):
         """ci/rgaxis: every case has inputs, whole steps, a restart run to the forecast's end, and what its name says beside its base case."""
         inputs = (CI / "inputs.sh").read_text()
         for case in cases.AXIS_CASES:
-            self.assertRegex(inputs, rf"[ |]{case}[|)]")
+            if case not in cases.YE_OFF:  # these by the ends of their names
+                self.assertRegex(inputs, rf"[ |]{case}[|)]")
             self.assertIn(case, cases.CASES)
             if case in cases.RG_CASES:
                 self.assertEqual([case in t for t in (cases.CP_CASES, cases.THOMPSON_CASES)], [case.startswith("RGCP")] * 2, case)
@@ -657,13 +658,51 @@ class Scripts(unittest.TestCase):
             self.assertEqual(cases.RG_MET_NAMES[case], f"FILE:{start[:13]}")
             begin = datetime.strptime(start, "%Y-%m-%d_%H:%M:%S")
             forecast = timedelta(seconds=cases.LONG_CASES[case][0])
-            if case != "RGCPLY":  # the restart run crosses the end of the year
+            if case in cases.YE_OFF:
+                self.assertEqual((begin + forecast).year, 2025, case)
+            elif case != "RGCPLY":  # the restart run crosses the midnight the case is there for
                 first = timedelta(seconds=cases.FORECAST_RESTART_SECONDS[case])
                 self.assertEqual(first + timedelta(seconds=cases.RESTART_CASES[case][0]), forecast, case)
-                self.assertEqual([(begin + x).year - begin.year for x in (first, forecast)], [0, 1], case)
+                self.assertNotEqual((begin + first).month, (begin + forecast).month, case)
         for case in ("RGIAUS15", "RGIAUDT20"):
             self.assertEqual(cases.FORECAST_RESTART_SECONDS[case] + cases.RESTART_CASES[case][0], cases.LONG_CASES[case][0], case)
         self.assertGreater(cases.FORECAST_RESTART_SECONDS["RGIAUDT20"], 21600)
+
+    def test_deep_soil_year_end(self):
+        """RGSSTYE*: one step lies less than half a step before midnight, where MPAS ends the year of the deep-soil temperature."""
+        for case, dt in cases.YE_DT.items():
+            steps = cases.LONG_CASES[case][0] // dt
+            self.assertEqual([0 < 3600 - n * dt <= dt / 2 for n in range(steps)].count(True), 1, case)
+
+    def test_double_plane(self):
+        """Every element of the doubled plane has its neighbours at the distance they had, and the links go both ways."""
+        rows, columns, dc = 6, 4, 10.0  # cells on lines dc / 2 apart in y
+        cells = np.array([(c * dc * 3**0.5 / 2, (r + (c % 2) / 2) * dc) for c in range(columns) for r in range(rows)])
+        size = np.array([columns * dc * 3**0.5 / 2, rows * dc])
+        apart = lambda a, b, size: np.hypot(*np.moveaxis((b - a + size / 2) % size - size / 2, -1, 0))
+        near = np.array([np.flatnonzero(np.abs(apart(p, cells, size) - dc) < 1e-6) for p in cells])
+        path = self.path / "grid.nc"
+        with nc.Dataset(path, "w", format="NETCDF3_64BIT_OFFSET") as data:
+            data.on_a_sphere, data.y_period = "NO", size[1]
+            for name, n in (("nCells", len(cells)), ("nEdges", 1), ("nVertices", 1), ("maxEdges", 7)):
+                data.createDimension(name, n)
+            for place, dimension in (("Cell", "nCells"), ("Edge", "nEdges"), ("Vertex", "nVertices")):
+                for axis in (0, 1):
+                    data.createVariable("xy"[axis] + place, "f8", (dimension,))[:] = cells[:, axis] if place == "Cell" else 0
+            data.createVariable("indexToCellID", "i4", ("nCells",))[:] = np.arange(len(cells)) + 1
+            data.createVariable("cellsOnCell", "i4", ("nCells", "maxEdges"))[:] = np.pad(near + 1, ((0, 0), (0, 1)))
+        cases.double_plane(path)
+        with nc.Dataset(path) as data:
+            data.set_auto_maskandscale(False)
+            both = np.stack([data["xCell"][:], data["yCell"][:]], axis=-1)
+            links = data["cellsOnCell"][:]
+            self.assertEqual((len(both), data.y_period, data["indexToCellID"][:].tolist()), (48, 120.0, list(range(1, 49))))
+        self.assertTrue((links[:, 6] == 0).all() and (links[:, :6] > 0).all())
+        distance = apart(both[:, None], both[links[:, :6] - 1], size * (1, 2))
+        self.assertLess(np.abs(distance - dc).max(), 1e-6)
+        pairs = {(i + 1, int(j)) for i, line in enumerate(links[:, :6]) for j in line}
+        self.assertEqual(pairs, {(j, i) for i, j in pairs})
+        self.assertFalse(list(self.path.glob("*.one")))
 
     def test_stretch(self):
         """The conformal map keeps the sphere, its scale is the ratio of the distances, and factor 1 changes nothing."""
@@ -697,7 +736,7 @@ class Scripts(unittest.TestCase):
                 changed = {key: value for key, value in package.items() if plain.get(key) != value and key != "config_physics_suite"}
                 self.assertLessEqual(changed.items(), lines.items(), case)
             self.assertEqual([case in t for t in (cases.CP_CASES, cases.THOMPSON_CASES)], [base in t for t in (cases.CP_CASES, cases.THOMPSON_CASES)], case)
-            dt, (forecast, _), first = cases.OFF_DT[kind], cases.LONG_CASES[case], cases.FORECAST_RESTART_SECONDS[case]
+            dt, (forecast, _), first = cases.YE_DT.get(case, cases.OFF_DT[kind]), cases.LONG_CASES[case], cases.FORECAST_RESTART_SECONDS[case]
             self.assertEqual((forecast % dt, first % dt, forecast % first), (0, 0, 0), case)
             self.assertEqual(first + cases.RESTART_CASES.get(case, (0,))[0], forecast, case)
             self.assertGreaterEqual(forecast // dt, 12, case)

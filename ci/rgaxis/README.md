@@ -17,3 +17,57 @@ Definitions: the block of this name in `ci/cases.py`. Mesh x1.10242 unless it sa
 
 The first guess of the dated cases is RG's analysis under another name, as in `ci/rgye` and `ci/rgly`: a test of what reads the date. RGYEV48 and
 RGCPYEV48 take the static file of x5.30210 from RGV48's first release (`ci/rgmesh/README.md`).
+
+## Second set: more meshes, dates, restarts and planes
+
+| Case | What it is | Phases |
+| --- | --- | --- |
+| RGPOM480, RGPOP480 | RGPOMP2's and RGPOPP2's streams (`ci/rgpop4`: the pool fields, and RGDG's) on RG480's and RGCP480's 2,562 cells, 1800 s | 24 steps; restart from step 12, 24 steps |
+| RGPOMV48, RGPOPV48 | the same on x5.30210 (RGV48R's and RGCPV48's package), 240 s | the same |
+| RGLSTR, RGCPLSTR | RGSTR's output forms on RGL's and RGCPL's limited area, 720 s; the package's `lbc_in` added to the streams | boundary files; the same |
+| RGCAMYEM60, RGSSTYEM60, RGOVLELYEM60 | the year end of RGCAMYE, RGSSTYE and RGOVLELYE on 60 km, 360 s | 12 steps |
+| RGCAMYEM120, RGSSTYEM120, RGOVLELYEM120, RGCPNMPYEM120 | these and RGCPNMPYE's on 120 km, 720 s | 12 steps |
+| RGCAMYEMV, RGSSTYEMV, RGOVLELYEMV, RGCPNMPYEMV | the four on x5.30210, 240 s | 20 steps |
+| RGFEB, RGCPFEB | RGYC and RGCPYC from 2025-02-28_00: February 28 to March 1 of a common year | RGYC's |
+| RGJUL, RGCPJUL | from 2025-06-30_00: June 30 to July 1 | RGYC's |
+| RG60R | RG60L's package on 60 km with a restart | 12 steps; restart from step 6, 6 steps |
+| RGVRHR, RGCPVRHR | RGVRH and RGCPVRH (x4.163842, 150 s) with a restart | 14 steps; restart from step 7, 7 steps |
+| MWY2, SCY2 | MW and SC with the plane twice as long in y: 3,200 and 56,160 cells | steps 0-10; MW's 1 h; SC 15 min |
+| MWD2, SCD2 | MW and SC with every distance of the mesh and `config_len_disp` times 2 (1,155 and 1,078 m), same time step | the same |
+| JW642DT | JW642 with 720 s | JW's |
+
+**The year ends of the option sets** start at 23:00 on 2024-12-31. RGOVLELYE* start at 2025-01-01_00, as their correlation length reads the day of the year
+and CPPMPAS accepts January only: they show day 1, not the change. RGSSTYE* run with 350, 700 and 235 s, so that one step begins less than half a step
+before midnight, where MPAS closes the year of the deep-soil temperature. Their surface files are hourly.
+
+**Doubled planes** are made in `prepare` (`double_plane`): the periodic mesh is put beside itself in y and the links across the seam go to the other copy.
+MW and SC start from fields that depend on x (MW) or on the bubble's place (SC).
+
+**One trial a job:** the cases `*YEM60`, RG60R, RGVRHR and RGCPVRHR. The rule is in `ci/ulift/README.md`: a run on each CPU vendor, `refcompare`, an acceptance record.
+
+## Expected minutes and archive size
+
+Estimates from measured jobs of the published cases (RGSTR 30 min, RGPOMP2 14, RGPOPP2 24, RG480 9, RGCP480 17, RGVRH 112-179, RGCPVRH 130-219, RGTHAG in single 77,
+JWDT 25, MWDT3 12) and, for the option sets, from the formula of `ci/rgmesh`, which was above the first two measured jobs (RGREMV 13 min, expected 21;
+RGOMLML 6, expected 10). The slower CPU is meant. Sizes: from published archives, scaled by cells and files.
+
+| Cases | Minutes FP64 / FP32 | Archive GB FP64 / FP32 |
+| --- | --- | --- |
+| RGYC, RGFEB, RGJUL | 105 / 75 | 2.6 / 1.4 |
+| RGCPYC, RGCPFEB, RGCPJUL | 115 / 85 | 2.9 / 1.6 |
+| RGYEV48, RGCPYEV48 | 95 / 65 | 7.5 / 3.7 |
+| RGCPLY | 95 / 70 | 2.9 / 1.6 |
+| RGIAUS15, RGIAUDT20 | 30 / 25 | 2.6 / 1.4 |
+| RGCPTHAGS15, RGCPTHAGDT20 (double only) | 30 | 2.9 |
+| RGTHAGP2 (double only) | 75 | 2.6 |
+| RGCPSTR | 40 / 35 | 4.9 / 3.4 |
+| RGLSTR, RGCPLSTR | 15, 25 / 15, 25 | 1.8 / 1.3 |
+| RGPOM480, RGPOP480 | 10, 20 / 10, 15 | 0.8 / 0.5 |
+| RGPOMV48, RGPOPV48 | 50, 60 / 35, 45 | 7.3, 8.4 / 3.8, 4.7 |
+| the three *YEM60 | 87 / 43 | 12 / 5.5 |
+| the four *YEM120 | 48 / 27 | 3.0 / 1.4 |
+| the four *YEMV | 45 / 30 | 2.6 / 1.3 |
+| RG60R | 125 / 60 | 13 / 6 |
+| RGVRHR, RGCPVRHR | 215, 260 / 125, 145 | 11 / 5 |
+| SCY2, SCD2 | 70, 35 / 45, 25 | 0.8, 0.4 / 0.5, 0.25 |
+| MWNL41, MWY2, MWD2, JW642, JW642L41, JW642DT | 15 / 15 | 0.1 / 0.1 |

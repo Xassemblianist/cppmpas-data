@@ -1792,6 +1792,14 @@ OFF_CASES = {f"{base}{kind}": (base, kind) for kind, bases in {
     "ML": ("RGGRN", *_OVERLAP, *_SURFACE, "RGRE", "RGMPT", "RGNMIC", "RGOML", "RGOSYSU", *_SURFACE_CP, *_MYNN, "RGCPRRE"),
     "ML60": ("RGDYL", "RGDYM", "RGDYO", "RGCPIVF"),
 }.items() for base in bases}
+# The year end of the option sets that have one, as further one-phase cases (ci/rgaxis/README.md); their dates: START_CASES below
+YE_OFF = {f"{base}{kind}": (base, kind) for kind, bases in {
+    "M60": ("RGCAMYE", "RGSSTYE", "RGOVLELYE"),
+    "M120": ("RGCAMYE", "RGSSTYE", "RGOVLELYE", "RGCPNMPYE"),
+    "MV": ("RGCAMYE", "RGSSTYE", "RGOVLELYE", "RGCPNMPYE")}.items() for base in bases}
+OFF_CASES.update(YE_OFF)
+# no divisor of an hour: a step from 23:00 on must lie less than half a step before midnight (ci/rgsstye/README.md)
+YE_DT = {"RGSSTYEM60": 350, "RGSSTYEM120": 700, "RGSSTYEMV": 235}
 OFF_SURFACE = 3600  # s between the surface files: RGSST's six-hourly files under hourly names, so that a short run reads the next one
 
 
@@ -1800,6 +1808,8 @@ def off_lengths(base, kind):
     dt = OFF_DT[kind]
     if f"{base}{kind}" in OFF_ALL_PHASES:
         return 12, 6
+    if f"{base}{kind}" in YE_OFF:  # from 23:00 past midnight
+        return 20 if kind == "MV" else 12, None
     if base == "RGGRN":  # the alarm at 05:00
         return 5 * 3600 // dt + 1, None
     if kind == "ML" and base in ("RGOSALB", "RGCPOSALB"):  # it is night over the region until 04:00
@@ -1869,7 +1879,7 @@ for _case, (_base, _kind) in OFF_CASES.items():
     if _base in OML_CASES:
         OML_CASES += (_case,)
     _steps, _first = off_lengths(_base, _kind)
-    _dt = OFF_DT[_kind]
+    _dt = YE_DT.get(_case, OFF_DT[_kind])
     LONG_CASES[_case] = (_steps * _dt, _steps * _dt)
     FORECAST_RESTART_SECONDS[_case] = (_first or _steps) * _dt
     if _first:
@@ -1880,6 +1890,8 @@ for _case, (_base, _kind) in OFF_CASES.items():
     if _options := tuple((key, value) for key, value in INTERVAL_CASES.get(_base, ()) if key != "config_dt") + (
             package_options(_base) if _base in RG_CASES and _base not in (*DYN_CASES, "RGCPIVF") else ()):
         INTERVAL_CASES[_case] = _options
+    if _case in YE_DT:
+        INTERVAL_CASES[_case] = (*INTERVAL_CASES.get(_case, ()), ("config_dt", f"{_dt}.0"))
     SWAP_GIB[_case] = max(SWAP_GIB.get(_case, 0), 48 if _kind == "M60" else 16)
     if _kind == "M60" or _case == "RGNMPMV":
         # one trial a job. 60 km: 12 steps of 200 s (Intel) to 372 s (AMD) in double precision; x5.30210: an hour of static phase a trial.
@@ -2105,6 +2117,15 @@ for _case, _base, _start, _runs in (
         # the end of a common year (2025): 26 h, the restart from 22:00 across midnight
         ("RGYC", "RGYE", datetime(2025, 12, 31), (26 * 3600, 13 * 3600, 22 * 3600, 4 * 3600)),
         ("RGCPYC", "RGCPYE", datetime(2025, 12, 31), (26 * 3600, 13 * 3600, 22 * 3600, 4 * 3600)),
+        # the end of February of a common year, and the day of the year 181 to 182
+        ("RGFEB", "RGYE", datetime(2025, 2, 28), (26 * 3600, 13 * 3600, 22 * 3600, 4 * 3600)),
+        ("RGCPFEB", "RGCPYE", datetime(2025, 2, 28), (26 * 3600, 13 * 3600, 22 * 3600, 4 * 3600)),
+        ("RGJUL", "RGYE", datetime(2025, 6, 30), (26 * 3600, 13 * 3600, 22 * 3600, 4 * 3600)),
+        ("RGCPJUL", "RGCPYE", datetime(2025, 6, 30), (26 * 3600, 13 * 3600, 22 * 3600, 4 * 3600)),
+        # a restart at 60 km and on x4.163842: from step 6 of 12, from step 7 of 14
+        ("RG60R", "RG60L", None, (12 * 360, 12 * 360, 6 * 360, 6 * 360)),
+        ("RGVRHR", "RGVRH", None, (2100, 2100, 1050, 1050)),
+        ("RGCPVRHR", "RGCPVRH", None, (2100, 2100, 1050, 1050)),
         # RGYE's year end on x5.30210: 2 h from 23:00, the restart from 23:48
         ("RGYEV48", "RGV48R", datetime(2024, 12, 31, 23), (7200, 3600, 12 * 240, 18 * 240)),
         ("RGCPYEV48", "RGCPV48", datetime(2024, 12, 31, 23), (7200, 3600, 12 * 240, 18 * 240)),
@@ -2124,7 +2145,18 @@ for _case, _base, _start, _runs in (
         LONG_CASES[_case], FORECAST_RESTART_SECONDS[_case], RESTART_CASES[_case] = _runs[:2], _runs[2], (_runs[3],) * 3
 for _case in ("RGYEV48", "RGCPYEV48"):  # the static file from RGV48's release, as part B's
     CASES[_case] = (*CASES["RGV48"][:2], OFF_STATIC)
+for _case, (_base, _) in YE_OFF.items():
+    _start = datetime(2025, 1, 1) if _base == "RGOVLELYE" else datetime(2024, 12, 31, 23)  # RGOVLELYE: the days of the year up to 181
+    START_CASES[_case], RG_MET_NAMES[_case] = f"{_start:%Y-%m-%d_%H}:00:00", f"FILE:{_start:%Y-%m-%d_%H}"
+    if _case in SFC_CASES:
+        _every, _files = SFC_CASES[_case]
+        SFC_CASES[_case] = (_every, tuple((_file, f"SST:{_start + timedelta(seconds=n * _every):%Y-%m-%d_%H}") for n, (_file, _) in enumerate(_files)))
 CLOCK_CASES += ("RGCPLY",)
+STATIC_CASES += ("RGVRHR", "RGCPVRHR")
+SHORT_CASES.update({"RGVRHR": 2100, "RGCPVRHR": 2100})
+SWAP_GIB["RG60R"] = 48
+DISK_GIB.update({"RG60R": 40, "RGVRHR": 53, "RGCPVRHR": 56})  # 8 more than RGVRH and RGCPVRH: a history file, a checkpoint and what the restart run writes
+ONE_TRIAL_CASES += ("RG60R", "RGVRHR", "RGCPVRHR")
 CP_CASES += ("RGCPLY",)
 THOMPSON_CASES += ("RGCPLY",)
 for _case, _dt in (("RGIAUS15", "15.0"), ("RGIAUDT20", "1200.0")):
@@ -2134,12 +2166,35 @@ PARALLEL_CASES["RGTHAGP2"], CASES["RGTHAGP2"] = ("RGTHAG", 2), CASES["RGTHAG"]
 # RGSTR's output forms with convection_permitting; their intervals are whole steps of RGNMP's 720 s, not of RGCPNMP's 600 s
 STREAMS_CASES["RGCPSTR"], CASES["RGCPSTR"] = "RGCPNMP", CASES["RGCPNMP"]
 STREAMS_DT = {"RGCPSTR": 720}
+# the same forms on RGL's limited area, either suite. RGLB, RGCPLB: RGL and RGCPL with steps 0-10 and a restart phase, for prepare_streams
+for _case, _base, _long in (("RGLSTR", "RGLB", "RGL"), ("RGCPLSTR", "RGCPLB", "RGCPL")):
+    same_set_up(_base, _long)
+    LBC_CASES[_base], LBC_REFERENCE_TIME = LBC_CASES[_long], LBC_REFERENCE_TIME + (_base,)
+    FORECAST_RESTART_SECONDS[_base], RESTART_CASES[_base] = 54000, (32400,) * 3
+    STREAMS_CASES[_case], CASES[_case] = _base, CASES[_base]
+STREAM_FORMS = ("RGSTR", "RGSTRP4", "RGSTRP48", "RGCPSTR", "RGLSTR", "RGCPLSTR")
+# RGPOMP2's and RGPOPP2's streams (RGDG's fields with them) on 2,562 cells and on x5.30210. RGV48B, RGCPV48B: RGV48R and RGCPV48 with the published static file
+for _base, _long in (("RGV48B", "RGV48R"), ("RGCPV48B", "RGCPV48")):
+    same_set_up(_base, _long)
+    CASES[_base] = (*CASES["RGV48"][:2], OFF_STATIC)
+for _case, _base in {"RGPOM480": "RG480", "RGPOP480": "RGCP480", "RGPOMV48": "RGV48B", "RGPOPV48": "RGCPV48B"}.items():
+    POOL_RANK_CASES[_case] = STREAMS_CASES[_case] = _base
+    CASES[_case] = CASES[_base]
+    if _base in SWAP_GIB:
+        SWAP_GIB[_case] = SWAP_GIB[_base]
 # The baroclinic wave off NCAR's mesh: JW's package on 642 cells (icosahedron.py), with 26 and with 41 levels; the mountain wave with 41 levels
-JW_GRIDS = {"JW642": 642, "JW642L41": 642}
+JW_GRIDS = {"JW642": 642, "JW642L41": 642, "JW642DT": 642}
+TIME_STEP_CASES["JW642DT"] = "720.0"
 CASES.update({case: (*CASES["JW"][:2], f"x1.{cells}.grid.nc") for case, cells in JW_GRIDS.items()})
 CASES["MWNL41"] = CASES["MW"]
 SC_LEVEL_CASES.update({"JW642L41": 41, "MWNL41": 41})
-AXIS_CASES = (*START_CASES, "RGIAUS15", "RGIAUDT20", "RGCPTHAGS15", "RGCPTHAGDT20", "RGTHAGP2", "RGCPSTR", *JW_GRIDS, "MWNL41")
+# MW and SC on another plane: Y2 twice as many cells (the periodic mesh put beside itself), D2 twice the spacing and the diffusion length at the same step
+PLANE_CASES = {"MWY2": ("MW", 1), "MWD2": ("MW", 2), "SCY2": ("SC", 1), "SCD2": ("SC", 2)}
+for _case, (_base, _) in PLANE_CASES.items():
+    same_set_up(_case, _base)
+    if _base == "SC":
+        LONG_CASES[_case] = (900, 300)
+AXIS_CASES = (*START_CASES, "RG60R", "RGVRHR", "RGCPVRHR", "RGLSTR", "RGCPLSTR", "RGPOM480", "RGPOP480", "RGPOMV48", "RGPOPV48", *PLANE_CASES, "RGIAUS15", "RGIAUDT20", "RGCPTHAGS15", "RGCPTHAGDT20", "RGTHAGP2", "RGCPSTR", *JW_GRIDS, "MWNL41")
 
 
 def stage_rg(case, downloads, package):
@@ -2336,8 +2391,11 @@ def stage_rg(case, downloads, package):
             text = set_nml(set_nml(text, "config_ztop", f"{top:.1f}"), "config_hybrid_top_z", f"{top:.1f}")
         path.write_text(text)
     if case in START_CASES:
-        for name, keys in (("atmosphere", ("config_start_time",)), ("init_atmosphere", ("config_start_time", "config_stop_time"))):
+        for name, keys in (("atmosphere", ("config_start_time",)), ("init_atmosphere", ("config_start_time", "config_stop_time")),
+                           ("init_atmosphere" + SFC_SUFFIX, ("config_start_time",))):
             path = package / f"namelist.{name}"
+            if name.endswith(SFC_SUFFIX) and case not in SFC_CASES:
+                continue
             text = path.read_text()
             for key in keys:
                 text = set_nml(text, key, f"'{START_CASES[case]}'")
@@ -2424,6 +2482,15 @@ def stage_package(case, downloads, package):
     if case in SC_LEVEL_CASES:
         path = package / "namelist.init_atmosphere"
         path.write_text(set_nml(path.read_text(), "config_nvertlevels", str(SC_LEVEL_CASES[case])))
+    if case in PLANE_CASES:
+        scale = PLANE_CASES[case][1]
+        if scale == 1:
+            double_plane(package / mesh)
+        else:
+            scale_plane(package / mesh, scale)
+            path = package / "namelist.atmosphere"
+            text = path.read_text()
+            path.write_text(set_nml(text, "config_len_disp", str(float(Decimal(nml_value(text, "config_len_disp")) * scale))))
     if case in RAIN_CASES:
         scale = RAIN_SCALES.get(case, RAIN_SCALE)
         scale_plane(package / mesh, scale)
@@ -2450,6 +2517,52 @@ def scale_plane(path, factor):
                 data.variables[name][...] = data.variables[name][...] * factor
         for name in ("areaCell", "areaTriangle", "kiteAreasOnVertex"):
             data.variables[name][...] = data.variables[name][...] * factor**2
+
+
+def double_plane(path):
+    """Put a planar periodic mesh beside itself in y: twice the cells and the period, the same cells in each half."""
+    import netCDF4 as nc
+    import numpy as np
+
+    places = {"nCells": "Cell", "nEdges": "Edge", "nVertices": "Vertex"}
+    links = {f"{a}On{b}": (a[0].upper() + a[1:], b) for a, b in (
+        ("cells", "Cell"), ("edges", "Cell"), ("vertices", "Cell"), ("cells", "Edge"), ("vertices", "Edge"), ("edges", "Edge"), ("cells", "Vertex"), ("edges", "Vertex"))}
+    element = {"Cells": "Cell", "Edges": "Edge", "Vertices": "Vertex"}
+    old = path.with_name(path.name + ".one")
+    path.rename(old)
+    with nc.Dataset(old) as one, nc.Dataset(path, "w", format=one.data_model) as two:
+        one.set_auto_maskandscale(False)
+        two.set_auto_maskandscale(False)
+        if one.on_a_sphere.strip() != "NO":
+            raise ValueError(f"{path} is not a planar mesh")
+        y = {name: one.variables[f"y{name}"][:] for name in places.values()}
+        rows = np.unique(np.round(y["Cell"], 3))
+        period = len(rows) * (rows[-1] - rows[0]) / (len(rows) - 1)
+        two.setncatts({k: one.getncattr(k) * (2 if k == "y_period" else 1) for k in one.ncattrs()})
+        for name, size in one.dimensions.items():
+            two.createDimension(name, None if size.isunlimited() else len(size) * (2 if name in places else 1))
+        for name, source in one.variables.items():
+            target = two.createVariable(name, source.dtype, source.dimensions)
+            target.setncatts({k: source.getncattr(k) for k in source.ncattrs()})
+            value = source[...]
+            axis = [n for n, d in enumerate(source.dimensions) if d in places]
+            if not axis:
+                target[...] = value
+                continue
+            both = [value, value]
+            if name in links:
+                to, owner = links[name]
+                to = element[to]
+                count = len(y[to])
+                step = y[to][np.maximum(value, 1) - 1] - y[owner][:, None]  # more than half a period away: across the seam
+                across = np.where(step > period / 2, -1, np.where(step < -period / 2, 1, 0))
+                both = [np.where(value > 0, value + (half + across) % 2 * count, value) for half in (0, 1)]
+            elif name.startswith("indexTo"):
+                both = [value, value + len(value)]
+            elif name in ("yCell", "yEdge", "yVertex"):
+                both = [value, value + period]
+            target[...] = np.concatenate(both, axis=axis[0])
+    old.unlink()
 
 
 def make_rain(path):
@@ -2698,7 +2811,7 @@ def stage_set(case, trial, plan, base, evidence):
 
 def prepare_streams(case, trial):
     """The base case's trial with the phases init, streams (a cold start) and restart, both with ci/rgstr's streams."""
-    forms = case in ("RGSTR", "RGSTRP4", "RGSTRP48", "RGCPSTR")
+    forms = case in STREAM_FORMS
     source = Path(__file__).resolve().parent / (
         "rgstr" if forms else "rgf" if case in FIELD_CASES else "rgpop4" if case in POOL_RANK_CASES else "rgpo" if case.startswith("RGPO") else "rgnmo")
     plan = json.loads((trial / "plan.json").read_text())
@@ -2723,10 +2836,21 @@ def prepare_streams(case, trial):
         path.unlink()
     name = expand(plan["restart_template"], checkpoint)
     (trial / RESTART_PHASE / name).symlink_to(Path("..") / STREAMS_PHASE / name)
+    boundaries = re.search(r'<immutable_stream name="lbc_in".*?/>\n', (package / "streams.atmosphere").read_text(), re.S) if plan.get("lbc") else None
     for path in source.glob("stream*"):
         shutil.copyfile(path, package / path.name)
         for phase in (STREAMS_PHASE, RESTART_PHASE):
             shutil.copyfile(path, trial / phase / path.name)
+    if boundaries:  # the limited area's own init file and lbc_in, which a restart run reads from the forecast's start on
+        for directory in (package, trial / STREAMS_PHASE, trial / RESTART_PHASE):
+            path = directory / "streams.atmosphere"
+            entry = boundaries[0]
+            if directory.name == RESTART_PHASE:
+                entry = entry.replace("/>", f' reference_time="{stamp_of(start)}" />')
+            text, found = re.subn(r"x1\.10242\.init\.nc", plan["init_file"], path.read_text())
+            if found != 1 or text.count("</streams>") != 1:
+                raise ValueError(f"{case}: ci/rgstr's streams are not as expected")
+            path.write_text(text.replace("</streams>", f"{entry}</streams>"))
     if not forms:
         for directory in (package, trial / STREAMS_PHASE, trial / RESTART_PHASE):
             path = directory / "streams.atmosphere"
@@ -2745,7 +2869,7 @@ def prepare_streams(case, trial):
             text = set_nml(text, "config_start_time", f"'{stamp_of(checkpoint)}'")
         nml.write_text(text)
     plan.update(case=case, base_case=STREAMS_CASES[case],
-                phases=(["tables"] if plan.get("thompson_tables") else []) + ["init", STREAMS_PHASE] + (
+                phases=(["tables"] if plan.get("thompson_tables") else []) + ["init"] + ([LBC_PHASE] if boundaries else []) + [STREAMS_PHASE] + (
                     [RESTART_PHASE] if case not in STREAMS_COLD else []),
                 allow_errors=[STREAMS_PHASE, RESTART_PHASE] if forms else [], input_restart=name,
                 steps_per_run=STREAMS_STEPS)
@@ -2858,7 +2982,7 @@ def validate_streams(trial):
             if not_finite:
                 raise ValueError(f"{case}: not finite: {not_finite}")
         return
-    if not case.startswith(("RGSTR", "RGCPSTR")):
+    if case not in STREAM_FORMS:
         constant = []
         for phase, stamp in ((STREAMS_PHASE, "00.00"), (RESTART_PHASE, "02.24")):
             with nc.Dataset(trial / phase / f"noahmp.2026-10-12_{stamp}.00.nc") as data:
@@ -3395,7 +3519,7 @@ def before_phase(trial, phase):
         make_rain(trial / "init" / plan["init_file"])
     if plan["case"] in ZERO_AEROSOL and phases.index(phase) == phases.index("init") + 1:
         zero_field(trial / "init" / plan["init_file"], ZERO_AEROSOL[plan["case"]])
-    if phase == RESTART_PHASE and plan["case"] in ("RGSTR", "RGSTRP4", "RGCPSTR"):
+    if phase == RESTART_PHASE and plan["case"] in STREAM_FORMS and plan["case"] != "RGSTRP48":
         # the restart run in a directory that holds every file of the first run
         for path in sorted((trial / STREAMS_PHASE).iterdir()):
             if path.is_file() and not path.is_symlink() and not (trial / phase / path.name).exists() and (
