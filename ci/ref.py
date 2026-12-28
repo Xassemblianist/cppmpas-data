@@ -366,6 +366,7 @@ def main():
                     trial_path / phase, build / "bin" / f"{core}_model", ranks,
                     phase in json.loads((trial_path / "plan.json").read_text()).get("allow_errors", []),
                     0 if core == "init_atmosphere" else phase_steps(json.loads((trial_path / "plan.json").read_text()), phase))
+                cases.after_phase(trial_path, phase)
             cases.validate(trial_path)
 
         if len(trials) == 2:

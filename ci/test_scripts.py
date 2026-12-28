@@ -649,7 +649,30 @@ class Scripts(unittest.TestCase):
             self.assertEqual((forecast % dt, first % dt, forecast % first), (0, 0, 0), case)
             self.assertEqual(first + cases.RESTART_CASES.get(case, (0,))[0], forecast, case)
             self.assertGreaterEqual(forecast // dt, 12, case)
-            self.assertNotIn(case, cases.NO_STEPS_CASES)
+            self.assertEqual(case in cases.NO_STEPS_CASES, cases.off_one_phase(base, kind), case)
+            if cases.off_one_phase(base, kind):
+                self.assertNotIn(case, cases.RESTART_CASES)
+                self.assertGreater((forecast // dt - 1) * dt, 1800, case)  # the second radiation call, at 30 minutes, is inside the run
+                self.assertFalse(set(cases.off_evidence(base, kind)) & cases.SUITE_EVIDENCE, case)
+
+    def test_kept_states(self):
+        """after_phase leaves the state after steps 1, 2 and 10 of a run that wrote all of them, and stops if one is missing."""
+        plan = {"bisection_template": cases.BISECTION_TEMPLATE, "state_steps": list(cases.OFF_STATES), "forecast_steps": 12, "dt_seconds": 360}
+        (self.path / "plan.json").write_text(json.dumps(plan))
+        run = self.path / "forecast"
+        run.mkdir()
+        (run / "namelist.atmosphere").write_text(f"    config_start_time = '{cases.stamp_of(START)}'\n")
+        name = lambda n: cases.expand(cases.BISECTION_TEMPLATE, START + timedelta(seconds=360 * n))
+        for n in range(13):
+            (run / name(n)).write_bytes(b"")
+        (run / name(5)).unlink()
+        with self.assertRaisesRegex(ValueError, "steps 0 to 12"):
+            cases.after_phase(self.path, "forecast")
+        self.assertEqual(len(list(run.glob("*.nc"))), 12)
+        (run / name(5)).write_bytes(b"")
+        cases.after_phase(self.path, "init")
+        cases.after_phase(self.path, "forecast")
+        self.assertEqual(sorted(p.name for p in run.glob("*.nc")), [name(n) for n in cases.OFF_STATES])
 
     def test_off_mesh_evidence(self):
         """What validate_set takes as evidence for a case of OFF_CASES, and what it refuses."""

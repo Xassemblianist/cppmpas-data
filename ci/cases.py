@@ -1698,12 +1698,15 @@ for _base in ("RGCDBK", "RGCPCDBK"):
 
 
 # ---- One option set off the mesh it ran on (ci/rgmesh/README.md) ----------------------------------------------------------
-# <case><kind>: the option set of the one-rank case <case> on another kind of mesh, short: steps 0-10, 12 steps with a checkpoint at the
-# end, and what shows that the option acted (OFF_EVIDENCE, stage_set). The package, mesh and step are those of the case OFF_KINDS names.
-# With a restart run (6 steps from step 6) where that costs under a quarter more and <case> has one: not at 60 km.
+# <case><kind>: the option set of the one-rank case <case> on another kind of mesh, short. The package, mesh and step are those of the case
+# OFF_KINDS names. OFF_ONE_PHASE: one run of 12 steps, which also writes the state after steps 1, 2 and 10 (OFF_STATES), with the usual files
+# at its end; no step runs twice. The others: steps 0-10, the phase `suite` (off_evidence, stage_set), 12 steps, and a restart run of 6 steps
+# from step 6 if <case> has one.
 OFF_KINDS = {"M60": "RG60", "M120": "RG120", "MV": "RGV48", "ML": "RGL", "ML60": "RGL60", "M240": "RG"}
 OFF_DT = {"M60": 360, "M120": 720, "MV": 240, "ML": 720, "ML60": 360, "M240": 600}
-OFF_RESTART = ("M120", "MV", "ML")
+OFF_ONE_PHASE = ("M60", "M120", "ML60")
+OFF_ALL_PHASES = ("RGCPNMPM120",)  # run before OFF_ONE_PHASE had its kind
+OFF_STATES = (1, 2, 10)
 OFF_CASES = {f"{base}{kind}": (base, kind) for kind, bases in {
     "M60": ("RGNMP",),
     "M120": ("RGCPNMP",),
@@ -1711,6 +1714,10 @@ OFF_CASES = {f"{base}{kind}": (base, kind) for kind, bases in {
     "ML": ("RGRE", "RGCPRRE"),
 }.items() for base in bases}
 OFF_SURFACE = 3600  # s between the surface files: RGSST's six-hourly files under hourly names, so that a short run reads the next one
+
+
+def off_one_phase(base, kind):
+    return kind in OFF_ONE_PHASE and f"{base}{kind}" not in OFF_ALL_PHASES
 
 
 def off_lengths(base, kind):
@@ -1729,12 +1736,23 @@ def off_lengths(base, kind):
     else:
         steps = 12
     # CAM's absorptivities are not in the restart file: MPAS restarts at their six-hourly times only
-    restart = kind in OFF_RESTART and base in RESTART_CASES and base not in CAM_CASES
+    restart = not off_one_phase(base, kind) and base in RESTART_CASES and base not in CAM_CASES
     return steps, 6 if restart else None
 
 
 def off_evidence(base, kind):
-    """What must show that the option acted (validate_set)."""
+    """What must show that the option acted (validate_set). One phase: the fields alone; where no field tells, "reference": the same option set
+    at 240 km, against the suite's own options (ci/rgsets48's phase `suite`)."""
+    if off_one_phase(base, kind):
+        if base in ("RGOSSNO", "RGCPOSSNO", "RGOFF", "RGCPOFF"):
+            return ("snoalb",)
+        if base == "RGURB":
+            return ("urban", "reference")
+        return tuple(name for name in all_evidence(base, kind) if name not in SUITE_EVIDENCE) or ("reference",)
+    return all_evidence(base, kind)
+
+
+def all_evidence(base, kind):
     if base in SOUNDING_CASES:
         return ("sounding",)
     if base == "RGNMIC":
@@ -1785,8 +1803,10 @@ for _case, (_base, _kind) in OFF_CASES.items():
         CP_CASES += (_case,)
     if _base in THOMPSON_CASES:
         THOMPSON_CASES += (_case,)
-    if _case in NO_STEPS_CASES:
+    if _case in NO_STEPS_CASES and not off_one_phase(_base, _kind):
         NO_STEPS_CASES = tuple(case for case in NO_STEPS_CASES if case != _case)
+    elif _case not in NO_STEPS_CASES and off_one_phase(_base, _kind):
+        NO_STEPS_CASES += (_case,)
     for _table in (OPTION_CASES, CAM_CASES, MYNN_CASES, NOAHMP_CASES, UGWP_CASES, IAU_CASES, DYN_CASES, SOUNDING_CASES, SOUNDING_DIRS):
         if _base in _table:
             _table[_case] = _table[_base]
@@ -1806,7 +1826,7 @@ for _case, (_base, _kind) in OFF_CASES.items():
         INTERVAL_CASES[_case] = _options
     SWAP_GIB[_case] = max(SWAP_GIB.get(_case, 0), 48 if _kind == "M60" else 16)
     if _kind in ("M60", "MV"):
-        # one trial a job. 60 km: 32 steps of 200 s (Intel) to 372 s (AMD) in double precision; x5.30210: an hour of static phase a trial.
+        # one trial a job. 60 km: 12 steps of 200 s (Intel) to 372 s (AMD) in double precision; x5.30210: an hour of static phase a trial.
         # GiB: RG60's and RG30's kind of files without the initdump, the inputs, the image
         ONE_TRIAL_CASES += (_case,)
         DISK_GIB[_case] = 40 if _kind == "M60" else 36
@@ -2930,7 +2950,9 @@ def prepare_one(case, downloads, build, trial):
         plan.update(phases=[phase for phase in plan_phases(plan) if phase != "steps"])
         for key in ("bisection_steps", "bisection_template", "bisection_fields", "initdump_template",
                     "initdump_fields"):
-            del plan[key]
+            plan.pop(key, None)
+    if case in OFF_CASES and off_one_phase(*OFF_CASES[case]):
+        plan.update(state_steps=list(OFF_STATES), bisection_template=BISECTION_TEMPLATE, bisection_fields=[*BISECTION_FIELDS, "scalars"])
 
     restart_run = plan.get("restart_run")
     for phase, seconds in (("steps", STEPS * dt), ("forecast", forecast_seconds),
@@ -2996,6 +3018,8 @@ def prepare_one(case, downloads, build, trial):
                 stream(root, "output").set("output_interval", duration(history_seconds))
             if case in OFF_CASES:
                 stream(root, "diagnostics").set("output_interval", duration(forecast_seconds))
+            if "state_steps" in plan:
+                add_bisection(root, dt)
             if case in SHORT_CASES:
                 stream(root, "diagnostics").set("output_interval", duration(forecast_seconds))
                 add_stream(root, "fin", FIN_FIELDS, duration(forecast_seconds))
@@ -3019,14 +3043,7 @@ def prepare_one(case, downloads, build, trial):
                 if (isinstance(item.tag, str) and item.get("name") != "restart"
                         and "output" in item.get("type", "").split(";")):
                     item.set("output_interval", "none")
-            bisection = ET.SubElement(root, "stream", {
-                "name": "bisection", "type": "output", "filename_template": BISECTION_TEMPLATE,
-                "filename_interval": "output_interval", "output_interval": duration(dt),
-                "precision": STREAM_PRECISION,
-            })
-            for field in BISECTION_FIELDS:
-                ET.SubElement(bisection, "var", {"name": field})
-            ET.SubElement(bisection, "var_array", {"name": "scalars"})
+            add_bisection(root, dt)
             if case in OFF_CASES:
                 tree.write(run / "streams.atmosphere", encoding="unicode")
                 continue
@@ -3049,6 +3066,33 @@ def add_stream(root, name, fields, every):
                                           "filename_interval": "output_interval", "output_interval": every})
     for field in ("xtime", *fields):
         ET.SubElement(item, "var_array" if field == "scalars" else "var", {"name": field})
+
+
+def add_bisection(root, dt):
+    """The state after every step."""
+    bisection = ET.SubElement(root, "stream", {
+        "name": "bisection", "type": "output", "filename_template": BISECTION_TEMPLATE,
+        "filename_interval": "output_interval", "output_interval": duration(dt),
+        "precision": STREAM_PRECISION,
+    })
+    for field in BISECTION_FIELDS:
+        ET.SubElement(bisection, "var", {"name": field})
+    ET.SubElement(bisection, "var_array", {"name": "scalars"})
+
+
+def after_phase(trial, phase):
+    """An OFF_ONE_PHASE case keeps the state after the steps of plan["state_steps"]: MPAS's streams have one interval, so it wrote every step."""
+    plan = json.loads((trial / "plan.json").read_text())
+    if phase != "forecast" or "state_steps" not in plan:
+        return
+    start = datetime.strptime(nml_value((trial / phase / "namelist.atmosphere").read_text(), "config_start_time"), "%Y-%m-%d_%H:%M:%S")
+    names = [expand(plan["bisection_template"], start + timedelta(seconds=n * plan["dt_seconds"])) for n in range(plan["forecast_steps"] + 1)]
+    found = [path.name for path in files_at(trial / phase, plan["bisection_template"])]
+    if found != names:
+        raise ValueError(f"{phase}/ wrote {found}, expected the state of steps 0 to {plan['forecast_steps']}")
+    for n, name in enumerate(names):
+        if n not in plan["state_steps"]:
+            (trial / phase / name).unlink()
 
 
 def stage_lbc(case, trial, package, init_file, atm_text, package_streams, forecast_seconds):
@@ -3380,6 +3424,13 @@ def validate_set(trial, plan):
         print(f"{case}: columns whose snoalb is not the init file's: {changed}", flush=True)
         if not changed:
             raise ValueError(f"{case}: snoalb is the init file's")
+    if "urban" in evidence:
+        cells = int((read(trial / "init" / plan["init_file"], "ivgtyp") == 13).sum())  # MODIS's urban category
+        print(f"{case}: urban cells: {cells}", flush=True)
+        if not cells:
+            raise ValueError(f"{case}: no urban cell")
+    if "reference" in evidence:
+        print(f"{case}: that the option acts is shown at 240 km only, by the case of {OFF_CASES[case][0]} in ci/rgsets48", flush=True)
     if "green" in evidence:
         # the values are the day's, so the alarm changes no field before midnight: MPAS's log says that it rang
         found = sum(path.read_text(errors="replace").count(GREEN_LINE) for path in (trial / "forecast").glob("log.atmosphere.*.out"))
@@ -3598,6 +3649,10 @@ def validate(trial):
             raise ValueError(f"steps/{plan['initdump_template']} lacks {missing}")
 
     forecast = trial / "forecast"
+    if "state_steps" in plan:
+        states = files_at(forecast, plan["bisection_template"])
+        if offsets(states, start) != [timedelta(seconds=n * dt) for n in plan["state_steps"]] or len(states) != len(plan["state_steps"]):
+            raise ValueError(f"forecast/ {[p.name for p in states]} do not hold the state after steps {plan['state_steps']}")
     history = files_at(forecast, plan["history_template"])
     every = plan["history_interval_seconds"]
     if offsets(history, start) != [timedelta(seconds=s) for s in range(0, plan["forecast_seconds"] + 1, every)]:
