@@ -21,7 +21,7 @@ on:
       groups:
         description: JSON list of the groups that need the drivers
         type: string
-        default: '["small", "limits", "u", "zb", "zb12", "tasks"]'
+        default: '["small", "decomp", "levels", "limits", "u", "zb", "zb12", "tasks"]'
       init_groups:
         description: JSON list of the groups of init_atmosphere_model, init- and the cases
         type: string
