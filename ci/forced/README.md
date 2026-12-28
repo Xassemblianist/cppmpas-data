@@ -1,0 +1,23 @@
+# The paths that only a fine mesh reaches, run small (has not run on GitHub)
+
+Workflow `forced`. MPAS is built again from the pinned sources; the job stops unless its three executables are the published ones byte for byte,
+so its libraries hold the same objects. Small drivers call those objects, and CPPMPAS's `tests/forced`, compiled from the commit given, reads and
+writes the same data. No mesh is needed: a value follows from its global number (`pattern.h`), so a value in the wrong place is wrong. Nothing is
+published; each job leaves `result.tsv` (status, seconds, peak GiB of all processes) and `log.txt` as an artifact.
+
+| Group | What runs in MPAS 8.4.2 | Compared with |
+| --- | --- | --- |
+| `u`, `zb`, `zb12` | `MPAS_io_put_var` / `get_var` (`mpas_io.F`) through SMIOL, one I/O task, on 1, 4 and 48 ranks: u (55 levels) and zb (56 x 2) of 3,072,000, 7,864,320 and 12,288,000 edges (24, 15, 12 km) | the pattern; each file with NetCDF-C (`verify.c`); CPPMPAS reads MPAS's files and MPAS reads CPPMPAS's |
+| `limits` | the same with L-1, L, L+1 and 2L+1 edges, L the most that one piece of INT_MAX bytes holds (`smiol.c`, `write_chunk_pnetcdf`, `read_chunk_pnetcdf`) | the pattern |
+| `tasks` | zb at 15 and 12 km with every rank an I/O task, MPAS's default | the pattern. Where a task's part does not fit an `int` (`smiol_utils.c:212-222, 239-263`) the outcome is recorded, not judged |
+| `small` | `atm_advance_scalars_work` (`mpas_atm_time_integration.F:4671-4939`) with 6 and 8 scalars at 15 and 12 km; fields around SMIOL's 128 MiB buffer; 140 records of 64 MiB | the same case at low edges, and CPPMPAS's routine bit for bit; the pattern |
+| `init-CASE-CASE` | the published `init_atmosphere_model` with the case's inputs on 1, 4 and 48 ranks: the initial file and, where the case has them, the boundary and surface files | one rank's files, every variable bit for bit; not the attributes |
+
+**Broken on purpose.** `limits`: SMIOL that does not move on in the buffer between pieces must be right with L and wrong with L+1, reading and
+writing. `small`: CPPMPAS with 32-bit array offsets must fail. `init-*`: one changed bit must be seen.
+
+**Not covered.** `u`, `zb`: the order of the elements is made up (every n-th edge, or equal ranges), not a mesh partition; one compute node.
+`small`: 60 edges at each place, not all, and not the monotonic transport. `init-*`: the static phase, and other cases than those named.
+
+Inputs: `cppmpas_commit`; for a commit that is not on CPPMPAS's main also `bundle` and `bundle_sha256`, as `ci/large/submit.sh` makes them.
+`SCALE=200 LAUNCH="mpirun --oversubscribe" python3 ci/forced/run.py u DRIVERS WORK` tries a group small, with drivers made by `drivers.sh`.
