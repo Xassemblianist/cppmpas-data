@@ -1177,6 +1177,10 @@ FINE_CASES = {"RGCPF10": (60, 12 * 3600, 5 * 3600, 3600), "RGCPF08": (45, 12 * 3
               "RGLT0375": (20, 6 * 3600, 9000, 1800), "RGCPF0375": (20, 6 * 3600, 9000, 1800),
               "RGLT0375N": (20, 6 * 3600, 9000, 1800), "RGCPF0375N": (20, 6 * 3600, 9000, 1800),
               "RGCPF15": (90, 12 * 3600, 5 * 3600, 3600), "RGCPF30": (180, 12 * 3600, 5 * 3600, 3600),
+              # the ends of the ranges (ci/rgend/README.md)
+              "RGCPF0276": (15, 3600, 1500, 2100), **{f"{suite}C": (720, 6 * 3600, 3 * 3600, 3600) for suite in ("RGLT", "RGCPT")},
+              **{f"{suite}CS15": (15, 3600, 1500, 2100) for suite in ("RGLT", "RGCPT")},
+              **{f"{suite}W": (240, 2 * 3600, 3600, 3600) for suite in ("RGLT", "RGCPT")},
               # RGCPF10's mesh with other call intervals (INTERVAL_CASES): 03:06 to 06:00 in 174 steps
               "RGCPIVF": (60, 6 * 3600, 11160, 5220)}
 FINE_LEVELS = {"RGCPF06L80": 80}  # RGCPF06 with other vertical levels to its 30 km (ci/rgnl/README.md)
@@ -1195,6 +1199,7 @@ RESTART_CASES.update({case: (forecast - first, every, forecast - first)
 RG_PACKAGES.update({case: ("rgcpf", "rgcpf.graph.info") for case in FINE_CASES})
 LBC_CASES.update({case: (21600, LBC_CASES["RGL"][1][:forecast // 21600 + 1])
                   for case, (_, forecast, _, _) in FINE_CASES.items()})
+LBC_CASES.update({case: (21600, LBC_CASES["RGL"][1][:2]) for case, (_, forecast, _, _) in FINE_CASES.items() if forecast < 21600})
 SWAP_GIB.update({case: SWAP_GIB["RGV48"] for case in FINE_CASES})
 
 # Kain-Fritsch on cells finer than RGKF's 240 km (ci/rgkf/README.md), where its closure time dx / wind leaves the 3600 s
@@ -1698,6 +1703,57 @@ for _base in ("RGCDBK", "RGCPCDBK"):
 
 
 # ---- One option set off the mesh it ran on (ci/rgmesh/README.md) ----------------------------------------------------------
+# ---- The ends of the suites' ranges that no run had reached (ci/rgend/README.md); none has run ----------------------------
+# <suite>LS: RGL's package on a circle of 240-km cells, the smallest region cut so far; S15: at 15 s. MPAS-Limited-Area gives the bytes pinned
+# here from x1.10242's static file on a workstation too, where it also gives those of RGL's published files
+END_RUNS = {720: (6 * 3600, 3 * 3600, 3 * 3600, 3 * 3600), 15: (3600, 1800, 1500, 2100)}  # forecast, history, checkpoint, restart run
+END_REGION = ("x1.10242.static.nc", "Name: rgls\nType: circle\nPoint: 40.0, 20.0\nradius: 1200000.0\n",
+              "3b93c4644a8698256606d136d01bed88655e1fe6072990d4a965a14902367692", "fc07a354092d6e1406a6684ef28b433d3cd78ac27a63f90523063d7ec24d6990")
+# <suite>VS: x1.10242 drawn towards the south pole by a conformal map (icosahedron.py): a global mesh with a meshDensity other than 1 and
+# 10,242 cells of 182 to 279 km. The phase `operators` makes its geometry, the surface is that of the nearest cells of x1.10242
+STRETCHED = {}  # case: the factor between the largest and the smallest scale is its square
+STRETCH, STRETCH_MESH, STRETCH_LENGTH = 1.1, "s11.10242", "181903.3"
+END_CASES = {}  # case: config_dt
+for _suite in ("RG", "RGCP"):
+    for _dt in (720, 15):
+        _tail = "" if _dt == 720 else f"S{_dt}"
+        for _case in (f"{_suite}LS{_tail}", f"{_suite}VS{_tail}"):
+            END_CASES[_case] = _dt
+            RG_CASES += (_case,)
+            LONG_CASES[_case], FORECAST_RESTART_SECONDS[_case] = END_RUNS[_dt][:2], END_RUNS[_dt][2]
+            RESTART_CASES[_case] = (END_RUNS[_dt][3],) * 3
+            if _suite == "RGCP":
+                CP_CASES += (_case,)
+                THOMPSON_CASES += (_case,)
+            PARALLEL_CASES[f"{_case}P4"] = (_case, 4)
+        _case = f"{_suite}LS{_tail}"
+        CASES[_case] = CASES[f"{_case}P4"] = (7, "x1.10242_static.tar.gz", "rgls.static.nc")
+        RG_PACKAGES[_case], LBC_CASES[_case] = ("rgl", "rgls.graph.info"), (21600, LBC_CASES["RGL"][1][:2])
+        REGION_CASES[_case], REGION_DT[_case] = END_REGION, f"{_dt}.0"
+        _case = f"{_suite}VS{_tail}"
+        CASES[_case] = CASES[f"{_case}P4"] = (7, "x1.10242_static.tar.gz", f"{STRETCH_MESH}.static.nc")
+        RG_PACKAGES[_case] = ("rg60", f"{STRETCH_MESH}.graph.info")
+        MESH_CASES[_case] = (STRETCH_MESH, f"{_dt}.0", STRETCH_LENGTH)
+        TINY_CASES[_case], STRETCHED[_case] = 10242, STRETCH
+        METIS_PARTITIONS[f"{_case}P4"] = METIS_DIR.parent / "rgend" / f"{STRETCH_MESH}.part.4"
+        # x5.30210 itself, RGV48R's and RGCPV48's package: 15 s to the step after the second radiation call, 720 s for 12 steps
+        _case = f"{_suite}V48S{_dt}"
+        END_CASES[_case] = _dt
+        CASES[_case], RG_PACKAGES[_case], SWAP_GIB[_case] = CASES["RGV48"], RG_PACKAGES["RGV48"], SWAP_GIB["RGV48"]
+        RG_CASES += (_case,)
+        STATIC_CASES += (_case,)
+        LONG_CASES[_case] = (12 * 720,) * 2 if _dt == 720 else (2100, 2100)
+        FORECAST_RESTART_SECONDS[_case] = LONG_CASES[_case][0]
+        if _suite == "RGCP":
+            CP_CASES += (_case,)
+            THOMPSON_CASES += (_case,)
+    # RGL60 and RGCPL60 on two ranks, one with all cells but one: the largest block a limited area can have
+    PARALLEL_CASES[f"{_suite}L60P2"], CASES[f"{_suite}L60P2"] = (f"{_suite}L60", 2), CASES[f"{_suite}L60"]
+    SIZED_PARTITIONS[f"{_suite}L60P2"], SWAP_GIB[f"{_suite}L60P2"] = (74553, 1), SWAP_GIB["RGL60"]
+# mesoscale_reference on a uniform fine region on several ranks: RGLT0375's 3.75 km at 20 s
+PARALLEL_CASES["RGLT0375P4"], CASES["RGLT0375P4"] = ("RGLT0375", 4), CASES["RGLT0375"]
+METIS_PARTITIONS["RGLT0375P4"], SWAP_GIB["RGLT0375P4"] = METIS_DIR / "rgcpf.graph.info.part.4", 16
+
 # <case><kind>: the option set of the one-rank case <case> on another kind of mesh, short. The package, mesh and step are those of the case
 # OFF_KINDS names. OFF_ONE_PHASE: one run of 12 steps, which also writes the state after steps 1, 2 and 10 (OFF_STATES), with the usual files
 # at its end; no step runs twice. The others: steps 0-10, the phase `suite` (off_evidence, stage_set), 12 steps, and a restart run of 6 steps
@@ -2038,6 +2094,11 @@ def region_facts(case, downloads, out):
         print(f"{case}: put the two SHA-256 into REGION_CASES (ci/cases.py), nCells into CPPMPAS's row of {case}")
 
 
+def tiny_source(case):
+    """The static file a TINY_CASES mesh takes its surface from."""
+    return "x1.10242.static.nc" if case in STRETCHED else TINY_SOURCE[1]
+
+
 def stage_rg(case, downloads, package):
     """RG cases: the static (or grid) file and its graph partition file from NCAR's archive, the met file, and the
     case's ci/ package directory."""
@@ -2051,13 +2112,13 @@ def stage_rg(case, downloads, package):
         with tarfile.open(downloads / archive, "r:gz") as source:
             for member in source.getmembers():
                 name = Path(member.name).name
-                if member.isfile() and name in ({mesh, graph} if case not in TINY_CASES else {TINY_SOURCE[1]}):
+                if member.isfile() and name in ({mesh, graph} if case not in TINY_CASES else {tiny_source(case)}):
                     with source.extractfile(member) as data, (package / flat_name(name)).open("xb") as out:
                         shutil.copyfileobj(data, out)
     if case in make_mesh.ROTATED:
         make_mesh.rotate_mesh(downloads / make_mesh.TOOLS_ARCHIVE, case, package / mesh)
     if case in TINY_CASES:
-        mesh = TINY_SOURCE[1]
+        mesh = tiny_source(case)
     if not (package / mesh).is_file():
         raise ValueError(f"{archive} lacks the static file {mesh}")
     shutil.copyfile(downloads / RG_MET[0], package / flat_name(met_name(case)))
@@ -2148,6 +2209,9 @@ def stage_rg(case, downloads, package):
             path.write_text(path.read_text().replace("x1.163842", name))
         path = package / "namelist.atmosphere"
         path.write_text(set_nml(set_nml(path.read_text(), "config_dt", dt), "config_len_disp", len_disp))
+    if case in END_CASES and case in STATIC_CASES:
+        path = package / "namelist.atmosphere"
+        path.write_text(set_nml(path.read_text(), "config_dt", f"{END_CASES[case]}.0"))
     if case in REGION_CASES:  # RGL's files under the region's name, the time step of its mesh, the boundaries to 06 UTC
         name = CASES[case][2].split(".")[0]
         for path in sorted([*package.glob("namelist.*"), *package.glob("streams.*")]):
@@ -2208,7 +2272,7 @@ def stage_rg(case, downloads, package):
                 else drop_nml(text, "config_len_disp"))
         path.write_text(set_nml(text, "config_run_duration", f"'{duration(forecast)}'"))
         path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
-        stop = datetime(2026, 10, 12) + timedelta(seconds=forecast)
+        stop = datetime(2026, 10, 12) + timedelta(seconds=max(forecast, 21600))  # the boundary files are 6 hours apart
         path.write_text(set_nml(path.read_text(), "config_stop_time", f"'{stamp_of(stop)}'"))
     if case in FINE_LEVELS:  # every init_atmosphere: the static fields, the initial state and the boundaries
         for path in sorted(package.glob("namelist.init_atmosphere*")):
@@ -2922,13 +2986,13 @@ def prepare_one(case, downloads, build, trial):
                                  "start_time": stamp_of(restart_start),
                                  "input_restart": expand(restart_template, restart_start)})
     if case in TINY_CASES:
-        name = f"x1.{TINY_CASES[case]}"
-        plan.update(phases=[OPERATORS_PHASE] + list(plan_phases(plan)), operators={"source": TINY_SOURCE[1], "output": f"{name}.jw.nc"})
+        name = MESH_CASES[case][0]
+        plan.update(phases=[OPERATORS_PHASE] + list(plan_phases(plan)), operators={"source": tiny_source(case), "output": f"{name}.jw.nc"})
         operators = trial / OPERATORS_PHASE
         operators.mkdir()
         for path in ("namelist.init_atmosphere", "streams.init_atmosphere"):
             (operators / path).write_text((CI_DIR / "rg12" / path).read_text().replace("x1.12.", f"{name}."))
-        icosahedron("grid", package / TINY_SOURCE[1], package / f"{name}.grid.nc", TINY_CASES[case])
+        icosahedron("grid", package / tiny_source(case), package / f"{name}.grid.nc", TINY_CASES[case], *([STRETCHED[case]] if case in STRETCHED else []))
         (operators / f"{name}.grid.nc").symlink_to(Path("..") / "package" / f"{name}.grid.nc")
     if case in LBC_CASES:
         phases = ["init", LBC_PHASE] + [p for p in plan_phases(plan) if p != "init"]

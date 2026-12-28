@@ -3,6 +3,8 @@
 """A spherical Voronoi mesh in MPAS's grid format (unit sphere) from cell centres.
     icosahedron.py grid STATIC GRID CELLS   12, 42, 162, 642: the first CELLS cells of an NCAR icosahedral mesh, a coarser mesh it was refined from.
                                             10 m^2 + 2 with an odd m > 1 (92, 252, ...): the edges between its first 12 cells cut into m parts
+    icosahedron.py grid STATIC GRID CELLS C the same cells drawn towards the south pole by the conformal map of the sphere whose scale at the two poles
+                                            differs by C^2, with the meshDensity (smallest scale / scale)^4
     icosahedron.py static STATIC JW OUT     the static file: geometry and operators from init_atmosphere's JW output on GRID, the surface from the nearest
                                             cells of STATIC (the same cells where the mesh is made of them)
     icosahedron.py check STATIC             the construction against NCAR's own geometry on all its cells"""
@@ -148,12 +150,26 @@ SURFACE = ("ter landmask ivgtyp isltyp snoalb soiltemp greenfrac shdmin shdmax a
            "oa1 oa2 oa3 oa4 ol1 ol2 ol3 ol4").split()
 
 
-def write_grid(static, out, count):
+def stretch(points, c):
+    """The points after the map that multiplies the distance from the south pole in the stereographic plane by 1 / c, and its scale there. Circles stay
+    circles, so the triangles of the mesh stay those of its cells."""
+    k = (c * c - 1) / (c * c + 1)
+    under = 1 - k * points[:, 2]
+    scale = np.sqrt(1 - k * k) / under
+    return unit(np.stack([points[:, 0] * scale, points[:, 1] * scale, (points[:, 2] - k) / under], 1)), scale
+
+
+def write_grid(static, out, count, factor=None):
     count = int(count)
     with nc.Dataset(static) as s:
         parts = round(((count - 2) / 10) ** 0.5)
         odd = parts > 1 and parts % 2 == 1 and 10 * parts ** 2 + 2 == count
-        m = build(cut(centres(s)[:12], parts) if odd else centres(s)[:count])
+        cells = cut(centres(s)[:12], parts) if odd else centres(s)[:count]
+        if factor:
+            cells, scale = stretch(cells, float(factor))
+        m = build(cells)
+        if factor:
+            m["meshDensity"] = (scale.min() / scale) ** 4
         if len(m["areaCell"]) != count or sorted(m["nEdgesOnCell"]) != [5] * 12 + [6] * (count - 12):
             raise ValueError(f"{count} cells from {static} are not an icosahedral mesh")
         with nc.Dataset(out, "w", format="NETCDF3_64BIT_OFFSET") as g:

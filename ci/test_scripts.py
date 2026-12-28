@@ -626,6 +626,38 @@ class Scripts(unittest.TestCase):
             self.assertEqual(case in cases.CP_CASES, not case.startswith("RGLT"), case)
             self.assertLessEqual(dt, 6.01 * spacing / 1000, case)
 
+    def test_range_ends(self):
+        """ci/rgend: every case has inputs, whole steps, a restart run that ends with the forecast, and the suite its name says."""
+        fine = [f"{suite}{tail}" for suite in ("RGLT", "RGCPT") for tail in ("C", "CS15", "W")] + ["RGCPF0276"]
+        inputs = (CI / "inputs.sh").read_text()
+        for case in (*cases.END_CASES, *fine):
+            dt = cases.END_CASES.get(case) or cases.FINE_CASES[case][0]
+            (forecast, _), first = cases.LONG_CASES[case], cases.FORECAST_RESTART_SECONDS[case]
+            self.assertEqual((forecast % dt, first % dt), (0, 0), case)
+            self.assertEqual(first + cases.RESTART_CASES.get(case, (0,))[0], forecast, case)
+            self.assertGreater(forecast - dt, 1800, case)  # the second radiation call is inside the run
+            self.assertEqual([case in t for t in (cases.CP_CASES, cases.THOMPSON_CASES)], [case.startswith("RGCP")] * 2, case)
+            self.assertRegex(inputs, rf"[ |]{case}[|)]")
+        for case in [f"{case}P4" for case in cases.END_CASES if "V48" not in case] + ["RGL60P2", "RGCPL60P2", "RGLT0375P4"]:
+            self.assertEqual(cases.PARALLEL_CASES[case], (case[:-2], int(case[-1])))
+            self.assertRegex(inputs, rf"[ |]{case}[|)]")
+        self.assertEqual(sum(cases.SIZED_PARTITIONS["RGL60P2"]), 74554)
+        part = [int(x) for x in cases.METIS_PARTITIONS["RGVSP4"].read_text().split()]
+        self.assertEqual([part.count(i) for i in range(5)], [2561, 2561, 2560, 2560, 0])
+
+    def test_stretch(self):
+        """The conformal map keeps the sphere, its scale is the ratio of the distances, and factor 1 changes nothing."""
+        sys.path.insert(0, str(CI / "rg12"))
+        import icosahedron
+        rng = np.random.default_rng(1)
+        points = icosahedron.unit(rng.normal(size=(200, 3)))
+        near = icosahedron.unit(points + 1e-5 * rng.normal(size=(200, 3)))
+        moved, scale = icosahedron.stretch(points, 1.1)
+        ratio = icosahedron.arc(moved, icosahedron.stretch(near, 1.1)[0]) / icosahedron.arc(points, near)
+        self.assertLess(np.abs(ratio / scale - 1).max(), 1e-4)
+        self.assertAlmostEqual(icosahedron.stretch(np.array([[0, 0, 1.0], [0, 0, -1.0]]), 1.1)[1].tolist()[0], 1.1)
+        self.assertLess(np.abs(icosahedron.stretch(points, 1)[0] - points).max(), 1e-15)
+
     def test_off_mesh(self):
         """OFF_CASES: the option lines are those of the one-rank case's own namelist, the lengths fit, the inputs are known."""
         def physics(text):
