@@ -668,6 +668,29 @@ class Scripts(unittest.TestCase):
             self.assertEqual(cases.FORECAST_RESTART_SECONDS[case] + cases.RESTART_CASES[case][0], cases.LONG_CASES[case][0], case)
         self.assertGreater(cases.FORECAST_RESTART_SECONDS["RGIAUDT20"], 21600)
 
+    def test_five_sided(self):
+        """ci/rgfive: both suites on the same four regions, pinned, 6 s of time step per km, a restart to the forecast's end inside the
+        boundary files; the parent's archive is pinned and comes with its own role. RGCPLP2 has RGLRP2's blocks."""
+        roles = [line.split("\t")[:2] for line in (CI / "upstream.tsv").read_text().splitlines() if line and line[0] != "#"]
+        pinned = {line.split()[1] for line in (CI / "upstream.sha256").read_text().splitlines() if line}
+        inputs = (CI / "inputs.sh").read_text()
+        self.assertEqual(len(cases.FIVE_CASES), 8)
+        for case, (km, _) in cases.FIVE_CASES.items():
+            archive, source, twin = cases.CASES[case][1], cases.REGION_CASES[case][0], case.replace("RGCPLF", "RGLF")
+            self.assertEqual((cases.REGION_CASES[case], cases.CASES[case]), (cases.REGION_CASES[twin], cases.CASES[twin]))
+            self.assertEqual((cases.REGION_DT[case], archive), (f"{6.0 * km}", source.replace(".static.nc", "_static.tar.gz")), case)
+            self.assertIn([f"RG{km}", archive], roles)
+            self.assertIn(archive, pinned)
+            self.assertRegex(inputs, rf"[ |]{case}[|)][^\n]*ids=\(RG RGL RG{km}\)")
+            for digest in cases.REGION_CASES[case][2:]:
+                self.assertRegex(digest, r"^[0-9a-f]{64}$")
+            (forecast, _), first, dt = cases.LONG_CASES[case], cases.FORECAST_RESTART_SECONDS[case], 6 * km
+            self.assertEqual((forecast % dt, first % dt, first + cases.RESTART_CASES[case][0]), (0, 0, forecast), case)
+            every, files = cases.LBC_CASES[case]
+            self.assertGreaterEqual(every * (len(files) - 1), forecast, case)
+            self.assertNotIn(case, cases.NO_STEPS_CASES)
+        self.assertEqual((cases.PARALLEL_CASES["RGCPLP2"], cases.SIZED_PARTITIONS["RGCPLP2"]), (("RGCPL", 2), cases.SIZED_PARTITIONS["RGLRP2"]))
+
     def test_deep_soil_year_end(self):
         """RGSSTYE*: one step lies less than half a step before midnight, where MPAS ends the year of the deep-soil temperature."""
         for case, dt in cases.YE_DT.items():

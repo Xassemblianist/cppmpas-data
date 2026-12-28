@@ -2164,6 +2164,9 @@ for _case, _dt in (("RGIAUS15", "15.0"), ("RGIAUDT20", "1200.0")):
     IAU_CASES[_case], INTERVAL_CASES[_case] = IAU_CASES["RGIAU"], (("config_dt", _dt),)
 GOCART_CASES += ("RGCPTHAGS15", "RGCPTHAGDT20")
 PARALLEL_CASES["RGTHAGP2"], CASES["RGTHAGP2"] = ("RGTHAG", 2), CASES["RGTHAG"]
+# RGCPL on RGLRP2's two blocks: convection_permitting on a limited area on 2 ranks
+SIZED_PARTITIONS["RGCPLP2"] = SIZED_PARTITIONS["RGLRP2"]
+PARALLEL_CASES["RGCPLP2"], CASES["RGCPLP2"] = ("RGCPL", 2), CASES["RGCPL"]
 # RGSTR's output forms with convection_permitting; their intervals are whole steps of RGNMP's 720 s, not of RGCPNMP's 600 s
 STREAMS_CASES["RGCPSTR"], CASES["RGCPSTR"] = "RGCPNMP", CASES["RGCPNMP"]
 STREAMS_DT = {"RGCPSTR": 720}
@@ -2195,7 +2198,32 @@ for _case, (_base, _) in PLANE_CASES.items():
     same_set_up(_case, _base)
     if _base == "SC":
         LONG_CASES[_case] = (900, 300)
-AXIS_CASES = (*START_CASES, "RG60R", "RGVRHR", "RGCPVRHR", "RGLSTR", "RGCPLSTR", "RGPOM480", "RGPOP480", "RGPOMV48", "RGPOPV48", *PLANE_CASES, "RGIAUS15", "RGIAUDT20", "RGCPTHAGS15", "RGCPTHAGDT20", "RGTHAGP2", "RGCPSTR", *JW_GRIDS, "MWNL41")
+# Limited areas around a five-sided cell of the 30- and 15-km meshes (ci/rgfive/README.md): RGL60's set-up with steps 0-10 and a restart phase.
+# The circles' centres: the five-sided cell with the most convection and the one with sea ice at the highest latitude. The two meshes have them at other
+# places. x1.2621442 is symmetric about the equator, where the region tool's search for the nearest cell never ends: centres a few km beside the cell
+FIVE_MESHES = {30: ("x1.655362", "180.0", 840000.0, {"": (26.565, -102.953), "I": (90.0, 0.0)}),
+               15: ("x1.2621442", "90.0", 420000.0, {"": (0.04, 58.33), "I": (-58.25, 90.07)})}
+FIVE_SUMS = {  # static file, graph file
+    "rglf30": ("503727e15a90e139431615a0698ce790cf2e282098836082d359d05ae896461b", "6be4827d38a9cc67dac29e64f7294399d2ae73af6dde8dc63375548c5726ff29"),
+    "rglf30i": ("00d34cdbfd47b77aabd388f4e7f17397fba016c0642bad655d7627c92956b4d5", "8ac233e81359e4702fb3dfc22ccc6e72ab7acc2252d6e4ecfbd02733b0a36ec9"),
+    "rglf15": ("609fc921af6643a424e4e5624ed72da61ed0e1255ef0f4ef20e53aed1f795e54", "6ac29d187908974c9d34f110e4bcdeb9f860e18eaf510cbd07f47f85f0dbb116"),
+    "rglf15i": ("4c2dd24a6b3e8cbcb3dafc4271f515862aa7f588d42a76df09a77c123bcbdea6", "9c6a8f784fed02663a304a845e2be956e52b9d25a3bc17b5671929420a0d8bb1")}
+FIVE_CASES = {}  # case: (km, place)
+for _km, (_mesh, _dt, _radius, _places) in FIVE_MESHES.items():
+    for _place, (_lat, _lon) in _places.items():
+        _name = f"rglf{_km}{_place.lower()}"
+        for _case in (f"RGLF{_km}{_place}", f"RGCPLF{_km}{_place}"):
+            FIVE_CASES[_case] = (_km, _place)
+            CASES[_case], RG_PACKAGES[_case] = (7, f"{_mesh}_static.tar.gz", f"{_name}.static.nc"), ("rgl", f"{_name}.graph.info")
+            REGION_CASES[_case] = (f"{_mesh}.static.nc", f"Name: {_name}\nType: circle\nPoint: {_lat}, {_lon}\nradius: {_radius}\n",
+                                   *FIVE_SUMS[_name])
+            REGION_DT[_case], LBC_CASES[_case], SWAP_GIB[_case] = _dt, LBC_CASES["RGL60"], SWAP_GIB["RGL60"]
+            LONG_CASES[_case], FORECAST_RESTART_SECONDS[_case], RESTART_CASES[_case] = (6 * 3600, 3600), 3 * 3600, (3 * 3600,) * 3
+            RG_CASES += (_case,)
+            if _case.startswith("RGCP"):
+                CP_CASES += (_case,)
+                THOMPSON_CASES += (_case,)
+AXIS_CASES = (*START_CASES, *FIVE_CASES, "RG60R", "RGVRHR", "RGCPVRHR", "RGLSTR", "RGCPLSTR", "RGPOM480", "RGPOP480", "RGPOMV48", "RGPOPV48", *PLANE_CASES, "RGIAUS15", "RGIAUDT20", "RGCPTHAGS15", "RGCPTHAGDT20", "RGTHAGP2", "RGCPLP2", "RGCPSTR", *JW_GRIDS, "MWNL41")
 
 
 def stage_rg(case, downloads, package):
