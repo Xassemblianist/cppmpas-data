@@ -162,6 +162,9 @@ class Digest(unittest.TestCase):
             path.write_bytes(whole[:size])
             with self.assertRaises(digest.Bad, msg=size):
                 clean(path)
+        path.write_bytes(whole[:-8])
+        with self.assertRaisesRegex(digest.Bad, "truncated"):  # from the header, before a value is read
+            clean(path)
         path.write_bytes(whole[:4] + b"\xff" * 8 + whole[12:])
         with self.assertRaisesRegex(digest.Bad, "unfinished"):
             clean(path)
@@ -408,6 +411,18 @@ class Pair(unittest.TestCase):
                     self.assertTrue(list((self.work / "failed" / "RG" / "mpas").rglob("history.*")))
                     self.assertEqual(bool(list((self.work / "failed" / "RG" / "cppmpas").rglob("*.nc"))), mode not in ("nothing", "refuse", "crash", "error"))
 
+    def test_sets(self):
+        """The direct comparison sees a missing and an extra file without the inventory's help"""
+        sides = [self.work / "x", self.work / "y"]
+        for side in sides:
+            side.mkdir()
+            write(side / "a.nc", ["t"], "p")
+        write(sides[1] / "b.nc", ["t"], "p")
+        x, y = ({p.name: p for p in side.iterdir()} for side in sides)
+        same = lambda a, b: nc_same.compare(a, b)
+        self.assertEqual(port.compare_files("forecast", x, y, same), (["forecast/b.nc: not in the reference"], 1))
+        self.assertEqual(port.compare_files("forecast", y, x, same), (["forecast/b.nc: missing"], 1))
+
     def test_timeout(self):
         self.assertEqual(self.run_one("sleep", deadline=4)["verdict"], "TIMEOUT")
 
@@ -487,6 +502,23 @@ class Pair(unittest.TestCase):
             do(wrong)
             with self.assertRaisesRegex(accept.Refused, text):
                 accept.judge([intel, wrong])
+        # AMD's result agrees with itself, but its MPAS wrote one other value: every other check passes
+        wrong = self.work / "wrong"
+        shutil.rmtree(wrong)
+        shutil.copytree(amd, wrong)
+        held = digest.load(wrong / "mpas.json.gz")
+        item = next(f for f in held["files"] if f["path"] == "diag.nc")
+        path = self.work / "diag.nc"
+        write(path, ["t"] * item["numrecs"], "p")
+        new = {**digest.entry(path), "phase": item["phase"], "path": item["path"]}
+        held = digest.manifest("RG", "dbl", 1, [(f["phase"], f["path"], {k: v for k, v in f.items() if k not in ("phase", "path")})
+                                               for f in (new if f is item else f for f in held["files"])])
+        digest.save(wrong / "mpas.json.gz", held)
+        edit("result.json", lambda r: r.update(manifest_sha256=held["sha256"], counts=held["counts"]))(wrong)
+        (wrong / "job.log").write_text(f"VERDICT RG double SAME {held['sha256']}\n")
+        accept.side(wrong)
+        with self.assertRaisesRegex(accept.Refused, "Intel and AMD differ: forecast/diag.nc"):
+            accept.judge([intel, wrong])
         (target / "amd" / "job.log").write_text("changed\n")
         with self.assertRaisesRegex(accept.Refused, "kept file"):
             accept.check(target)
