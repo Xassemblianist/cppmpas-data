@@ -324,7 +324,7 @@ class Scripts(unittest.TestCase):
         self.assertEqual(len(text.splitlines()), 4)
 
     def test_large_stops(self):
-        """A program that gets no stdin, one without CPU time, one without new files, one that the guard stops with its children."""
+        """A program that gets no stdin, one without CPU time, one without new files and nearly idle, one that is silent and busy and goes on, one that the guard stops with its children."""
         sys.path.insert(0, str(CI / "large"))
         import large
         run = lambda code, **more: large.execute(["bash", "-c", code], self.path, {}, self.path, "t", lambda: 0, **more)
@@ -342,7 +342,13 @@ class Scripts(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "CPU time"):
             run("sleep 60 & wait", times=(50, 0))
         with self.assertRaisesRegex(RuntimeError, "no new file for 4 s"):
-            run("while :; do :; done", times=(4, 0))
+            run(f"exec {sys.executable} -c 'import time\nwhile True:\n    e = time.process_time() + 0.15\n    while time.process_time() < e: pass\n    time.sleep(0.8)'",
+                times=(4, 0))
+        for name, value in (("BUSY", 0.3),):  # this machine may be loaded
+            self.addCleanup(setattr, large, name, getattr(large, name))
+            setattr(large, name, value)
+        run("timeout 9 bash -c 'while :; do :; done'; true", times=(3, 0))  # MPAS's start on one rank at 15 km: silent for long, but busy
+        self.assertIn("no new file for 3 s, longer than expected", (self.path / "session.log").read_text())
         stop = threading.Event()
         threading.Timer(1, stop.set).start()
         with self.assertRaises(large.Stopped):
@@ -406,7 +412,7 @@ class Scripts(unittest.TestCase):
         sys.path.insert(0, str(CI / "large"))
         import large
         self.assertEqual((large.SESSIONS["x15"][5], large.SESSIONS["x15"][3]), ("series", (1, 2)))
-        self.assertLess(max(large.forecast("x15", 120).values()), 19800 - 1800)
+        self.assertLess(max(large.forecast("x15", 120).values()), 24000 - 1800)
 
     def test_large_several_alone(self):
         """The programs on several ranks run one after another and beside nothing, FP32 last; x30i ends inside its limit."""
@@ -442,59 +448,66 @@ class Scripts(unittest.TestCase):
         self.assertNotIn("mpas_double1!", words)
 
     def test_large_parts(self):
-        """x442's plan: three parts, each with its digests, verdict and steps; the initial files are made once; a part that fails keeps none away."""
-        code, log = self.large_session("x480p", PACE="0.15", FAIL="x480cp/double4")
+        """x442b's plan: each part has its digests, verdict and steps; the initial files are made once; a part that fails keeps none away."""
+        code, log = self.large_session("x480pb", PACE="0.15", FAIL="x480cp/double4")
         self.assertEqual(code, 1, log)
         results = self.path / "results"
-        verdicts = [line.split(" session ")[1] for line in (results / "verdicts.txt").read_text().splitlines()]
-        self.assertEqual(verdicts, ["x480s: every file the same", "x480cp: not complete or different: cppmpas_double4, double4, mpas_double4",
-                                    "x480ml: every file the same"], log)
+        self.assertEqual(self.verdicts(), ["x480cp: not complete or different: cppmpas_double4, double4, mpas_double4", "x480ml: every file the same"], log)
         files = lambda part: {x.split()[0] for x in (results / part / "digests.txt").read_text().splitlines()}
         states = lambda run, steps: {f"{run}/state.{n}.nc" for n in range(steps + 1)}
         inits = {f"init_{f}/x1.2562.init.nc" for f in ("double", "single")}
-        self.assertEqual(files("x480s"), {"init_single/x1.2562.init.nc"} | states("single4", 2))
         self.assertEqual(files("x480ml"), inits | states("double4", 12) | states("single4", 12))
-        self.assertEqual(files("x480cp"), inits | states("double1", 3) | states("single1", 3) | states("double4", 1) | states("single4", 12))
-        order = self.order((results / "x480s" / "session.log").read_text())
-        self.assertEqual(order, [p + x for p in ("init_single", "mpas_single4", "cppmpas_single4") for x in "+-"])
-        self.assertEqual(log.count("init_single: ended with 0"), 2, log)  # session.log is printed once: x480s's
+        # the file that was being written when the run failed may be cut off: no digest of it
+        self.assertEqual(files("x480cp"), inits | states("double1", 3) | states("single1", 3) | states("double4", 0) | states("single4", 12))
+        self.assertEqual(log.count("init_single: ended with 0"), 1, log)
+        self.assertEqual(log.count("init_single: made before"), 1, log)
         self.assertEqual(len(list((self.path / "work" / "inits" / "x1.2562").glob("init_*/DONE"))), 2)
-        # the one rank of 15 km starts by itself, later, on the same machine
-        env = {**os.environ, "PATH": f"{self.path / 'bin'}:{os.environ['PATH']}", "GUARD_GIB": "", "PACE": "0.15"}
-        done = subprocess.run([sys.executable, str(CI / "large" / "large.py"), "session", "x480s1", str(self.path / "kit"), str(self.path / "work"), str(results)],
-                              capture_output=True, text=True, env=env, timeout=100)
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertIn("init_single: made before", done.stdout)
-        self.assertEqual(files("x480s1"), {"init_single/x1.2562.init.nc"} | states("single1", 1))
+
+    def test_large_parts_single(self):
+        """x442a's plan: 48 ranks, then one rank, one program at a time, FP32 only, from one initial file."""
+        code, log = self.large_session("x480pa", PACE="0.15")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(self.verdicts(), ["x480s: every file the same", "x480s1: every file the same"], log)
+        self.assertEqual(self.order(log), [p + x for p in ("init_single", "mpas_single4", "cppmpas_single4", "mpas_single1", "cppmpas_single1") for x in "+-"
+                                           ] [:6] + ["init_single+"] + [p + x for p in ("mpas_single1", "cppmpas_single1") for x in "+-"])
+        for part, run, steps in (("x480s", "single4", 2), ("x480s1", "single1", 1)):
+            files = {x.split()[0] for x in (self.path / "results" / part / "digests.txt").read_text().splitlines()}
+            self.assertEqual(files, {"init_single/x1.2562.init.nc", *(f"{run}/state.{n}.nc" for n in range(steps + 1))})
+
+    def verdicts(self):
+        return [line.split(" session ")[1] for line in (self.path / "results" / "verdicts.txt").read_text().splitlines()]
 
     def test_large_parts_guard(self):
         """The guard ends a part, also with one program running, and the next part goes on."""
-        code, log = self.large_session("x480p", "0.01", PACE="0.1")
+        code, log = self.large_session("x480pb", "0.01", PACE="0.1")
         self.assertEqual(code, 1, log)
-        verdicts = (self.path / "results" / "verdicts.txt").read_text().splitlines()
-        self.assertEqual([v.split(" session ")[1].split(":")[0] for v in verdicts], ["x480s", "x480cp", "x480ml"], log)
-        self.assertTrue(all("not complete" in v for v in verdicts))
-        self.assertEqual(log.count("is not run"), 3, log)
-        self.assertNotIn("atmosphere_model", subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout.replace(str(CI), ""))
+        self.assertEqual([v.split(":")[0] for v in self.verdicts()], ["x480cp", "x480ml"], log)
+        self.assertTrue(all("not complete" in v for v in self.verdicts()))
+        self.assertEqual(log.count("is not run"), 2, log)
+        # none of this session's programs is left; other tests and other users of this machine may run theirs
+        self.assertNotIn(str(self.path / "kit"), subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout)
 
     def test_large_parts_plan(self):
-        """What was agreed for x442: the order, the steps, the expected time under 5.7 h, 30 % more under 30 USD, the memory of the machine."""
+        """What was agreed for x442a and x442b: the order, the steps, 30 % over the expected time under 30 USD, the limits, the memory of the machine."""
         sys.path.insert(0, str(CI / "large"))
         self.addCleanup(sys.path.remove, str(CI / "large"))
         import large
-        self.assertEqual(large.PARTS["x442"], ("x15s", "x30cp", "x30ml"))
-        self.assertEqual([large.SESSIONS[p][3] for p in large.PARTS["x442"]], [(1, 2), (3, 12), (3, 12)])
-        self.assertEqual(sorted(f for _, f in large.early_of(large.PARTS["x442"])), ["double", "single"])
-        end = max(large.forecast_parts("x442", 60).values())
-        self.assertLess(end, 5.7 * 3600)
-        self.assertLess(1.3 * end / 3600 * 3.98, 30)
-        limit = int(re.search(r"x442\) limit=(\d+)", (CI / "large" / "run.sh").read_text())[1])
-        self.assertTrue(1.2 * end < limit < 1.3 * end + 600, (end, limit))
-        for part in large.PARTS["x442"]:
-            order = list(large.plan(part))
-            most = max(large.expected(part, p, 60)[0] for p in order)
-            pair = sum(sorted((large.expected(part, p, 60)[0] for p in order if p.endswith("1")), reverse=True)[:2])
-            self.assertLess(max(most, pair), large.SESSIONS[part][6] - 50, part)
+        self.assertEqual((large.PARTS["x442a"], large.PARTS["x442b"]), (("x15s", "x15s1"), ("x30cp", "x30ml")))
+        self.assertEqual([large.SESSIONS[p][3] for p in ("x15s", "x15s1", "x30cp", "x30ml")], [(1, 2), (1, 2), (3, 12), (3, 12)])
+        for session in ("x442a", "x442b"):
+            end = max(large.forecast_parts(session, 60).values())
+            self.assertLess(end, 5.7 * 3600)
+            self.assertLess(1.3 * end / 3600 * 3.98, 30)
+            limit = int(re.search(rf"{session}\) limit=(\d+)", (CI / "large" / "run.sh").read_text())[1])
+            self.assertTrue(1.2 * end < limit < 1.3 * end + 600, (session, end, limit))
+            for part in large.PARTS[session]:
+                order = list(large.plan(part))
+                most = max(large.expected(part, p, 60)[0] for p in order)
+                pair = sum(sorted((large.expected(part, p, 60)[0] for p in order if p.endswith("1")), reverse=True)[:2])
+                self.assertLess(most if part == "x15s1" else max(most, pair), large.SESSIONS[part][6] - 50, part)
+        # MPAS's start on one rank grows with the square of the cells: at least the 2,320 s that were not enough at 15 km; on 48 ranks it does not
+        self.assertGreater(large.expected("x15s1", "mpas_single1", 60)[1], 2320)
+        self.assertLess(large.expected("x15s", "mpas_single48", 60)[1], 200)
         # 30 minutes: the second radiation call is inside the 12 steps, not inside 3
         _, _, steps, _ = large.expected("x30ml", "mpas_double48", 60)
         self.assertEqual([i for i, x in enumerate(steps, 1) if x == steps[0]], [1, 11])
@@ -579,13 +592,21 @@ class Scripts(unittest.TestCase):
         for lasts, strike, limits, code, least, most in (("1.51", "", ("30", "0"), 0, 1, 15), ("45.52", "", ("4", "20"), 1, 3, 12), ("45.53", "1", ("4", "5"), 1, 8, 18)):
             begin = time.monotonic()
             done = shell("printf '%s\\n' a b | { read -r x; bash run.sh x480; c=$?; read -r x; echo \"left: $x\"; exit $c; }; c=$?; rm -r results/GUARD kit; exit $c",
-                         LASTS=lasts, STRIKE=strike, LIMIT_SECONDS=limits[0], GUARD_EXTRA_SECONDS=limits[1])
+                         LASTS=lasts, STRIKE=strike, LIMIT_SECONDS=limits[0], GUARD_EXTRA_SECONDS=limits[1], LOOK_SECONDS="1")
             took = time.monotonic() - begin
             self.assertEqual(done.returncode, code, done.stdout + done.stderr)
             self.assertTrue(least <= took <= most, (took, done.stdout))
             self.assertIn("left: b", done.stdout)
             self.assertEqual((machine / "results" / "stdin").read_text(), "")
-            self.assertEqual("s more\n" in done.stdout.split("the second timer")[-1], bool(strike), done.stdout)
+            self.assertEqual("s more were given\n" in done.stdout, bool(strike), done.stdout)
+        # the limit is moved while the session runs: later than its first end, and nonsense in the file changes nothing
+        begin = time.monotonic()
+        done = shell("(sleep 2; echo x > LIMIT_END; sleep 2; echo $(($(date +%s) + 7)) > LIMIT_END) & bash run.sh x480; c=$?; rm -r kit; exit $c",
+                     LASTS="45.54", LIMIT_SECONDS="6", LOOK_SECONDS="1")
+        took = time.monotonic() - begin
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertEqual(done.stdout.count("The limit is moved to"), 1, done.stdout)
+        self.assertTrue(10 <= took <= 22, (took, done.stdout))
         other = {"GenuineIntel": "AuthenticAMD", "AuthenticAMD": "GenuineIntel"}[re.search(r"vendor_id\s*: (\S+)", Path("/proc/cpuinfo").read_text())[1]]
         done = shell("bash run.sh x480", LASTS="1", REQUIRE_CPU_VENDOR=other)
         self.assertEqual(done.returncode, 3)

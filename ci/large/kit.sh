@@ -19,7 +19,7 @@ case $session in
     x480*) meshes=x1.2562 ranks=4 ;;
     x30|x30i) meshes=x1.655362 ranks=48 ;;
     x15) meshes=x1.2621442 ranks=48 ;;
-    x442) meshes="x1.2621442 x1.655362" ranks=48 ;;  # and x15s1
+    x442) meshes="x1.2621442 x1.655362" ranks=48 ;;  # the sessions x442a and x442b
     *) echo "Unknown session $session" >&2; exit 2 ;;
 esac
 mkdir -p "$out"; out=$(cd "$out" && pwd)
@@ -72,7 +72,7 @@ for mesh in $meshes; do
     in_image python3 /kit/repo/ci/large/large.py partition "/kit/inputs/$mesh.static.nc" "$ranks" "/kit/inputs/$mesh.graph.info.part.$ranks"
 done
 case $session in
-    x442|x480p|x480cp)  # convection_permitting: the tables of the Thompson scheme, made as ci/ref.py makes them; they must be the published references'
+    x442|x480p)  # convection_permitting: the tables of the Thompson scheme, made as ci/ref.py makes them; they must be the published references'
         in_image bash -euo pipefail -c '
             ulimit -s unlimited
             for flavour in double single; do

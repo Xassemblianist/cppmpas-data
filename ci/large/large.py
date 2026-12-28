@@ -6,6 +6,7 @@
     large.py preload KIT                       checks the preloaded libraries against the programs of MPAS
     large.py acted OUT FILE...                 what each scheme did in files of a published reference
 KIT holds mpas/{double,single}/{bin,tables}, cppmpas/{double,single}/{cppmpas,cppmpas_mpi}, thompson/{double,single}/ (convection_permitting), rrtmg/, libmvec_{double,single}.so, inputs/."""
+from collections import deque
 import json
 import os
 from pathlib import Path
@@ -32,7 +33,7 @@ SESSIONS = {
     "x30": ("x1.655362", "180.0", "30000.0", (3, 3), 48, "lanes", 420),
     "x30i": ("x1.655362", "180.0", "30000.0", (3, 3), 48, "lanes", 210),
     "x15": ("x1.2621442", "90.0", "15000.0", (1, 2), 48, "series", 760),
-    # the parts of x442, and x15s1 for itself
+    # the parts of x442a and x442b
     "x15s": ("x1.2621442", "90.0", "15000.0", (1, 2), 48, "several32", 430),
     "x15s1": ("x1.2621442", "90.0", "15000.0", (1, 2), 48, "one32", 430),
     "x30cp": ("x1.655362", "180.0", "30000.0", (3, 12), 48, "lanes", 430),
@@ -43,9 +44,9 @@ SESSIONS = {
     "x480ml": ("x1.2562", "1800.0", "480000.0", (3, 12), 4, "several", None)}
 CONVECTION_PERMITTING = ("x30cp", "x480cp")  # the others: mesoscale_reference
 # Sessions of several parts on one machine: each part has its own directory of results with its digests, and its verdict stands in verdicts.txt before
-# the next one begins. The guard stops a part, never the session. The parts share the initial files (mesh and precision); those that a later part
-# needs are made beside the first program, init_atmosphere_model of the first part, which holds one CPU of the machine for more than an hour.
-PARTS = {"x442": ("x15s", "x30cp", "x30ml"), "x15s1": ("x15s1",), "x480p": ("x480s", "x480cp", "x480ml"), "x480s1": ("x480s1",)}
+# the next one begins. The guard stops a part, never the session. The parts share the initial files (mesh and precision). One kit, x442, holds what
+# x442a and x442b need; x480pa and x480pb are their rehearsals, from the kit x480p.
+PARTS = {"x442a": ("x15s", "x15s1"), "x442b": ("x30cp", "x30ml"), "x480pa": ("x480s", "x480s1"), "x480pb": ("x480cp", "x480ml")}
 # The programs of a plan, the most valuable first: (program, what it waits for, what the guard may do to it). N: the ranks above.
 # "a:first" waits for a's first state file, "a" for a's end. The guard: None never stops it; "next" stops it, and it runs again alone
 # before those that wait for it; "last" the same, but after all others.
@@ -73,8 +74,11 @@ MEASURED = {
     "mpas_single1": (65.3, 228, (1070, 628, 530), 18), "cppmpas_single1": (43.9, 54, (779, 418, 419), 15),
     # CPPMPAS in FP32 on 48 ranks: an Intel Xeon 8480+ with 26 CPUs
     "mpas_single48": (90.5, 22, (41, 31, 31), 20), "cppmpas_single48": (55.9, 51, (67, 41, 40), 10)}
+# Seconds of MPAS's start on one rank at 30 km (of the 231 of its timer `initialize`, without read_ICs) that grow with the square of the cells: it keeps
+# its cells, edges and vertices in a hash table of 27,183 lists whatever the mesh (src/framework/mpas_hash.F). All of them, so not too few.
+LISTS = 198
 # convection_permitting against mesoscale_reference: memory (FP64, FP32) and time, and GiB a process of the Thompson scheme's tables (README.md)
-CP_MEMORY, CP_TABLES, CP_TIME = (1.13, 1.14), 0.35, 1.2
+CP_MEMORY, CP_TABLES, CP_TIME = (1.18, 1.15), 0.35, 1.2
 FIRST_GUESS = "rg-gfs-20261012T00.wps"
 # The state after every step, and what each scheme of the suite leaves
 NETCDF = threading.Lock()  # the library is not safe with threads
@@ -135,7 +139,10 @@ def expected(session, program, cpus=None):
         single = "single" in program
         memory = memory * CP_MEMORY[single] + CP_TABLES * (ranks if several else 1)
         slow *= CP_TIME
-    return max(memory, 0.3 * (ranks if several else 1)), row[1] * slow, [x * slow for x in steps], row[3] * slow
+    first = row[1] * slow
+    if program.startswith("mpas") and not several:
+        first += LISTS * (size - 1) * slow
+    return max(memory, 0.3 * (ranks if several else 1)), first, [x * slow for x in steps], row[3] * slow
 
 
 def forecast(session, cpus, struck=False, there=()):
@@ -162,28 +169,13 @@ def forecast(session, cpus, struck=False, there=()):
     return ends
 
 
-def early_of(parts):
-    """{precision: a part} of the initial files that later parts need on a mesh that the first part does not make them for."""
-    needs = lambda part: {(SESSIONS[part][0], p[5:]): part for p in plan(part) if p.startswith("init_")}
-    first, later = needs(parts[0]), {}
-    for part in parts[1:]:
-        for key, name in needs(part).items():
-            if key not in first:
-                later.setdefault(key, name)
-    return later
-
-
 def forecast_parts(name, cpus):
     """{part: expected seconds from the start of the session to its end}, without unpacking and the last comparison of each part."""
-    ends, now, made = {}, 0.0, {}
-    early = {key: expected(part, f"init_{key[1]}", cpus)[1] for key, part in early_of(PARTS[name]).items()}
+    ends, now, made = {}, 0.0, set()
     for part in PARTS[name]:
-        mesh = SESSIONS[part][0]
-        flavours = [p[5:] for p in plan(part) if p.startswith("init_")]
-        now = max([now, *(early[mesh, f] for f in flavours if (mesh, f) in early)])
-        there = [f for f in flavours if (mesh, f) in early or (mesh, f) in made]
-        now += max(forecast(part, cpus, there=there).values())
-        made.update({(mesh, f): True for f in flavours})
+        inits = {(SESSIONS[part][0], p[5:]) for p in plan(part) if p.startswith("init_")}
+        now += max(forecast(part, cpus, there=[f for _, f in inits & made]).values())
+        made |= inits
         ends[part] = now
     return ends
 
@@ -266,9 +258,11 @@ class Stopped(Exception):
     """By the memory guard."""
 
 
-# A program is stalled: no new state file for the longer of STALL_SECONDS and STALL_FACTOR times the expected time, or less than 5 % of one CPU for
-# STALL_SECONDS (a hung rank of MPI spins, so the first is needed; a program that waits for the disk or for nothing uses no CPU)
-STALL_SECONDS, STALL_FACTOR = 600, 2.5
+# What stops a program that hangs. SILENT: no new state file for the longer of STALL_SECONDS and STALL_FACTOR times the expected time (the start has its
+# own), and in the last STALL_SECONDS less than half of one CPU: a program that keeps a core busy goes on, however long it is silent, until the session's
+# limit. IDLE: less than 5 % of one CPU for STALL_SECONDS. A hung rank of MPI spins: only the session's limit, or a hand (README.md), ends that.
+STALL_SECONDS, STALL_FACTOR = 600, 3
+BUSY, IDLE = 0.5, 0.05
 
 
 def execute(command, directory, env, results, label, progress, times=(0, 0), stop=None, mark=lambda count: None):
@@ -277,7 +271,7 @@ def execute(command, directory, env, results, label, progress, times=(0, 0), sto
     the first file and between two. stop: an event of the guard. mark(count) is called after each new file."""
     began = last = time.monotonic()
     seen, highest, between, reason = 0, (0, 0), [], None
-    busy = (began, 0)
+    looks, told = deque([(began, 0)]), False  # CPU seconds in the last STALL_SECONDS
     with (directory / f"{label}.out").open("wb") as out:
         # never the caller's stdin: mpiexec reads it, and with it the rest of a `while read` loop or of a script that is piped to a shell
         process = subprocess.Popen(command, cwd=directory, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
@@ -291,17 +285,25 @@ def execute(command, directory, env, results, label, progress, times=(0, 0), sto
                 say(results, f"{label}: {count} of the marks, {(now - last) / (count - seen):.1f} s each, "
                              f"{now_kib / 2 ** 20:.2f} GiB resident")
                 between += [round((now - last) / (count - seen), 1)] * (count - max(seen, 1))
-                seen, last = count, now
+                seen, last, told = count, now, False
                 mark(count)
             allowed = max(STALL_SECONDS, STALL_FACTOR * times[seen > 0])
-            if used - busy[1] > 0.05 * STALL_SECONDS:
-                busy = (now, used)
+            if used < looks[-1][1]:  # a process has ended, and its seconds are gone from the sum
+                looks.clear()
+            looks.append((now, used))
+            while now - looks[1 if len(looks) > 1 else 0][0] >= STALL_SECONDS:
+                looks.popleft()
+            span = now - looks[0][0]
+            cpu = (used - looks[0][1]) / span if span else 1
             if stop is not None and stop.is_set():
                 reason = "stopped by the memory guard"
-            elif now - last > allowed:
-                reason = f"stalled: no new file for {allowed:.0f} s"
-            elif now - busy[0] > STALL_SECONDS:
-                reason = f"stalled: under {0.05 * STALL_SECONDS:.0f} s of CPU time in {STALL_SECONDS} s"
+            elif span >= STALL_SECONDS and cpu < IDLE:
+                reason = f"stalled: under {IDLE * STALL_SECONDS:.0f} s of CPU time in {STALL_SECONDS} s"
+            elif now - last > allowed and span >= STALL_SECONDS and cpu < BUSY:
+                reason = f"stalled: no new file for {allowed:.0f} s, and {cpu:.2f} CPUs busy"
+            elif now - last > allowed and span >= STALL_SECONDS and not told:
+                told = True
+                say(results, f"{label}: no new file for {allowed:.0f} s, longer than expected, but {cpu:.1f} CPUs busy: it goes on")
             if reason:
                 kill(process)
                 process.wait()
@@ -583,15 +585,6 @@ def parts(name, kit, work, results):
     cpus = os.cpu_count()
     ends = forecast_parts(name, cpus)
     say(results, f"session {name}: " + ", ".join(f"{part} expected to end at {end / 60:.0f} min" for part, end in ends.items()))
-    early = []
-    for (_, flavour), part in early_of(PARTS[name]).items():
-        def make(part=part, flavour=flavour):
-            try:
-                initial(kit, work / "inits", part, flavour, results, (expected(part, f"init_{flavour}", cpus)[1], 0), None)
-            except Exception as error:  # the part tries again
-                say(results, f"init_{flavour} for {part}: FAILED: {error}")
-        early.append(threading.Thread(target=make, daemon=True))
-        early[-1].start()
     bad = 0
     for part in PARTS[name]:
         for directory in (work / part, results / part):
@@ -623,7 +616,7 @@ def session(name, kit, work, results, inits=None):
     made = [p[5:] for p in order if p.startswith("init_") and (inits / SESSIONS[name][0] / p / "DONE").is_file()]
     ends, struck = forecast(name, cpus, there=made), forecast(name, cpus, True, made)
     say(results, "\n".join([f"expected, in proportion to 30 km; the guard strikes above {guard:g} GiB in use",
-                            f"{'program':18} {'peak GiB':>8} {'minutes':>8} {'ends at':>8}  after the guard  no new file: stalled after min",
+                            f"{'program':18} {'peak GiB':>8} {'minutes':>8} {'ends at':>8}  after the guard  silent and not busy: stopped after min",
                             *(f"{p:18} {e[0]:8.1f} {(e[1] + sum(e[2]) + e[3]) / 60:8.1f} {ends[p] / 60:8.1f} {struck[p] / 60:16.1f}  "
                               f"{max(STALL_SECONDS, STALL_FACTOR * max(e[1], *e[2], 0)) / 60:.0f}" for p in order for e in [expected(name, p, cpus)])]))
     runs = [p.partition("_")[2] for p in order if p.startswith("mpas_")]
