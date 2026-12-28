@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Runner side of the forced workflow (ci/forced/README.md): forced.sh build | GROUP. Environment: FLAVOUR (double | single);
 # for build also CPPMPAS_COMMIT and, for a commit that is not on CPPMPAS's main, BUNDLE (an asset of the `jobs` release) and BUNDLE_SHA256.
-# build leaves the drivers in .ci-work/drivers, a GROUP of run.py needs them there; the groups init-* need none. Nothing is published.
+# build leaves the drivers in .ci-work/drivers, a GROUP of run.py needs them there; the groups init-* and atm-* need none. Nothing is published.
 set -euo pipefail
 shopt -s inherit_errexit
 cd "$(dirname "$0")/../.."
@@ -31,7 +31,7 @@ memory() {  # a swap file; the container's memory is capped below the runner's: 
     cap=(--memory "${kib}k" --memory-swap -1)
 }
 
-if [[ "$group" == build || "$group" == init-* ]]; then
+if [[ "$group" == build || "$group" == init-* || "$group" == atm-* ]]; then
     recipe=$({
         sha256sum .dockerignore ci/Dockerfile ci/debian-packages.txt ci/build.sh
         grep -E '  (mpas-v8|mmm-physics|ugwp-|mpas-data-)[^ ]*\.tar\.gz$' ci/upstream.sha256
@@ -77,6 +77,12 @@ init-*)
     bash ci/inputs.sh cases "$work/downloads" "${cases[@]}"
     memory
     inside "${cap[@]}" -e FLAVOUR="$flavour" -e PYTHONPATH=/repo/ci "$IMAGE_ID" python3 /repo/ci/forced/init.py "${cases[@]}" 2>&1 | tee "$work/result/log.txt"
+    ;;
+atm-*)
+    mv "$work/published/build" "$work/build"
+    bash ci/inputs.sh cases "$work/downloads" RG
+    memory
+    inside "${cap[@]}" -e FLAVOUR="$flavour" -e PYTHONPATH=/repo/ci "$IMAGE_ID" python3 -u /repo/ci/forced/atm.py "${group#atm-}" 2>&1 | tee "$work/result/log.txt"
     ;;
 *)
     tar -C "$work" -xzf "$work/drivers.tar.gz"
