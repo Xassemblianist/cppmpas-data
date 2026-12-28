@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Makes the kit of a large session (ci/large/kit.sh). x480: also runs it here with run.sh, the rehearsal of what the rented machine does.
-# x30, x30i, x15: keeps the kit for 7 days as the artifact `large-<session>`, with the source of a commit that is not on GitHub; nothing of the model is run.
+# x480p: the same for the two sessions x442a and x442b, whose one kit is x442; there the time limit is also moved while the session runs.
+# x30, x30i, x15, x442: keeps the kit for 7 days as the artifact `large-<session>`, with the source of a commit that is not on GitHub; nothing of the model is run.
 name: largekit
 run-name: ${{ inputs.session }} ${{ inputs.commit }}
 on:
@@ -8,7 +9,7 @@ on:
     inputs:
       session:
         type: choice
-        options: [x480, x480d90, x30, x30i, x15]
+        options: [x480, x480d90, x480p, x30, x30i, x15, x442]
         default: x480
       commit:
         description: CPPMPAS commit, 40 digits
@@ -59,10 +60,23 @@ jobs:
           docker rmi cppmpas-large
           mkdir ../results
           rehearse() {  # rehearse NAME SESSION [VARIABLE=VALUE...]
-              sudo env NO_STOP=1 LIMIT_SECONDS=1800 SAVE_COMMAND='ls -l "$RESULTS"' "${@:3}" bash run.sh "$2"
+              sudo rm -f LIMIT_END
+              sudo env NO_STOP=1 LIMIT_SECONDS="${LIMIT:-1800}" SAVE_COMMAND='ls -l "$RESULTS"' "${@:3}" bash run.sh "$2"
               sudo mv results "../results/$1"
               sudo rm -rf kit work
           }
+          if [ "$SESSION" = x480p ]; then
+              # a limit of 30 s, shorter than the session, is moved to 30 minutes as ci/large/README.md says
+              (until sudo test -s LIMIT_END; do sleep 1; done; echo $(($(date +%s) + 1800)) | sudo tee LIMIT_END) &
+              LIMIT=30 rehearse x480pa x480pa
+              grep -q 'The limit is moved to' ../results/x480pa/run.log
+              rehearse x480pb x480pb
+              [ "$(grep -c 'every file the same' ../results/x480pa/verdicts.txt)$(grep -c 'every file the same' ../results/x480pb/verdicts.txt)" = 22 ]
+              # the guard ends both parts, and the session says so
+              rehearse x480pb-guard x480pb GUARD_GIB=1 || true  # it ends with 1: the verdicts tell
+              [ "$(grep -c 'not complete' ../results/x480pb-guard/verdicts.txt)" = 2 ]
+              exit 0
+          fi
           rehearse "$SESSION" "$SESSION"
           [ "$SESSION" = x480 ] || exit 0
           # the guard of 1 GiB strikes as soon as two programs run: CPPMPAS beside MPAS, then x30i's plan
