@@ -4,6 +4,7 @@
 workstation; limits are then not reached and the mutants may live). Writes WORK/result.tsv; exit status 1 if a step did not end as expected."""
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,7 @@ GIB = 1024 ** 3
 MPI = {"OMPI_MCA_pml": "ob1", "OMPI_MCA_btl": "self,sm", "OMP_NUM_THREADS": "1"}
 LAUNCH = os.environ.get("LAUNCH", "mpiexec --allow-run-as-root --oversubscribe --bind-to none").split()
 rows, failed = [], []
+WRONG = r"\b[1-9]\d* wrong"
 
 
 def tree(root):
@@ -50,8 +52,10 @@ def memory(pids):
     return total * 1024
 
 
-def step(name, args, ranks=1, expect="0", seconds=3000):
-    """Run one command. expect: "0", "not 0" (a mutant), "1" (wrong values seen), or "?" (recorded only). Returns its exit status, None if stopped."""
+def step(name, args, ranks=1, expect="0", seconds=3000, says=None):
+    """Run one command. expect: "0", "not 0" (a mutant), "1" (wrong values seen), or "?" (recorded only: its verdict is never "ok").
+    says: a regular expression that the output must hold too, so that a mutant's exception does not pass for a wrong value.
+    Returns its exit status, None if stopped."""
     command = ([*LAUNCH, "-n", str(ranks)] if ranks else []) + [str(x) for x in args]
     began, peak, done = time.monotonic(), [0], threading.Event()
     process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -75,10 +79,10 @@ def step(name, args, ranks=1, expect="0", seconds=3000):
         status = None
     done.set()
     sampler.join()
-    good = {"0": status == 0, "1": status == 1, "not 0": status not in (0, None), "?": True}[expect]
+    good = {"0": status == 0, "1": status == 1, "not 0": status not in (0, None), "?": True}[expect] and (says is None or re.search(says, text) is not None)
     lines = [line for line in text.splitlines() if line.strip()]
     said = [line for line in lines if any(w in line for w in ("wrong", "failed", "differ", "ERROR", "MPI_ERR", "stray", "largest list"))] or lines[-3:]
-    rows.append((name, "stopped by the clock" if status is None else status, expect, "ok" if good else "NOT AS EXPECTED",
+    rows.append((name, "stopped by the clock" if status is None else status, expect, "NOT AS EXPECTED" if not good else "recorded" if expect == "?" else "ok",
                  f"{time.monotonic() - began:.0f}", f"{peak[0] / GIB:.1f}", " / ".join(said[:4])[:600]))
     if not good:
         failed.append(name)
@@ -126,7 +130,7 @@ def field_group(field, sizes, port_writes=True):
 
 
 def limits():
-    """IO1: the edge counts at which SMIOL's pieces of INT_MAX bytes and its buffer end, and the mutant that does not move on between pieces."""
+    """IO2 at its limits (IO1, a run of the published atmosphere_model with one enormous field, is not here): the edge counts at which SMIOL's pieces of INT_MAX bytes and its buffer end, and the mutant that does not move on between pieces."""
     for field in ("u", "zb"):
         most = 2147483647 // (VALUES[field] * WIDTH) // SCALE
         for edges in (most - 1, most, most + 1, 2 * most + 1):
@@ -138,9 +142,9 @@ def limits():
                 bigio("write", path, field, edges, 1, 1, program="bigio_mutant")
                 verify(path, field, name="the mutant's file of one piece is right")
             if edges == most + 1 and SCALE == 1:
-                bigio("read", path, field, edges, 1, 1, program="bigio_mutant", expect="1")
+                bigio("read", path, field, edges, 1, 1, program="bigio_mutant", expect="1", says=WRONG)
                 bigio("write", path, field, edges, 1, 1, program="bigio_mutant")
-                verify(path, field, name="the mutant's file of two pieces is wrong", expect="1")
+                verify(path, field, name="the mutant's file of two pieces is wrong", expect="1", says=WRONG)
             path.unlink()
 
 
@@ -152,7 +156,7 @@ def tasks():
         good = WORK / f"good_{size}.nc"
         bigio("write", good, "zb", edges, 1, 1)
         verify(good, "zb")
-        for ranks in (2, 3, 4, 6, 8) if DOUBLE else (2, 3, 4):
+        for ranks in (2, 3, 4, 5, 6, 8) if DOUBLE else (2, 3, 4):
             part = -(-edges // ranks) * VALUES["zb"] * WIDTH
             expect = "0" if part < 2 ** 31 else "?"
             note = f"zb of {size}, {ranks} ranks all I/O tasks, {part} bytes each ({'fits' if expect == '0' else 'does not fit'} an int)"
@@ -189,6 +193,7 @@ def decomposition():
     out = WORK / "lists.bin"
     step("MPAS's lists of colliding IDs", [BIN / "decomp", "lists", out], 0)
     step("CPPMPAS's against them", [BIN / "test_forced_decomp", "lists", out], 0)
+    step("mutant: an ID taken for another one of its bucket", [BIN / "test_forced_decomp_bucket", "lists", out], 0, expect="1", says=r": [1-9]\d* differ from MPAS")
     plane = WORK / "plane.nc"
 
     def both(name, path, prefix, ranks, mutant=False):
@@ -197,7 +202,7 @@ def decomposition():
         args = ["mesh", path, ranks, f"{prefix}{ranks}", lists]
         step(f"CPPMPAS's against them, {name} on {ranks} ranks", [BIN / "test_forced_decomp", *args], 0)
         if mutant:
-            step("mutant: halo cells not sorted", [BIN / "test_forced_decomp_mutant", *args], 0, expect="1")
+            step("mutant: halo cells not sorted", [BIN / "test_forced_decomp_mutant", *args], 0, expect="1", says=r": [1-9]\d* differ from MPAS")
         for rank in range(ranks):
             Path(f"{lists}.{rank}").unlink(missing_ok=True)
 
@@ -211,7 +216,10 @@ def decomposition():
         # one rank or a few of this size take hours: every search walks a bucket of up to 453 entries, and mpas_block_decomp.F:275 sorts equal keys
         step("the plane of 12,288,000 edges", [*make, 2048, 2000, plane, 48], 0)
         both("the plane of 12,288,000 edges", plane, f"{plane}.part.", 48)
-    for mesh in sorted((WORK / "meshes").glob("*.nc")):
+    meshes = sorted((WORK / "meshes").glob("*.nc"))
+    if SCALE == 1 and [m.name.split(".")[1] for m in meshes] != ["10242", "163842", "2621442"]:
+        failed.append("the meshes of 240, 60 and 15 km are not all there")
+    for mesh in meshes:
         import cases
         cells = int(mesh.name.split(".")[1])
         for ranks in (1, 4, 48) if cells < 50000 else (48,):
@@ -226,8 +234,9 @@ def levels():
     out = WORK / "levels.bin"
     step("MPAS's interp_tofixed_pressure, compute_slp and vinterp_ozn", [BIN / "levels", out], 1)
     step("CPPMPAS's against them", [BIN / "test_forced_levels", out], 0)
-    for name, said in (("count", "no early end of the search"), ("slp", "only the bad column gets no pressure"), ("ozone", "an exact match missed")):
-        step(f"mutant: {said}", [BIN / f"test_forced_levels_mutant_{name}", out], 0, expect="1")
+    for name, routine, said in (("count", "interp_tofixed_pressure", "no early end of the search"), ("slp", "compute_slp", "only the bad column gets no pressure"),
+                                ("ozone", "vinterp_ozn", "an exact match missed")):
+        step(f"mutant: {said}", [BIN / f"test_forced_levels_mutant_{name}", out], 0, expect="1", says=rf"{routine}, .* [1-9]\d* differ from MPAS")
 
 
 GROUPS = {

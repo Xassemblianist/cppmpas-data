@@ -2,7 +2,7 @@
 
 Workflow `forced`. MPAS is built again from the pinned sources; the job stops unless its three executables are the published ones byte for byte,
 so its libraries hold the same objects. Small drivers call those objects, and CPPMPAS's `tests/forced`, compiled from the commit given, reads and
-writes the same data. No mesh is needed: a value follows from its global number (`pattern.h`), so a value in the wrong place is wrong. Nothing is
+writes the same data. No mesh is needed: a value follows from its global number (`pattern.h`), so a value in the wrong place is wrong, but for the three special values (-0, the largest, the smallest), which come back every 1,000,003 places, and chance pairs among 32-bit values. Nothing is
 published; each job leaves `result.tsv` (status, seconds, peak GiB of all processes) and `log.txt` as an artifact.
 
 | Group | What runs in MPAS 8.4.2 | Compared with |
@@ -16,7 +16,7 @@ published; each job leaves `result.tsv` (status, seconds, peak GiB of all proces
 | `init-CASE-CASE` | the published `init_atmosphere_model` with the case's inputs on 1, 4 and 48 ranks: the initial file and, where the case has them, the boundary and surface files | one rank's files, every variable bit for bit; not the attributes |
 
 **Broken on purpose.** `limits`: SMIOL that does not move on in the buffer between pieces must be right with L and wrong with L+1, reading and
-writing. `decomp`: halo cells left unsorted must differ. `levels`: three mutants, one a routine, must differ. `small`: CPPMPAS with 32-bit array offsets must fail. `init-*`: one changed bit must be seen.
+writing. `decomp`: IDs told apart by their bucket only (lists) and halo cells left unsorted (blocks) must differ. `levels`: three mutants, one a routine, must differ. `small`: CPPMPAS with 32-bit array offsets must fail. `init-*`: one changed bit must be seen.
 
 **Not covered.** `u`, `zb`: the order of the elements is made up (every n-th edge, or equal ranges), not a mesh partition; one compute node.
 `decomp`: the 15- and 12-km sizes on fewer than 48 ranks (hours in MPAS's hash table and sort), and the exchange of values. `small`: 60 edges at each place, not all, and not the monotonic transport. `levels`: `vinterp_ozn` with many columns and pressures out of order (CPPMPAS refuses them). `init-*`: the static phase, and other cases than those named.

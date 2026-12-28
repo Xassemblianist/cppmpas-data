@@ -66,6 +66,11 @@ for kind in decomp decomp_mutant; do
     source=$P/core/decomp.cpp; [[ "$kind" == decomp ]] || source=decomp_mutant.cpp
     g++ "${cxx[@]}" -I"$P" -o "test_forced_$kind" "$C/tests/forced/test_forced_decomp.cpp" "$source" "$P/io/netcdf_file.cpp" -lnetcdf
 done
+# D1's mutant: a cell belongs to the block when any cell of the block has its bucket in MPAS's hash table (mpas_hash_types.inc:1)
+sed -E 's/h\.insert\(cellIDList\[i - 1\]\);/h.insert(cellIDList[i - 1] % 27183);/; s/if \(h\.count\((cellsOnEdge\[at2\(j, i, maxCells\)\])\)\)/if (h.count(\1 % 27183))/' \
+    "$P/core/decomp.cpp" > decomp_bucket.cpp
+[[ $(diff "$P/core/decomp.cpp" decomp_bucket.cpp | grep -c '^>') == 2 ]] || { echo "decomp.cpp no longer has its two lines" >&2; exit 1; }
+g++ "${cxx[@]}" -I"$P" -o test_forced_decomp_bucket "$C/tests/forced/test_forced_decomp.cpp" decomp_bucket.cpp "$P/io/netcdf_file.cpp" -lnetcdf
 # the mutants: no early end when every column has met its level (P1), a bad column alone without a pressure (P2), an exact match missed (P3)
 ar rc libport.a port/*.o
 isobaric=core_atmosphere/diagnostics/mpas_isobaric_diagnostics.cpp ozone=physics/module_ra_rrtmg.hpp
@@ -77,18 +82,22 @@ mutate() {  # NAME FILE SED: a copy of FILE below NAME, one line changed
 mutate levels_mutant_count "$isobaric" 's/if (kount == ncol) {/if (false) {/'
 mutate levels_mutant_slp "$isobaric" 's/if (nfail\[0\] > 0) {/if (fail[icol] > 0) {/'
 mutate levels_mutant_ozone "$ozone" 's/if (PIN(kk) < P(k) \&\& P(k) <= PIN(kk + 1)) {/if (PIN(kk) < P(k) \&\& P(k) < PIN(kk + 1)) {/'
+pids=()  # each compiler is waited for by its number: a bare `wait -n` may return for one that ended before
 for kind in levels levels_mutant_count levels_mutant_slp levels_mutant_ozone; do
     first=(); [[ "$kind" == levels ]] || first=(-I"$kind")
     g++ "${cxx[@]}" "${first[@]}" -I"$P" -o "test_forced_$kind" "$C/tests/forced/test_forced_levels.cpp" libport.a -lnetcdf &
-    (( $(jobs -rp | wc -l) < jobs )) || wait -n
+    pids+=($!)
+    (( ${#pids[@]} < jobs )) || { wait "${pids[0]}"; pids=("${pids[@]:1}"); }
 done
-while [[ -n "$(jobs -rp)" ]]; do wait -n; done
+for pid in "${pids[@]}"; do wait "$pid"; done
+pids=()
 rm -r levels_mutant_*/ libport.a
 for kind in core core_narrow; do
     out=test_forced_advance; [[ "$kind" == core ]] || out=test_forced_advance_narrow
     g++ "${cxx[@]}" -I"$OUT/$kind" -I"$C/tests/forced" -I"$P" -o "$out" "$C/tests/forced/test_forced_advance.cpp" \
         "$P"/core/{halo,backend,par,mesh,decomp}.cpp &
+    pids+=($!)
 done
-wait -n; wait -n
-rm -r -- port ./*.o smiol_mutant.c decomp_mutant.cpp
+for pid in "${pids[@]}"; do wait "$pid"; done
+rm -r -- port ./*.o smiol_mutant.c decomp_mutant.cpp decomp_bucket.cpp
 ls -l
