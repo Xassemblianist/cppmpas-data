@@ -1,0 +1,123 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The paths that only a fine mesh reaches, run at small size or with the large fields alone, against MPAS's own objects (ci/forced/README.md).
+# Nothing is published: the results are the workflow's artifacts.
+name: forced
+run-name: forced ${{ inputs.cppmpas_commit }} ${{ inputs.groups }}
+on:
+  workflow_dispatch:
+    inputs:
+      cppmpas_commit:
+        description: Full hash of the CPPMPAS commit whose tests/forced and src are used
+        type: string
+        required: true
+      bundle:
+        description: For a commit that is not on CPPMPAS's main, the git bundle in this repository's jobs release
+        type: string
+        default: ''
+      bundle_sha256:
+        description: The bundle's SHA-256
+        type: string
+        default: ''
+      groups:
+        description: JSON list of the groups that need the drivers
+        type: string
+        default: '["small", "limits", "u", "zb", "zb12", "tasks"]'
+      init_groups:
+        description: JSON list of the groups of init_atmosphere_model, init- and the cases
+        type: string
+        default: '["init-RG", "init-RGL", "init-RGSST-JW", "init-RG60"]'
+      flavours:
+        description: JSON list of the precisions
+        type: string
+        default: '["double", "single"]'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: forced
+  cancel-in-progress: false
+jobs:
+  build:
+    if: inputs.groups != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        flavour: ${{ fromJSON(inputs.flavours) }}
+    name: build ${{ matrix.flavour }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FLAVOUR: ${{ matrix.flavour }}
+      CPPMPAS_COMMIT: ${{ inputs.cppmpas_commit }}
+      BUNDLE: ${{ inputs.bundle }}
+      BUNDLE_SHA256: ${{ inputs.bundle_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ci/forced/forced.sh build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: drivers-${{ matrix.flavour }}
+          path: .ci-work/drivers.tar.gz
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+  run:
+    needs: build
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        group: ${{ fromJSON(inputs.groups) }}
+        flavour: ${{ fromJSON(inputs.flavours) }}
+    name: ${{ matrix.group }} ${{ matrix.flavour }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      FLAVOUR: ${{ matrix.flavour }}
+      GROUP: ${{ matrix.group }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: mkdir .ci-work && gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "drivers-$FLAVOUR" --dir .ci-work
+      - run: bash ci/forced/forced.sh "$GROUP"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: forced-${{ matrix.group }}-${{ matrix.flavour }}
+          path: .ci-work/result/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 30
+  init:
+    if: inputs.init_groups != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        group: ${{ fromJSON(inputs.init_groups) }}
+        flavour: ${{ fromJSON(inputs.flavours) }}
+    name: ${{ matrix.group }} ${{ matrix.flavour }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FLAVOUR: ${{ matrix.flavour }}
+      GROUP: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ci/forced/forced.sh "$GROUP"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: forced-${{ matrix.group }}-${{ matrix.flavour }}
+          path: .ci-work/result/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 30
