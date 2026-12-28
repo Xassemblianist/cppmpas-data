@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Brings a large static file from NCAR to the release `inputs`: downloads it from its address in ci/upstream.tsv, checks its size, prints its
+# SHA-256 (also in the run's summary) and uploads it. An asset of that name is never replaced. The SHA-256 is then committed to
+# ci/upstream.sha256 (ci/large/README.md): until then ci/large/kit.sh refuses the file.
+name: static
+on:
+  workflow_dispatch:
+    inputs:
+      file:
+        description: A file of ci/upstream.tsv
+        type: string
+        default: x1.2621442_static.tar.gz
+      bytes:
+        description: Its size
+        type: string
+        default: '1396860114'
+permissions:
+  contents: write
+concurrency: static
+jobs:
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FILE: ${{ inputs.file }}
+      BYTES: ${{ inputs.bytes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ci/large/static.sh "$FILE" "$BYTES" "$RUNNER_TEMP/static" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
