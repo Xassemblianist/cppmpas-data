@@ -1037,7 +1037,11 @@ def again(name, work, results):
             if not (b / f"{p}.json").is_file() and (inits / p / "DONE").is_file():
                 book.later(f"digests of {p}", lambda path=path, p=p: initial_digest(path, part, p[5:], b))
         for label in runs_of(part):
-            if status_of(b, label) in ("missing", "incomplete") and all((a / label / f"{p}_{label}.done.json").is_file() for p in ("mpas", "cppmpas")):
+            if status_of(b, label) not in ("missing", "incomplete"):
+                continue
+            if without := [f"{p}_{label}" for p in ("mpas", "cppmpas") if not (a / label / f"{p}_{label}.done.json").is_file()]:
+                say(b, f"{label}: not compared, there is no record that these ended well: {', '.join(without)}; what they wrote stays")
+            else:
                 book.later(f"comparison of {label}", lambda label=label: together(a, part, label, b))
         book.queue.join()
         write_table(runs_of(part), b)

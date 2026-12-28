@@ -668,13 +668,15 @@ class Scripts(unittest.TestCase):
     def test_large_cut_off(self):
         """The session is killed while it compares: `again` finishes that pair and says that the other part never ran."""
         def cut(process, seen):
-            seen("cppmpas_single4: ended")
+            record = self.path / "work" / "x480s" / "single4" / "cppmpas_single4.done.json"  # written just after the line `ended`
+            self.until(lambda: record.is_file() or process.poll() is not None)
             process.kill()
         self.large_session("x480pa", meanwhile=cut, PACE="0.05")
         done = self.again()
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
         self.assertRegex(done.stdout, r"session x480s: every file the same \(3 of 3")
         self.assertRegex(done.stdout, r"ALL OF x480pa: 1 of 2 parts .*NOT COMPLETE OR DIFFERENT; x480s1: .*single1 has no comparison")
+        self.assertIn("single1: not compared, there is no record that these ended well: mpas_single1, cppmpas_single1", done.stdout)
 
     def test_large_late_guard(self):
         """A strike late in a part: the pairs before it keep their records, and the part is still not complete."""
