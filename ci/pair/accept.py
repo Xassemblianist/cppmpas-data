@@ -1,31 +1,45 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""A reference of digests from two jobs, one on each CPU vendor.
+"""The results of the workflow pair, and a reference of digests from two runs, one on each CPU vendor.
 
+    accept.py collect JOBS DIR        DIR holds the artifacts pair-* of the jobs JOBS (JSON of plan.py): every planned case has a result of its own run.
+                                      Exit status 0 only if all are SAME, or, with PLANT, if exactly the planted case is DIFFERENT there and only there
     accept.py make OUT INTEL AMD      INTEL, AMD: result directories of one case (an artifact pair-*, its directory CASE); writes OUT/PRECISION/CASE
     accept.py archive MANIFEST DIR    an unpacked reference of mpasref (its directory CASE) has the digests of MANIFEST (mpas.json.gz)
-    accept.py check DIR               the directory is complete and its two results still say what the acceptance says
+    accept.py check DIR               an accepted reference still passes everything that `make` asks for
 
 What is kept: mpas.json.gz (the digests, equal on both), acceptance.json, and for each vendor result.json, provenance.json, recipe.tar.gz and job.log.
-Refused: any verdict but SAME, a planted difference, two results of one run or one vendor, another recipe, commit or input, trials the rules do not allow."""
+A value that is missing is a refusal, on one side or on both."""
 from datetime import datetime, timedelta
 import hashlib
 import json
+import os
 from pathlib import Path
+import re
 import shutil
 import sys
+import tarfile
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 import cases
 import digest
 import port
-from acceptance import SAME_INPUTS
 
 VENDORS = {"GenuineIntel": "intel", "AuthenticAMD": "amd"}
+FLAVOURS = {"dbl": "double", "sgl": "single"}
 KEPT = ("result.json", "provenance.json", "recipe.tar.gz", "job.log")
-INPUTS = (*SAME_INPUTS, "mesh", "input_asset", "grid_source_sha256", "sfc_first_guess_sha256", "iau_first_guess_sha256", "ugwp_inputs_sha256", "gocart_sha256",
-          "thompson_tables_sha256", "plan", "trials")
+# What ci/ref.py records of a case's inputs, and which cases must have it: missing on both sides is not equal
+base_of = lambda case: cases.PARALLEL_CASES.get(b := cases.STREAMS_CASES.get(case, case), (b, 1))[0]
+INPUTS = {
+    "input_asset": lambda case, plan: True, "input_sha256": lambda case, plan: True, "mesh": lambda case, plan: True, "mesh_sha256": lambda case, plan: True,
+    "partition": lambda case, plan: True, "package_files_sha256": lambda case, plan: True, "plan": lambda case, plan: True, "trials": lambda case, plan: True,
+    "lbc_first_guess_sha256": lambda case, plan: base_of(case) in cases.LBC_CASES,
+    "region_tool_sha256": lambda case, plan: base_of(case) in cases.LBC_CASES or base_of(case) in cases.make_mesh.ROTATED,
+    "grid_source_sha256": lambda case, plan: base_of(case) in cases.JW_GRIDS, "sfc_first_guess_sha256": lambda case, plan: base_of(case) in cases.SFC_CASES,
+    "iau_first_guess_sha256": lambda case, plan: base_of(case) in cases.IAU_CASES, "geog_sha256": lambda case, plan: bool(plan.get("geog_datasets")),
+    "ugwp_inputs_sha256": lambda case, plan: bool(plan.get("ugwp")), "gocart_sha256": lambda case, plan: bool(plan.get("gocart")),
+    "thompson_tables_sha256": lambda case, plan: bool(plan.get("thompson_tables"))}
 
 
 class Refused(ValueError):
@@ -36,53 +50,139 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def side(directory):
-    """(result, provenance, manifest) of one job, each checked against the others"""
+def need(value, what, pattern=None):
+    """value, unless it is missing or empty (or not of the pattern)"""
+    if value in (None, "", {}, [], ()) or pattern and not (isinstance(value, str) and re.fullmatch(pattern, value)):
+        raise Refused(f"{what} is missing or no proper value: {value!r}")
+    return value
+
+
+HASH, COMMIT = "(sha256:)?[0-9a-f]{64}", "[0-9a-f]{40}"
+
+
+def recipe(path, plan, phases, models):
+    """{name: SHA-256} of the texts that define the case, from recipe.tar.gz: each phase's namelist and streams, those CPPMPAS got, and the plan"""
+    with tarfile.open(path) as tar:
+        held = {m.name: tar.extractfile(m).read() for m in tar if m.isfile()}
+    out = {}
+    for side, names in (("mpas", [p for p in phases if p != "tables"]), ("cppmpas", models)):
+        for phase in names:
+            under = f"{side}/{phase}/" + ("run/" if side == "cppmpas" else "")
+            found = {name: data for name, data in held.items() if name.startswith(under) and name[len(under):].startswith(("namelist.", "streams.", "stream_list."))}
+            for kind in ("namelist.", "streams."):
+                if not any(name[len(under):].startswith(kind) and data.strip() for name, data in found.items()):
+                    raise Refused(f"recipe.tar.gz: no {under}{kind}*")
+            out.update({name: hashlib.sha256(data).hexdigest() for name, data in found.items()})
+    for phase in models:
+        for name in [n for n in out if n.startswith(f"cppmpas/{phase}/run/")]:
+            if out.get(f"mpas/{phase}/{name.rsplit('/', 1)[1]}") != out[name]:
+                raise Refused(f"recipe.tar.gz: {name} is not the text MPAS ran with")
+    if json.loads(held.get("mpas/plan.json", b"null")) != plan:
+        raise Refused("recipe.tar.gz: another plan")
+    return out
+
+
+def side(directory, manifest=None):
+    """(result, provenance, manifest, texts) of one job, complete and consistent in itself"""
     result, made = (json.loads((directory / name).read_text()) for name in ("result.json", "provenance.json"))
-    manifest = digest.check(digest.load(directory / "mpas.json.gz"))
+    manifest = digest.check(digest.load(manifest or directory / "mpas.json.gz"))
     case = result["case"]
     if result["verdict"] != "SAME" or "planted" in result:
         raise Refused(f"{case}: {result['verdict']}{' with a planted difference' if 'planted' in result else ''}")
-    if (manifest["case"], manifest["precision"], manifest["sha256"]) != (case, result["precision"], result["manifest_sha256"]):
+    if (manifest["case"], manifest["precision"], manifest["sha256"], manifest["counts"]) != (case, result["precision"], result["manifest_sha256"], result["counts"]):
         raise Refused(f"{case}: the digests are not those of the result")
+    for key, pattern in (("GITHUB_REPOSITORY", ".+/.+"), ("GITHUB_SHA", COMMIT), ("GITHUB_RUN_ID", r"\d+"), ("GITHUB_RUN_ATTEMPT", r"\d+")):
+        need(result["workflow"].get(key), f"{case}: {key}", pattern)
+    need(result["attempt"], f"{case}: attempt", "[0-9a-f]{32}")
     if list(made["cases"]) != [case] or made["workflow"] != result["workflow"] or made["environment"]["cpu"]["vendor_id"] != result["cpu"]["vendor_id"]:
         raise Refused(f"{case}: provenance.json is that of another run")
-    if made["mpas"]["precision"] != {"dbl": "double", "sgl": "single"}[result["precision"]]:
-        raise Refused(f"{case}: another precision")
-    if result["trials"] != (1 if case in cases.ONE_TRIAL_CASES else 2) or made["cases"][case]["trials"] != result["trials"]:
-        raise Refused(f"{case}: {result['trials']} trials")
-    net = sum(f["kind"] == "netcdf" and f["phase"] in result["compared"]["phases"] for f in manifest["files"])
-    if not net or result["compared"]["netcdf_files"] != net or {f["phase"] for f in manifest["files"]} != {*result["compared"]["phases"], *result["compared"]["inputs"]}:
-        raise Refused(f"{case}: {result['compared']} is not all of the manifest")
+    if made["mpas"]["precision"] != FLAVOURS[result["precision"]] or made["mpas"]["version"] != "8.4.2":
+        raise Refused(f"{case}: another precision or version")
+    env, run, build, port_ = made["environment"], made["run"], made["build"], result["cppmpas"]
+    for what, value, pattern in (("MPAS commit", made["mpas"].get("commit"), COMMIT), ("MPAS build", build.get("asset_sha256"), HASH),
+                                 ("build recipe", build.get("recipe_sha256"), HASH), ("container", env.get("container_image_id"), HASH),
+                                 ("container base", env.get("container_base"), ".+@sha256:[0-9a-f]{64}"), ("packages", env.get("package_versions"), None),
+                                 ("CPU model", result["cpu"].get("model name"), ".+"), ("preload library", run["ld_preload"].get("sha256"), HASH),
+                                 ("CPPMPAS commit", port_.get("commit"), COMMIT), ("CPPMPAS executables", port_.get("executables_sha256"), None)):
+        need(value, f"{case}: {what}", pattern)
+    if result.get("preload_sha256") != run["ld_preload"]["sha256"]:
+        raise Refused(f"{case}: CPPMPAS ran with another preload library than MPAS")
+    if port_.get("pending_runs") is not True or port_.get("isolated") is not True:
+        raise Refused(f"{case}: not the build for pending comparisons, or not in a container of its own")
+    for name, value in build.get("executables_sha256", {}).items():
+        need(value, f"{case}: {name}", HASH)
+    held = made["cases"][case]
+    plan = need(held.get("plan"), f"{case}: plan")
+    for key, wanted in INPUTS.items():
+        if wanted(case, plan):
+            for name, value in (need(held.get(key), f"{case}: {key}").items() if key.endswith("sha256") and isinstance(held.get(key), dict) else [(key, held.get(key))]):
+                need(value, f"{case}: {key} {name}", HASH if key.endswith("sha256") else None)
+        elif held.get(key):
+            raise Refused(f"{case}: {key}, which the case should not have")
+    # the phases follow from the plan, not from what the result says of itself
+    inputs, models = port.phases_of(plan)
+    if plan["case"] != case or plan.get("mpi_ranks", 1) != manifest["ranks"]:
+        raise Refused(f"{case}: the plan is another case's")
+    trials = 1 if case in cases.ONE_TRIAL_CASES else 2
+    if result["trials"] != trials or held["trials"] != trials:
+        raise Refused(f"{case}: {result['trials']} trials, not {trials}")
+    net = {phase: sum(f["kind"] == "netcdf" and f["phase"] == phase for f in manifest["files"]) for phase in models}
+    if not all(net.values()) or {f["phase"] for f in manifest["files"]} != {*inputs, *models}:
+        raise Refused(f"{case}: the manifest does not hold files of all phases {[*inputs, *models]}")
+    if result["compared"] != {"phases": models, "inputs": inputs, "netcdf_files": sum(net.values()), "by_phase": net}:
+        raise Refused(f"{case}: compared was {result['compared']}, not all of the manifest")
+    if set(result["inputs"]) != set(models) or not all(result["inputs"].values()):
+        raise Refused(f"{case}: the inputs of the runs are not recorded")
+    for phase, names in result["inputs"].items():
+        for name, value in names.items():
+            need(value, f"{case}: input {phase}/{name}", "[0-9a-f]{64}|trial:.+")
+    if set(port_["commands"]) != set(models) or set(port_["seconds"]) != set(models):
+        raise Refused(f"{case}: not every phase has a command")
+    texts = recipe(directory / "recipe.tar.gz", plan, [*inputs, *models], models)
     last = (directory / "job.log").read_text(errors="replace").splitlines()[-1:]
-    if not last or not last[0].startswith(f"VERDICT {case} ") or last[0].split()[3:5] != ["SAME", manifest["sha256"]]:
+    if last != [f"VERDICT {case} {FLAVOURS[result['precision']]} SAME {manifest['sha256']}"]:
         raise Refused(f"{case}: the log ends with {last}")
-    return result, made, manifest
+    if case in port_archived():
+        archive = result.get("archive") or {}
+        need(archive.get("sha256"), f"{case}: its archive must be published (keep.tsv, differed.tsv); its sum", HASH)
+        need(archive.get("tag"), f"{case}: tag of the archive", f"mpas842-{result['precision']}-{case.lower()}-[0-9]{{3}}")
+    return result, made, manifest, texts
 
 
-def judge(directories):
-    sides = [side(d) for d in directories]
-    (r, p, m), (s, q, n) = sides
+def port_archived():
+    import pair
+
+    return pair.archived()
+
+
+def judge(directories, manifest=None):
+    sides = [side(d, manifest) for d in directories]
+    (r, p, m, t), (s, q, n, u) = sides
     if [x["cpu"]["vendor_id"] for x in (r, s)] != list(VENDORS):
         raise Refused(f"the CPU vendors are {r['cpu']['vendor_id']} and {s['cpu']['vendor_id']}")
-    # one workflow run holds both vendors' jobs, so the job is told by run, attempt of the case and vendor
-    if not r["workflow"]["GITHUB_RUN_ID"] or not s["workflow"]["GITHUB_RUN_ID"] or r["attempt"] == s["attempt"]:
-        raise Refused("the two results are of one job or have no run")
+    if r["workflow"]["GITHUB_RUN_ID"] == s["workflow"]["GITHUB_RUN_ID"] or r["attempt"] == s["attempt"]:
+        raise Refused("the two results are not from two workflow runs")
     if lines := digest.compare(m, n):
         raise Refused("Intel and AMD differ: " + "; ".join(lines[:10]))
     case = r["case"]
-    for what, a, b in (("data commit", r["workflow"]["GITHUB_SHA"], s["workflow"]["GITHUB_SHA"]), ("MPAS", p["mpas"], q["mpas"]),
-                       ("CPPMPAS commit", r["cppmpas"]["commit"], s["cppmpas"]["commit"]), ("MPAS build", p["build"], q["build"]),
-                       ("CPPMPAS build", r["cppmpas"]["executables_sha256"], s["cppmpas"]["executables_sha256"]), ("preload", p["run"]["ld_preload"], q["run"]["ld_preload"]),
-                       ("compared files", r["compared"], s["compared"]), ("packages", p["environment"]["package_versions"], q["environment"]["package_versions"]),
-                       *((key, p["cases"][case].get(key), q["cases"][case].get(key)) for key in INPUTS)):
+    same_env = ("container_base", "apt", "package_versions")
+    for what, a, b in (("repository", r["workflow"]["GITHUB_REPOSITORY"], s["workflow"]["GITHUB_REPOSITORY"]),
+                       ("data commit", r["workflow"]["GITHUB_SHA"], s["workflow"]["GITHUB_SHA"]), ("MPAS", p["mpas"], q["mpas"]), ("MPAS build", p["build"], q["build"]),
+                       ("run of MPAS", p["run"], q["run"]), ("container", *([x["environment"].get(k) for k in same_env] for x in (p, q))),
+                       ("CPPMPAS commit", r["cppmpas"]["commit"], s["cppmpas"]["commit"]),
+                       ("command of CPPMPAS", r["cppmpas"]["commands"], s["cppmpas"]["commands"]), ("compared files", r["compared"], s["compared"]),
+                       ("inputs", r["inputs"], s["inputs"]), ("texts", t, u), *((key, p["cases"][case].get(key), q["cases"][case].get(key)) for key in INPUTS)):
         if a != b:
             raise Refused(f"{case}: another {what}")
-    return {"schema": "cppmpas-digest-acceptance/1", "case": case, "precision": r["precision"], "ranks": m["ranks"], "manifest_sha256": m["sha256"],
+    return {"schema": "cppmpas-digest-acceptance/2", "case": case, "precision": r["precision"], "ranks": m["ranks"], "manifest_sha256": m["sha256"],
             "counts": m["counts"], "trials": r["trials"], "data_commit": r["workflow"]["GITHUB_SHA"], "mpas": p["mpas"], "build_sha256": p["build"]["asset_sha256"],
-            "cppmpas": {"commit": r["cppmpas"]["commit"], "pending_runs": r["cppmpas"]["pending_runs"]}, "compared": r["compared"],
-            "runs": [{"cpu": x["cpu"], "workflow": x["workflow"], "attempt": x["attempt"]} for x in (r, s)],
-            "files": {f"{name}/{f}": sha(d / f) for name, d in zip(VENDORS.values(), directories, strict=True) for f in KEPT}}
+            "cppmpas_commit": r["cppmpas"]["commit"], "compared": r["compared"], "inputs": r["inputs"], "texts": t, "preload_sha256": r["preload_sha256"],
+            "archives": [x.get("archive") for x in (r, s)],
+            "runs": [{"cpu": x["cpu"], "workflow": x["workflow"], "attempt": x["attempt"]} for x in (r, s)]}
+
+
+def files_of(target):
+    return {name: sha(target / name) for name in ["mpas.json.gz", *(f"{n}/{f}" for n in VENDORS.values() for f in KEPT)]}
 
 
 def make(out, directories):
@@ -94,22 +194,77 @@ def make(out, directories):
         for file in KEPT:
             shutil.copyfile(directory / file, target / name / file)
     shutil.copyfile(directories[0] / "mpas.json.gz", target / "mpas.json.gz")
-    (target / "acceptance.json").write_text(json.dumps(record, indent=1, sort_keys=True) + "\n")
+    (target / "acceptance.json").write_text(json.dumps({**record, "files": files_of(target)}, indent=1, sort_keys=True) + "\n")
     check(target)
     return target
 
 
 def check(target):
+    """The kept files are the accepted ones, and all that `make` asked for still holds"""
     record = json.loads((target / "acceptance.json").read_text())
-    if record["files"] != {f"{n}/{f}": sha(target / n / f) for n in VENDORS.values() for f in KEPT}:
+    if record["files"] != files_of(target):
         raise Refused("a kept file is not the accepted one")
-    results = [json.loads((target / n / "result.json").read_text()) for n in VENDORS.values()]
-    if [r["cpu"]["vendor_id"] for r in results] != list(VENDORS) or any(r["verdict"] != "SAME" or r["manifest_sha256"] != record["manifest_sha256"] for r in results):
-        raise Refused("the results are not two of SAME")
-    manifest = digest.check(digest.load(target / "mpas.json.gz"))
-    if manifest["sha256"] != record["manifest_sha256"] or (manifest["precision"], manifest["case"]) != (record["precision"], record["case"]):
-        raise Refused("the digests are not the accepted ones")
+    again = judge([target / n for n in VENDORS.values()], target / "mpas.json.gz")
+    if {k: v for k, v in record.items() if k != "files"} != again:
+        raise Refused("the record is not what the kept files say")
     return record
+
+
+def accepted_part(directory, port_commit, data_commit):
+    """(case, flavour, vendor) if this result needs no other run: complete in itself, of these two commits, and SAME for the parent process too"""
+    try:
+        result, _, _, _ = side(directory)
+        summary = json.loads((directory.parent / "summary.json").read_text())
+        mine = [r for r in summary if r["case"] == result["case"]]
+        if len(mine) != 1 or (mine[0]["verdict"], mine[0]["attempt"]) != ("SAME", result["attempt"]):
+            return None
+        if (result["cppmpas"]["commit"], result["workflow"]["GITHUB_SHA"]) != (port_commit, data_commit):
+            return None
+        return result["case"], FLAVOURS[result["precision"]], result["cpu"]["vendor_id"]
+    except (OSError, ValueError, KeyError, tarfile.TarError):
+        return None
+
+
+def collect(jobs, directory, plant="", differed=None, run_id=None):
+    """(lines, good). jobs: plan.py's list. Every planned case has one result, from the parent process of its own job, of the planned vendor and flavour"""
+    lines, good, planted, new = [], bool(jobs), 0, []
+    for job in jobs:
+        try:
+            summary = json.loads((directory / f"pair-{job['id']}" / "summary.json").read_text())
+        except (OSError, ValueError) as error:
+            lines.append(f"{job['id']}: NO RESULT ({type(error).__name__})")
+            good = False
+            continue
+        if [r["case"] for r in summary] != job["cases"].split():
+            lines.append(f"{job['id']}: results of {[r['case'] for r in summary]}, planned {job['cases']}")
+            good = False
+        for r in summary:
+            lines.append(f"{job['id']} {r['case']} {r['verdict']} {r.get('wall_seconds')} s {r.get('reason', '')[:300]}".rstrip())
+            if r["verdict"] not in ("NOT_RUN", "INCOMPLETE") and (r.get("precision"), r.get("cpu", {}).get("vendor_id")) != ({v: k for k, v in FLAVOURS.items()}[job["flavour"]], job["vendor"]):
+                lines.append(f"{job['id']} {r['case']}: of another precision or vendor")
+                good = False
+            if run_id and r.get("workflow") and r["workflow"]["GITHUB_RUN_ID"] != run_id:
+                lines.append(f"{job['id']} {r['case']}: of another run")
+                good = False
+            if "planted" in r:
+                planted += 1
+                case, _, file, variable, record = re.fullmatch(r"(\w+):(\w+)/([^:]+):(\w+):(\d+)", r["planted"]).groups()
+                if r["planted"] != plant or case != r["case"] or r["verdict"] != "DIFFERENT" or f"/{file}: {variable}: values of record {record}" not in r["reason"]:
+                    lines.append(f"{job['id']} {r['case']}: the planted difference was not found where it is")
+                    good = False
+            elif r["verdict"] != "SAME":
+                good = False
+                if r["verdict"] == "DIFFERENT":
+                    new.append(f"{r['case']}\t{r['precision']}\t{r['cpu']['vendor_id']}\t{r['workflow']['GITHUB_RUN_ID']}")
+    if bool(plant) != bool(planted):
+        lines.append(f"PLANT {plant!r}: {planted} planted differences")
+        good = False
+    if new and differed:
+        held = differed.read_text().splitlines()
+        with differed.open("a") as file:
+            file.writelines(x + "\n" for x in new if x not in held)
+        lines.append(f"{differed.name} has the cases that differ: commit it")
+    return lines, good
 
 
 def archive(manifest, directory):
@@ -140,12 +295,18 @@ def archive(manifest, directory):
 if __name__ == "__main__":
     try:
         if len(sys.argv) == 5 and sys.argv[1] == "make":
-            print(make(Path(sys.argv[2]), [Path(sys.argv[3]), Path(sys.argv[4])]))
+            print(made := make(Path(sys.argv[2]), [Path(sys.argv[3]), Path(sys.argv[4])]))
+            record = json.loads((made / "acceptance.json").read_text())
+            print("The line for tests/digests/accepted.tsv of CPPMPAS:", record["case"], record["precision"], sha(made / "acceptance.json"))
         elif len(sys.argv) == 4 and sys.argv[1] == "archive":
             print("%d files have the digests of the manifest; %d states are not in the archive by plan" % archive(digest.load(Path(sys.argv[2])), Path(sys.argv[3])))
+        elif len(sys.argv) == 4 and sys.argv[1] == "collect":
+            text, ok = collect(json.loads(sys.argv[2]), Path(sys.argv[3]), os.environ.get("PLANT", ""), HERE / "differed.tsv", os.environ.get("RUN_ID"))
+            print(*text, sep="\n")
+            sys.exit(0 if ok else 1)
         elif len(sys.argv) == 3 and sys.argv[1] == "check":
             print(f"accepted {check(Path(sys.argv[2]))['manifest_sha256']}")
         else:
             sys.exit(__doc__)
-    except (OSError, ValueError, KeyError) as error:
+    except (OSError, ValueError, KeyError, tarfile.TarError) as error:
         sys.exit(f"accept.py: {type(error).__name__}: {error}")

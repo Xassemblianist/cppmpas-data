@@ -9,6 +9,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import subprocess
@@ -26,12 +27,44 @@ import port
 import ref
 
 WORK = ref.WORK
-VERDICTS = ("SAME", "DIFFERENT", "REFUSED", "CRASH", "TIMEOUT", "MPAS_INVALID", "NONDETERMINISTIC", "UNSUPPORTED", "INCOMPLETE", "NOT_RUN")
+VERDICTS = ("SAME", "DIFFERENT", "REFUSED", "CRASH", "TIMEOUT", "MPAS_INVALID", "NONDETERMINISTIC", "MPAS_CHANGED", "UNSUPPORTED", "INCOMPLETE", "NOT_RUN")
 RESERVE = 300  # seconds a new case must find before the deadline
 
 
 def signature(files):
     return {str(path): (s.st_ino, s.st_size, s.st_mtime_ns) for path in files for s in (path.stat(),)}
+
+
+def names_in(path):
+    """The first column of a list with comments: names of cases"""
+    return {line.split()[0] for line in path.read_text().splitlines() if line.strip() and not line.startswith("#")}
+
+
+def archived():
+    """The cases whose full archive must exist: priority 1 and all that ever differed (CPPWRF's term d). Not a choice of the caller"""
+    return names_in(HERE / "keep.tsv") | names_in(HERE / "differed.tsv")
+
+
+def plant_of(text, selected=None):
+    """(case, phase, file, variable, record) of PLANT, or None. A malformed one is an error"""
+    if not text:
+        return None
+    match = re.fullmatch(r"(\w+):(\w+)/([^:]+):(\w+):(\d+)", text)
+    if not match or match[1] not in cases.CASES:
+        raise ValueError(f"PLANT {text!r} is not CASE:PHASE/FILE:VARIABLE:RECORD")
+    return match[1], match[2], match[3], match[4], int(match[5])
+
+
+def expect_of(text, precision):
+    """{case: SHA-256 of the accepted manifest} for this precision, of EXPECT: `CASE:dbl:SHA256 ...`"""
+    out = {}
+    for item in text.split():
+        match = re.fullmatch(r"(\w+):(dbl|sgl):([0-9a-f]{64})", item)
+        if not match:
+            raise ValueError(f"EXPECT {item!r}")
+        if match[2] == precision:
+            out[match[1]] = match[3]
+    return out
 
 
 def flip(path, variable, record):
@@ -55,6 +88,8 @@ class Pair(ref.Hooks):
         self.precision = {"double": "dbl", "single": "sgl"}[ref.FLAVOUR]
         self.result = {"stage": "preparing"}
         self.failed = WORK / "failed" / case
+        self.planted, self.failure = 0, None
+        self.replayed = expect_of(environ.get("EXPECT", ""), self.precision).get(case)
 
     def stage(self, text):
         self.result["stage"] = text
@@ -67,6 +102,7 @@ class Pair(ref.Hooks):
             self.manifests[trial.name] = None
             for name in models:
                 port.expected(trial / name, plan, name)
+                port.contents(trial / name, plan, name)
                 port.command(Path("/"), trial / name, Path("/"), plan, name, Path("/"), lambda ranks: [])
         names = sorted(p.relative_to(trial / phase).as_posix() for p in (trial / phase).rglob("*") if p.is_symlink() or p.is_file())
         self.listing.setdefault(trial.name, {})[phase] = names
@@ -90,6 +126,12 @@ class Pair(ref.Hooks):
             found.update({path.name: path for path in self.states(trial).glob("*.nc") if path.name not in found})
         return dict(sorted(found.items()))
 
+    def check(self, trial, plan, phase, files):
+        """Names, records, times and headers of what one side wrote, against the case's own texts and MPAS's Registry"""
+        run = trial / phase
+        return (port.check_inventory(files, port.expected(run, plan, phase), plan, phase, (run / "streams.atmosphere").read_text())
+                + port.check_contents(files, port.contents(run, plan, phase), run, run / port.start_file(plan, phase), self.precision, phase))
+
     def validated(self, trial):
         self.stage(f"digests of MPAS {trial.name}")
         plan = json.loads((trial / "plan.json").read_text())
@@ -98,7 +140,7 @@ class Pair(ref.Hooks):
         for phase in port_phases(plan):
             files = self.files(trial, phase)
             if phase in models:
-                lines += port.check_inventory(files, port.expected(trial / phase, plan, phase), plan, phase, (trial / phase / "streams.atmosphere").read_text())
+                lines += self.check(trial, plan, phase, files)
             listed += port.entries(phase, files, known)
         if lines:
             raise port.Failed("MPAS_INVALID", "; ".join(lines))
@@ -118,7 +160,17 @@ class Pair(ref.Hooks):
             shutil.rmtree(replicas / "B.states")
         digest.save(self.out / "mpas.json.gz", expected)  # before CPPMPAS runs
         self.result.update(manifest_sha256=expected["sha256"], counts=expected["counts"], trials=len(trials))
-        self.candidate(replicas / "A", expected)
+        try:
+            self.candidate(replicas / "A", expected)
+            spec = plant_of(self.environ.get("PLANT", ""))
+            if spec and spec[0] == self.case and self.planted != 1:
+                raise port.Failed("INCOMPLETE", f"the planted difference happened {self.planted} times")
+        except Exception as error:  # raised again by one(): MPAS's side is good, and ci/ref.py must finish its receipt and the archive
+            self.failure = error
+        if self.failure or self.replayed:
+            self.keep()  # before ci/ref.py removes the trial
+        if self.replayed and self.replayed != expected["sha256"] and not isinstance(self.failure, port.Failed):
+            self.failure = port.Failed("MPAS_CHANGED", f"MPAS's files are {expected['sha256']}, accepted were {self.replayed}")
 
     def candidate(self, trial, expected):
         plan = json.loads((trial / "plan.json").read_text())
@@ -130,29 +182,30 @@ class Pair(ref.Hooks):
         guard = signature(path for phase in port_phases(plan) for path in self.files(trial, phase).values())
         exe = Path("/cppmpas") / ref.FLAVOUR
         runner = {"exe_dir": exe, "rrtmg": Path("/cppmpas/rrtmg"), "launcher": lambda ranks: [] if ranks == 1 else list(ref.mpiexec(ranks)),
-                  "env": lambda ranks: {**os.environ, **(ref.MPI_ENV if ranks == 1 else ref.MPI_ENV_RANKS), "LD_PRELOAD": str(ref.MVEC_PRELOAD)},
+                  "env": lambda ranks: dict(ref.MPI_ENV if ranks == 1 else ref.MPI_ENV_RANKS), "preload": ref.MVEC_PRELOAD, "boxed": WORK,
                   "limit": ref.raise_stack_limit, "deadline": float(self.environ["MODEL_DEADLINE"])}
         known = port.ancestors(trial, plan)
-        self.result["cppmpas"] = {"commit": self.environ["CPPMPAS_COMMIT"], "pending_runs": True,
+        self.result["cppmpas"] = {"commit": self.environ["CPPMPAS_COMMIT"], "pending_runs": True, "isolated": bool(runner.get("boxed")),
                                   "executables_sha256": {p.name: ref.sha256(p) for p in sorted(exe.iterdir())}}
-        listed, problems, compared = [], [], 0
+        self.result["inputs"] = port.inputs_of(trial, plan, models, self.listing["A"])
+        self.result["preload_sha256"] = ref.sha256(ref.MVEC_PRELOAD)
+        listed, problems, compared, by_phase = [], [], 0, {}
         try:
             for phase in models:
                 self.stage(f"CPPMPAS {phase}")
-                files = port.run_phase(runner, plan, phase, trial / phase, self.listing["A"][phase], work)
+                files, odd = port.run_phase(runner, plan, phase, trial / phase, self.listing["A"][phase], work)
                 self.plant(phase, files)
                 self.stage(f"comparison {phase}")
                 lines, count = port.compare_files(phase, reference[phase], files, nc_same.compare)
                 compared += count
-                lines += port.check_inventory(files, port.expected(trial / phase, plan, phase), plan, phase, (trial / phase / "streams.atmosphere").read_text())
+                by_phase[phase] = count
+                lines += odd + self.check(trial, plan, phase, files)
                 items = port.entries(phase, files, known)
                 if any(name.endswith(".nc") for name in files):  # without one, compare_files has said so
                     lines += digest.compare(expected, digest.manifest(self.case, self.precision, expected["ranks"], items), [phase])
                 listed += items
                 problems += lines
                 print(f"{phase}: {count} NetCDF files compared directly and by digest, {len(lines)} differences", *lines[:100], sep="\n", flush=True)
-                if not lines:
-                    shutil.rmtree(work / phase / "out")
         finally:
             self.result["cppmpas"].update(seconds=runner.get("seconds", {}), commands=runner.get("commands", {}))
             if signature(map(Path, guard)) != guard:
@@ -163,20 +216,24 @@ class Pair(ref.Hooks):
         lines = digest.compare(expected, digest.manifest(self.case, self.precision, expected["ranks"], listed), models)
         if lines or compared != sum(name.endswith(".nc") for files in reference.values() for name in files):
             raise port.Failed("INCOMPLETE", f"{compared} files compared; {lines[:5]}")
-        self.result["compared"] = {"phases": models, "netcdf_files": compared, "inputs": [p for p in port_phases(plan) if p not in models]}
+        self.result["compared"] = {"phases": models, "netcdf_files": compared, "by_phase": by_phase, "inputs": [p for p in port_phases(plan) if p not in models]}
 
     def plant(self, phase, files):
         """PLANT=CASE:PHASE/FILE:VARIABLE:RECORD: one flipped bit in CPPMPAS's file, which the comparison must find and name"""
-        spec = self.environ.get("PLANT", "")
-        if not spec or not spec.startswith(f"{self.case}:{phase}/"):
+        spec = plant_of(self.environ.get("PLANT", ""))
+        if not spec or spec[:2] != (self.case, phase):
             return
-        _, name, variable, record = spec.split(":")
-        flip(files[name.split("/", 1)[1]], variable, int(record))
-        self.result["planted"] = spec
-        print(f"PLANTED {spec}", flush=True)
+        if spec[2] not in files:
+            raise port.Failed("INCOMPLETE", f"PLANT: no file {phase}/{spec[2]}")
+        flip(files[spec[2]], *spec[3:])
+        self.planted += 1
+        self.result["planted"] = self.environ["PLANT"]
+        print(f"PLANTED {self.environ['PLANT']}", flush=True)
 
     def keep(self):
         """Both sides of a case that is not SAME, for the artifact of 14 days"""
+        if self.failed.exists():
+            return
         self.failed.mkdir(parents=True)
         roots = [(WORK / "trials" / self.case, "mpas"), (WORK / "port", "cppmpas")]
         for root, name in roots:
@@ -219,12 +276,14 @@ def one(case):
     os.environ["CASE_LIST"] = case
     try:
         ref.main(pair)
+        if pair.failure:
+            raise pair.failure
         verdict, reason = "SAME", ""
         if "compared" not in pair.result:
             verdict, reason = "INCOMPLETE", "the comparison did not take place"
     except port.Failed as error:
         verdict, reason = error.verdict, error.reason
-    except (port.Unsupported, port.inventory.Unknown) as error:
+    except (port.Unsupported, port.inventory.Unknown, port.registry.Unknown) as error:
         verdict, reason = "UNSUPPORTED", str(error)
     except Exception as error:  # any other end is no result
         traceback.print_exc()
@@ -264,7 +323,9 @@ def judge(out, case, attempt, status):
 def run_all(selected, start=None):
     start = start or (lambda case, env, log: subprocess.run([sys.executable, str(Path(__file__).resolve()), "case", case], env=env, stdout=log,
                                                            stderr=subprocess.STDOUT).returncode)
-    archive = set(os.environ.get("ARCHIVE_CASES", "").split())
+    archive = set(os.environ.get("ARCHIVE_CASES", "").split()) | archived()
+    plant_of(os.environ.get("PLANT", ""))
+    replayed = expect_of(os.environ.get("EXPECT", ""), {"double": "dbl", "single": "sgl"}[ref.FLAVOUR])
     summary = []
     for case in selected:
         out = WORK / "result" / case
@@ -282,15 +343,19 @@ def run_all(selected, start=None):
             result = judge(out, case, attempt, status)
             print((out / "job.log").read_text(errors="replace")[-60000:], "::endgroup::", sep="\n", flush=True)
         result["wall_seconds"] = round(time.time() - began)
+        reference = WORK / "reference"
+        # MPAS's side of a difference is archived whoever asked for what; that of a planted difference or of a replay is no new reference
+        if (case in archive or result["verdict"] == "DIFFERENT") and "planted" not in result and case not in replayed:
+            if (reference / "SHA256SUMS").is_file():
+                (WORK / "archive").mkdir(exist_ok=True)
+                reference.rename(WORK / "archive" / case)
+            elif result["verdict"] == "SAME":
+                result.update(verdict="INCOMPLETE", reason="the archive that this case must have was not made")
         line = f"VERDICT {case} {ref.FLAVOUR} {result['verdict']} {result.get('manifest_sha256', '')} {result.get('reason', '')[:500]}".rstrip()
         with (out / "job.log").open("a") as log:
             log.write(line + "\n")
         summary.append(result)
         digest.save(WORK / "result" / "summary.json", summary)
-        reference = WORK / "reference"
-        if case in archive and result["verdict"] not in ("NOT_RUN", "UNSUPPORTED") and (reference / "SHA256SUMS").is_file():
-            (WORK / "archive").mkdir(exist_ok=True)
-            reference.rename(WORK / "archive" / case)
         for path in (reference, WORK / "trials", WORK / "port"):
             if path.exists():
                 shutil.rmtree(path)

@@ -3,7 +3,8 @@
 # Runner side of the workflow pair (ci/pair/README.md), everything under .ci-work:
 #   host.sh build     CPPMPAS's commit (CPPMPAS_COMMIT, BUNDLE, BUNDLE_SHA256) as the build for pending comparisons -> .ci-work/cppmpas.tar.gz
 #   host.sh run       MPAS and CPPMPAS for CASE_LIST in FLAVOUR on CPU_VENDOR, with .ci-work/cppmpas.tar.gz -> result/, failed.tar.zst, archive/
-#   host.sh archive   publishes archive/ as releases, as ci/host.sh does (the cases of ARCHIVE_CASES; ARCHIVE_NUMBER: 001, 002, ...)
+#   host.sh archive   publishes archive/ as releases, as ci/host.sh does (pair.py decides which; ARCHIVE_NUMBER: 001, 002, ...)
+#                     and writes tag and sum into each case's result.json
 # Exit status 3 of run: a runner of the other CPU vendor or too small a disk, nothing was run.
 set -euo pipefail
 shopt -s inherit_errexit
@@ -38,6 +39,7 @@ fi
 if [[ "$mode" == archive ]]; then
     [[ "${ARCHIVE_NUMBER:?}" =~ ^[0-9]{3}$ ]]
     cd "$work"
+    [[ -d archive ]] || { echo "No case of this job needs an archive"; exit 0; }
     for dir in archive/*/; do
         [[ -f "$dir/SHA256SUMS" ]] || { echo "No archive was made" >&2; exit 1; }
         case=$(basename "$dir")
@@ -48,6 +50,7 @@ if [[ "$mode" == archive ]]; then
         split -b 1900M -d -a 2 "$tag.tar.zst" "$tag.tar.zst.part"
         sha256sum "$tag.tar.zst" "$tag.tar.zst".part* > "$tag.sha256"
         cat "$tag.sha256"
+        sum=$(sha256sum "$tag.tar.zst" | cut -d' ' -f1)
         rm "$tag.tar.zst"
         note=""
         if [[ -n "$(python3 "$repo/ci/cases.py" one-trial "$case")" ]]; then
@@ -55,7 +58,15 @@ if [[ "$mode" == archive ]]; then
         fi
         gh release create "$tag" "$tag.tar.zst".part* "$tag.sha256" --repo "$slug" --target "$GITHUB_SHA" --title "$tag" \
             --notes "${note}MPAS-Atmosphere 8.4.2 $FLAVOUR-precision references for $case (workflow run $GITHUB_RUN_ID, workflow pair). See README.md to fetch and check them."
+        gh release view "$tag" --repo "$slug" --json assets --jq '.assets[].name' | grep -qx "$tag.sha256"
         rm "$tag".*
+        python3 - "result/$case/result.json" "$tag" "$sum" <<'PY'
+import json, sys
+path, tag, value = sys.argv[1:]
+result = json.load(open(path))
+result["archive"] = {"tag": tag, "sha256": value}
+json.dump(result, open(path, "w"), indent=1, sort_keys=True)
+PY
     done
     exit 0
 fi
@@ -63,7 +74,7 @@ fi
 [[ "$mode" == run ]] || { echo "Unknown mode $mode" >&2; exit 2; }
 [[ "${FLAVOUR:?}" == double || "$FLAVOUR" == single ]] || { echo "Unknown flavour $FLAVOUR" >&2; exit 2; }
 [[ "${CPU_VENDOR:?}" == GenuineIntel || "$CPU_VENDOR" == AuthenticAMD ]] || { echo "Unknown vendor $CPU_VENDOR" >&2; exit 2; }
-[[ -z "${ARCHIVE_CASES:-}" || "${ARCHIVE_NUMBER:-}" =~ ^[0-9]{3}$ ]] || { echo "ARCHIVE_CASES needs ARCHIVE_NUMBER" >&2; exit 2; }
+[[ "${ARCHIVE_NUMBER:-}" =~ ^[0-9]{3}$ ]] || { echo "ARCHIVE_NUMBER is missing: any case can need an archive" >&2; exit 2; }
 python3 - "$work/cpu.json" "$CPU_VENDOR" <<'PY'
 import json
 from pathlib import Path
@@ -88,7 +99,7 @@ sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup 
     /usr/local/share/powershell /usr/share/miniconda /opt/microsoft /opt/google
 swap_gib=$(python3 ci/cases.py swap "$CASE_LIST") disk_gib=$(python3 ci/cases.py disk "$CASE_LIST")
 free_gib=$(( $(df --output=avail -B1 "$work" | tail -1) / 1024 ** 3 ))
-need=$(( swap_gib + disk_gib + disk_gib / 2 ))  # MPAS's files, and CPPMPAS's of one phase beside them
+need=$(( swap_gib + disk_gib * 2 ))  # MPAS's files and CPPMPAS's
 echo "Disk: $free_gib GiB free, $need needed"
 if (( free_gib < need )); then echo "Not enough disk; nothing was run" >&2; exit 3; fi
 cap=()
@@ -119,14 +130,19 @@ BASE_IMAGE=$(awk '/^FROM / {print $2}' ci/Dockerfile)
 DOCKER_SERVER=$(docker version --format '{{.Server.Version}}')
 # 15 minutes for what follows the models: comparisons, packing, uploads
 export BUILD_ASSET=$asset BUILD_SHA256 RECIPE_SHA256=$recipe IMAGE_ID BASE_IMAGE DOCKER_SERVER MODEL_DEADLINE=$(( started + (minutes - 15) * 60 ))
+# CPPMPAS runs in containers of its own that hold its inputs only (box.py); neither container has the token or a network
+mkdir -p "$work/box"
+python3 ci/pair/box.py serve "$work" "$work/kit.d/kit" "$IMAGE_ID" "${cap[@]}" > "$work/box.log" 2>&1 & box=$!
 status=0
 docker run --rm --network none --platform linux/amd64 --shm-size 1g "${cap[@]}" -v "$repo:/repo:ro" -v "$work:/work" -v "$work/kit.d/kit:/cppmpas:ro" \
-    -e FLAVOUR -e CASE_LIST -e BUILD_ASSET -e BUILD_SHA256 -e RECIPE_SHA256 -e BASE_IMAGE -e IMAGE_ID -e MODEL_DEADLINE -e DOCKER_SERVER \
+    -e EXPECT -e FLAVOUR -e CASE_LIST -e BUILD_ASSET -e BUILD_SHA256 -e RECIPE_SHA256 -e BASE_IMAGE -e IMAGE_ID -e MODEL_DEADLINE -e DOCKER_SERVER \
     -e CPPMPAS_COMMIT -e PLANT -e ARCHIVE_CASES -e ARCHIVE_NUMBER -e RUNNER_ENVIRONMENT -e RUNNER_OS -e RUNNER_ARCH -e ImageOS -e ImageVersion \
     -e GITHUB_REPOSITORY -e GITHUB_SHA -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT "$IMAGE_ID" bash -euo pipefail -c '
         cmp /opt/mpas-packages.tsv /work/build/metadata/packages.tsv  # the packages MPAS was built against
         python3 /repo/ci/pair/pair.py run
     ' || status=$?
+touch "$work/box/stop"
+wait "$box" || { cat "$work/box.log" >&2; [[ "$status" != 0 ]] || status=1; }
 if (( swap_gib > 0 )); then
     sudo swapoff /swapfile.pair
     sudo rm -f /swapfile.pair

@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # ci/pair/submit.sh NAME CPPMPAS_REPOSITORY COMMIT OUT [plan.py options] CASE...
 # Starts the workflow pair for a commit of the local repository, on GitHub's main or not, waits for it and puts its results into the new directory OUT
-# (one directory for each job, as the artifacts pair-*). What main lacks travels as a git bundle in the release `jobs`, deleted again as soon as the run has
-# fetched it. Jobs that met a runner of the other vendor ran nothing: `plan.py --done OUT ...` plans what is left, for the next call.
-# ARCHIVE="CASE ...", PLANT=CASE:PHASE/FILE:VARIABLE:RECORD, MAX_PARALLEL (6). DRY=1: only print the jobs. Looks at the run every 5 minutes.
+# (one directory for each job, as the artifacts pair-*). One CPU vendor a call (plan.py --vendor): an acceptance needs two workflow runs. What main
+# lacks travels as a git bundle in the release `jobs`, deleted again as soon as the run has fetched it. Jobs that met a runner of the other vendor ran nothing: `--done OUT --commits COMMIT DATA_COMMIT` plans what is left, for the next call.
+# Exit status 0 only if every planned case has its result here and all are SAME (with PLANT: the planted one DIFFERENT, where it was planted).
+# ARCHIVE="CASE ..." (beside keep.tsv and differed.tsv), REPLAY="ACCEPTED_DIRECTORY ..." (MPAS and CPPMPAS again, both sides kept, MPAS's compared with
+# the accepted digests; accept.py checks each directory), PLANT=CASE:PHASE/FILE:VARIABLE:RECORD, MAX_PARALLEL (6). DRY=1: only print the jobs. Looks at the run every 5 minutes.
 set -euo pipefail
 exec < /dev/null
 name=${1:?name of the batch} source=${2:?CPPMPAS repository} commit=${3:?commit} out=${4:?new directory}
@@ -13,6 +15,11 @@ shift 4
 here=$(cd "$(dirname "$0")" && pwd) data=Xassemblianist/cppmpas-data
 commit=$(git -C "$source" rev-parse --verify "$commit^{commit}")
 jobs=$(python3 "$here/plan.py" "$@")
+expect=''
+for directory in ${REPLAY:-}; do
+    python3 "$here/accept.py" check "$directory"
+    expect+=" $(python3 -c 'import json, sys; r = json.load(open(sys.argv[1])); print(r["case"], r["precision"], r["manifest_sha256"], sep=":")' "$directory/acceptance.json")"
+done
 python3 -c 'import json, sys; [print(j["id"], j["minutes"], "min:", j["cases"]) for j in json.loads(sys.argv[1])]' "$jobs"
 [[ "$jobs" != "[]" ]] || { echo "Nothing is left to run"; exit 0; }
 [[ -z "${DRY:-}" ]] || exit 0
@@ -33,7 +40,7 @@ if [[ -s "$file" ]]; then
 fi
 started=$(date -u +%FT%TZ)
 gh workflow run pair.yml --repo "$data" -f name="$name" -f cppmpas_commit="$commit" -f bundle="$bundle" -f bundle_sha256="$sha" -f jobs="$jobs" \
-    -f archive_cases="${ARCHIVE:-}" -f plant="${PLANT:-}" -f max_parallel="${MAX_PARALLEL:-6}"
+    -f archive_cases="${ARCHIVE:-}" -f plant="${PLANT:-}" -f expect="${expect# }" -f max_parallel="${MAX_PARALLEL:-6}"
 run=''
 for _ in $(seq 30); do
     sleep 5
@@ -53,10 +60,6 @@ while :; do
     sleep 300
 done
 mkdir -p "$out"
-gh run download "$run" --repo "$data" --pattern 'pair-*' --dir "$out" || true
-find "$out" -name summary.json -exec python3 -c '
-import json, sys
-for path in sys.argv[1:]:
-    for r in json.load(open(path)):
-        print(path.split("/")[-2], r["case"], r["verdict"], r["wall_seconds"], "s", r.get("reason", "")[:200])' {} +
-[[ "$state" == "completed success"* ]]
+gh run download "$run" --repo "$data" --pattern 'pair-*' --dir "$out"  # an error here is an error
+RUN_ID=$run PLANT=${PLANT:-} python3 "$here/accept.py" collect "$jobs" "$out"
+[[ "$state" == "completed success"* || -n "${PLANT:-}" ]]

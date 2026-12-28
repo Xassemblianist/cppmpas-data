@@ -2,16 +2,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The jobs of a batch: which cases share a runner. Nothing is split by hand.
 
-    plan.py [--flavours double,single] [--vendors GenuineIntel,AuthenticAMD] [--minutes FILE] [--number N] [--done DIR ...] CASE...
+    plan.py --vendor GenuineIntel|AuthenticAMD [--flavours double,single] [--minutes FILE] [--number N] [--done DIR ... --commits PORT DATA] CASE...
 
 Prints the JSON list that the workflow pair takes as `jobs`. minutes.tsv holds the time of one case in a job without the job's own start (START): MPAS's
 trials and CPPMPAS; a case without a row is an error, not a guess. A job is filled up to TARGET minutes, the longest cases first, and only with cases that may
-share one (ci/cases.py check_job: none of DISK_GIB; the same swap file). --done: result directories (artifacts pair-*); a case that ended SAME there in a
-flavour and on a vendor is left out, every other one is planned again."""
+share one (ci/cases.py check_job: none of DISK_GIB; the same swap file). One vendor a run: an acceptance needs two
+workflow runs. --done: result directories (artifacts pair-*). A case is left out only if its result there is of these commits of CPPMPAS and of this repository
+and passes everything that accept.py asks of one side; every other one is planned again."""
 import argparse
 import csv
 import json
 from pathlib import Path
+import re
 import sys
 
 HERE = Path(__file__).resolve().parent
@@ -32,15 +34,12 @@ def table(path):
     return out
 
 
-def finished(directories):
-    """{(case, flavour, vendor)} that ended SAME, from result.json files"""
-    out = set()
-    for directory in directories:
-        for path in Path(directory).rglob("result.json"):
-            r = json.loads(path.read_text())
-            if r.get("verdict") == "SAME" and "planted" not in r:
-                out.add((r["case"], {"dbl": "double", "sgl": "single"}[r["precision"]], r["cpu"]["vendor_id"]))
-    return out
+def finished(directories, port_commit, data_commit):
+    """{(case, flavour, vendor)} that need no other run (accept.py accepted_part)"""
+    import accept
+
+    return {done for directory in directories for path in Path(directory).rglob("result.json")
+            if (done := accept.accepted_part(path.parent, port_commit, data_commit))}
 
 
 def pack(selected, flavours, vendors, minutes, done=(), number=1):
@@ -79,16 +78,19 @@ def pack(selected, flavours, vendors, minutes, done=(), number=1):
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     cli.add_argument("--flavours", default="double,single")
-    cli.add_argument("--vendors", default="GenuineIntel,AuthenticAMD")
+    cli.add_argument("--vendor", required=True, choices=list(NUMBERS))
+    cli.add_argument("--commits", nargs=2, metavar=("PORT", "DATA"))
     cli.add_argument("--minutes", type=Path, default=HERE / "minutes.tsv")
     cli.add_argument("--number", type=int, default=1, help="of the first archive (archive_cases)")
     cli.add_argument("--done", type=Path, action="append", default=[])
     cli.add_argument("cases", nargs="+")
     args = cli.parse_args(argv)
-    flavours, vendors = args.flavours.split(","), args.vendors.split(",")
+    flavours, vendors = args.flavours.split(","), [args.vendor]
+    if args.done and not (args.commits and all(re.fullmatch("[0-9a-f]{40}", c) for c in args.commits)):
+        raise ValueError("--done needs --commits: the full hashes of CPPMPAS and of this repository")
     if any((f, v) not in COLUMNS for f in flavours for v in vendors):
         raise ValueError("unknown flavour or vendor")
-    print(json.dumps(pack(args.cases, flavours, vendors, table(args.minutes), finished(args.done), args.number)))
+    print(json.dumps(pack(args.cases, flavours, vendors, table(args.minutes), finished(args.done, *args.commits) if args.done else (), args.number)))
 
 
 if __name__ == "__main__":
