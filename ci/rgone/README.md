@@ -1,0 +1,19 @@
+# RGNM, RGCPNM, SCNM, SCMIX, RGLUS, RGLOG, RGSTP, RGDUR, RGMPTH, RGNL127, RGCPNL127, RGDAC, RGCPDAC, RGUGWPP4
+
+One change each to a case that has been run. Not run yet.
+
+| Case | Base | Change | What it reaches in MPAS 8.4.2 |
+| --- | --- | --- | --- |
+| RGNM, RGCPNM | RGN, RGCPN | `config_monotonic = false` | the ordinary transport in the third Runge-Kutta step (`mpas_atm_time_integration.F:2953-3079`); `rqvdynten` = 0 for the convection (2782-2786) |
+| SCNM | SC | `config_monotonic = false` | the same with Kessler's three scalars |
+| SCMIX | SC | `config_mix_scalars = true` | the horizontal mixing of the scalars without an LES model (`mpas_atm_dissipation_models.F:1334-1409`) |
+| RGLUS | RGL's region, 6 h | `config_split_dynamics_transport = false`, `config_dt = 360` | the scalars' lateral boundaries in every Runge-Kutta step (`mpas_atm_time_integration.F:2509-2537`) |
+| RGLOG | RGN | `config_print_global_minmax_vel = false`, `config_print_global_minmax_sca = true` | the log's lines of the scalars alone (`mpas_atm_time_integration.F:8907-8927`) |
+| RGSTP, RGDUR | RGN, 2 h | the end at 01:55:00, by `config_stop_time` and by `config_run_duration` | 12 steps of 600 s, the last one past the end; a stream with `output_interval="final_only"` |
+| RGMPTH | RGN | `config_microp_scheme = 'mp_thompson'` | the Thompson scheme with New Tiedtke, YSU and the MM5 surface layer |
+| RGNL127, RGCPNL127 | RGN, RGCPN | `config_nvertlevels = 127` | the columns of every scheme; with RRTMG's layers above the top about 130 |
+| RGDAC, RGCPDAC | RGN, RGCPN | `config_do_DAcycling = true` in the restart run | the coupled state made again from the checkpoint's `u`, `w`, `theta`, `rho` (`mpas_atm_core.F:522`) |
+| RGUGWPP4 | RGUGWP | every model run on 4 ranks | the orographic statistics on each rank's cells |
+
+RGN's phases: steps 0-10, a 6 h forecast with history every 3 h and one checkpoint one step after 3 h, and the restart run from it to 06:00.
+RGSTP and RGDUR have the forecast alone.

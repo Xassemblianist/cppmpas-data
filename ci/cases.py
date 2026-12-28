@@ -2282,6 +2282,33 @@ for _short, _base in SET_FORMS.items():
     if _base in SET_STARTS:
         START_CASES[_short], RG_MET_NAMES[_short] = f"{SET_STARTS[_base]:%Y-%m-%d_%H}:00:00", f"FILE:{SET_STARTS[_base]:%Y-%m-%d_%H}"
 
+# ---- One option off its set, the clock's end between two steps, 127 levels, cycling (ci/rgone/README.md) -------------------
+# RGMPTH: RGN with the suite's Thompson scheme of convection_permitting. RGNL127, RGCPNL127: RGN and RGCPN with 127 levels under the 30-km top
+for _case, _base in {"RGNM": "RGN", "RGCPNM": "RGCPN", "RGLOG": "RGN", "RGLUS": "RGDYL", "RGMPTH": "RGN", "RGNL127": "RGN", "RGCPNL127": "RGCPN",
+                     "RGDAC": "RGN", "RGCPDAC": "RGCPN", "RGSTP": "RGN", "RGDUR": "RGN", "SCNM": "SC", "SCMIX": "SC"}.items():
+    same_set_up(_case, _base)
+DYN_CASES.update({case: (("config_monotonic", "false"),) for case in ("RGNM", "RGCPNM")})
+DYN_CASES["RGLUS"] = (("config_dt", "360.0"), ("config_split_dynamics_transport", "false"))  # half of RGL's step: no longer split in three
+LBC_CASES["RGLUS"] = LBC_CASES["RGDYL"]
+RESTART_CASES["RGLUS"] = (10440, 10440, 10440)  # 03:06 to 06:00, 29 steps of 360 s
+# options of &printout, each with the option its line follows
+PRINT_CASES = {"RGLOG": (("config_print_global_minmax_vel", "false", None), ("config_print_global_minmax_sca", "true", "config_print_global_minmax_vel"))}
+IDEAL_OPTIONS = {"SCNM": ("config_monotonic", "false"), "SCMIX": ("config_mix_scalars", "true")}
+THOMPSON_CASES += ("RGMPTH",)
+OPTION_CASES["RGMPTH"] = (("config_microp_scheme", "'mp_thompson'"),)
+LEVEL_CASES.update({case: (127, None) for case in ("RGNL127", "RGCPNL127")})
+# the restart run with config_do_DAcycling = true: MPAS couples the state again from u, w, theta and rho (mpas_atm_core.F:522)
+CYCLE_CASES = ("RGDAC", "RGCPDAC")
+# The clock's end lies END_SECONDS before the last step's: 01:55:00 with steps of 600 s, so that the 12th step passes it. RGSTP gives it by config_stop_time,
+# RGDUR by config_run_duration. `end`, a stream with output_interval "final_only", is written after that step
+SHORT_ENDS = {"RGSTP": 300, "RGDUR": 300}
+END_ONLY = ("u", "theta", "rho", "surface_pressure")
+for _case in SHORT_ENDS:
+    LONG_CASES[_case] = (7200, 3600)
+    RESTART_CASES.pop(_case)
+NO_STEPS_CASES += tuple(SHORT_ENDS)
+PARALLEL_CASES["RGUGWPP4"], CASES["RGUGWPP4"] = ("RGUGWP", 4), CASES["RGUGWP"]
+
 
 def stage_rg(case, downloads, package):
     """RG cases: the static (or grid) file and its graph partition file from NCAR's archive, the met file, and the
@@ -2385,6 +2412,12 @@ def stage_rg(case, downloads, package):
         if case in LBC_CASES:  # the lbc phase to the end of the 6 h forecast
             path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
             path.write_text(set_nml(path.read_text(), "config_stop_time", "'2026-10-12_06:00:00'"))
+    if case in PRINT_CASES:
+        path = package / "namelist.atmosphere"
+        text = path.read_text()
+        for key, value, after in PRINT_CASES[case]:
+            text = add_nml(text, after, key, value) if after else set_nml(text, key, value)
+        path.write_text(text)
     if case in MESH_CASES:  # RG60's files under the mesh's name, its time step and length scale
         name, dt, len_disp = MESH_CASES[case]
         for path in sorted([*package.glob("namelist.*"), *package.glob("streams.*")]):
@@ -2561,6 +2594,11 @@ def stage_package(case, downloads, package):
     if case in TIME_STEP_CASES:
         path = package / "namelist.atmosphere"
         path.write_text(set_nml(path.read_text(), "config_dt", TIME_STEP_CASES[case]))
+    if case in IDEAL_OPTIONS:
+        path = package / "namelist.atmosphere"
+        key, value = IDEAL_OPTIONS[case]
+        text = path.read_text()
+        path.write_text(set_nml(text, key, value) if assignment(text, key) else add_nml(text, "config_horiz_mixing", key, value))
     if case in SC_LEVEL_CASES:
         path = package / "namelist.init_atmosphere"
         path.write_text(set_nml(path.read_text(), "config_nvertlevels", str(SC_LEVEL_CASES[case])))
@@ -3621,6 +3659,17 @@ def prepare_one(case, downloads, build, trial):
         if phase == RESTART_PHASE:
             text = set_nml(text, "config_do_restart", "true")
             text = set_nml(text, "config_start_time", f"'{restart_run['start_time']}'")
+            if case in CYCLE_CASES:
+                text = add_nml(text, "config_do_restart", "config_do_DAcycling", "true")
+        if case in SHORT_ENDS:
+            length = seconds - SHORT_ENDS[case]
+            if not seconds - dt < length < seconds:
+                raise ValueError(f"{case} ends {SHORT_ENDS[case]} s before a step of {dt} s: not inside the last step")
+            text = set_nml(text, "config_run_duration", f"'{duration(length)}'")
+            if case == "RGSTP":
+                begin = datetime.strptime(nml_value(atm_text, "config_start_time"), "%Y-%m-%d_%H:%M:%S")
+                text = add_nml(text, "config_run_duration", "config_stop_time", f"'{stamp_of(begin + timedelta(seconds=length))}'")
+                text = set_nml(text, "config_run_duration", "'none'")
         if case in CLOCK_CASES and phase in ("forecast", RESTART_PHASE):
             begin = restart_run["start_time"] if phase == RESTART_PHASE else nml_value(atm_text, "config_start_time")
             stop = datetime.strptime(begin, "%Y-%m-%d_%H:%M:%S") + timedelta(seconds=seconds)
@@ -3648,6 +3697,10 @@ def prepare_one(case, downloads, build, trial):
                 stream(root, "diagnostics").set("output_interval", duration(forecast_seconds))
                 add_stream(root, "fin", FIN_FIELDS, duration(forecast_seconds))
                 plan["end_streams"] = {"fin": list(FIN_FIELDS), "diag": []}
+            if case in SHORT_ENDS:
+                add_stream(root, "end", END_ONLY, "final_only")
+                del stream(root, "end").attrib["filename_interval"]  # MPAS refuses "output_interval" there (xml_stream_parser.c:433)
+                plan["final_stream"] = {"end": list(END_ONLY)}
             if case in NCA_CASES:
                 add_stream(root, "nca", ("nca",), duration(NCA_CASES[case]))
                 plan["nca_interval_seconds"] = NCA_CASES[case]
@@ -4324,6 +4377,16 @@ def validate(trial):
         with nc.Dataset(found[-1]) as data:
             if missing := [f for f in fields if f not in data.variables]:
                 raise ValueError(f"forecast/{found[-1].name} lacks {missing}")
+    for name, fields in plan.get("final_stream", {}).items():  # one record, after the step that passed the clock's end
+        found = files_at(forecast, f"{name}.{STAMP}.nc")
+        if len(found) != 1:
+            raise ValueError(f"forecast/ {[p.name for p in found]}: expected one file of the stream {name}")
+        with nc.Dataset(found[0]) as data:
+            stamps = ["".join(c.decode() for c in row).strip() for row in data.variables["xtime"][:]]
+            if len(stamps) != 1 or time_value(stamps[0]) - start != timedelta(seconds=plan["forecast_seconds"]):
+                raise ValueError(f"forecast/{found[0].name} holds {stamps}, not the last step's state alone")
+            if missing := [f for f in fields if f not in data.variables]:
+                raise ValueError(f"forecast/{found[0].name} lacks {missing}")
     if plan.get("nca_interval_seconds"):
         validate_nca(forecast, plan, start)
     if plan.get("warm_fields"):

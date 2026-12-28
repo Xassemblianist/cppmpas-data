@@ -712,6 +712,35 @@ class Scripts(unittest.TestCase):
         part = [int(x) for x in cases.METIS_PARTITIONS["RGVSP4"].read_text().split()]
         self.assertEqual([part.count(i) for i in range(5)], [2561, 2561, 2560, 2560, 0])
 
+    def test_one_option(self):
+        """ci/rgone: every case has inputs, whole steps and its own option; its namelist has that option once and the clock's end inside the last step."""
+        inputs = (CI / "inputs.sh").read_text()
+        base = (CI / "rg" / "namelist.atmosphere").read_text()
+        steps = {"RGLUS": 360}
+        ones = ("RGNM", "RGCPNM", "RGLOG", "RGLUS", "RGMPTH", "RGNL127", "RGCPNL127", "RGDAC", "RGCPDAC", "RGSTP", "RGDUR")
+        for case in (*ones, "SCNM", "SCMIX", "RGUGWPP4"):
+            self.assertRegex(inputs, rf"[ |]{case}[|)]")
+            self.assertIn(case, cases.CASES)
+        for case in ones:
+            dt, (forecast, every) = steps.get(case, 600), cases.LONG_CASES[case]
+            self.assertEqual((forecast % dt, every % dt, forecast % every), (0, 0, 0), case)
+            self.assertEqual(case in cases.CP_CASES, case.startswith("RGCP"), case)
+            self.assertEqual(case in cases.THOMPSON_CASES, case.startswith("RGCP") or case == "RGMPTH", case)
+            if case in cases.RESTART_CASES:  # to the forecast's end from the checkpoint one step after the middle
+                self.assertEqual((forecast // (2 * dt) + 1) * dt + cases.RESTART_CASES[case][0], forecast, case)
+            else:
+                self.assertIn(case, cases.SHORT_ENDS)
+                self.assertTrue(0 < cases.SHORT_ENDS[case] < dt)
+        text = base
+        for key, value, after in cases.PRINT_CASES["RGLOG"]:
+            text = cases.add_nml(text, after, key, value) if after else cases.set_nml(text, key, value)
+        printed = re.search(r"&printout\n(.*?)\n/", text, re.S)[1]
+        self.assertIn("config_print_global_minmax_vel = false", printed)
+        self.assertIn("config_print_global_minmax_sca = true", printed)
+        self.assertIn("config_do_DAcycling = true", re.search(r"&restart\n(.*?)\n/", cases.add_nml(base, "config_do_restart", "config_do_DAcycling", "true"), re.S)[1])
+        self.assertEqual(cases.LEVEL_CASES["RGNL127"], (127, None))
+        self.assertEqual(cases.PARALLEL_CASES["RGUGWPP4"], ("RGUGWP", 4))
+
     def test_axes(self):
         """ci/rgaxis: every case has inputs, whole steps, a restart run to the forecast's end, and what its name says beside its base case."""
         inputs = (CI / "inputs.sh").read_text()
