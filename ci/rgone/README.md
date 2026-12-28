@@ -8,7 +8,7 @@ One change each to a case that has been run. Not run yet.
 | RGNM, RGCPNM | RGN, RGCPN | `config_monotonic = false` | the ordinary transport in the third Runge-Kutta step (`mpas_atm_time_integration.F:2953-3079`); `rqvdynten` = 0 for the convection (2782-2786) |
 | SCNM | SC | `config_monotonic = false` | the same with Kessler's three scalars |
 | SCMIX | SC | `config_mix_scalars = true` | the horizontal mixing of the scalars without an LES model (`mpas_atm_dissipation_models.F:1334-1409`) |
-| RGLUS | RGL's region, 6 h | `config_split_dynamics_transport = false`, `config_dt = 360` | the scalars' lateral boundaries in every Runge-Kutta step (`mpas_atm_time_integration.F:2509-2537`) |
+| RGLUS | RGL | `config_split_dynamics_transport = false`; also `config_dt = 180` for 720, 6 h for 24 h, the restart run from 03:03, one record in it | the scalars' lateral boundaries in every Runge-Kutta step (`mpas_atm_time_integration.F:2509-2537`) |
 | RGLOG | RGN | `config_print_global_minmax_vel = false`, `config_print_global_minmax_sca = true` | the log's lines of the scalars alone (`mpas_atm_time_integration.F:8907-8927`) |
 | RGSTP, RGDUR | RGN, 2 h | the end at 01:55:00, by `config_stop_time` and by `config_run_duration` | 12 steps of 600 s, the last one past the end; a stream with `output_interval="final_only"` |
 | RGMPTH | RGN | `config_microp_scheme = 'mp_thompson'` | the Thompson scheme with New Tiedtke, YSU and the MM5 surface layer |
@@ -21,6 +21,13 @@ One change each to a case that has been run. Not run yet.
 | RGCAMD8 | RGN | the same with `config_number_cam_damping_levels = 8` | the same in 8 levels |
 | RGPDF | RGN | `config_monotonic = false`, `config_positive_definite = true` | the monotonic transport by the second option, with `rqvdynten` = 0 (`mpas_atm_time_integration.F:2782-2786`, 3044) |
 | MWRK3, SCRK3 | MW, SC | `config_time_integration_order = 3` | the first Runge-Kutta step of a third, in one acoustic step, and the implicit coefficients made again (`mpas_atm_time_integration.F:2066-2078`, 2210-2223) |
+
+RGLUS at 360 s, its first form, is no reference: MPAS 8.4.2 fails (runs 52366004973 and 52366023255, exit status 139 in the longwave radiation at 01:00). The
+largest wind grows from 80 m/s to 68,000 m/s in the ten steps before it. RGL's dynamics take steps of 720 / 3 = 240 s on this mesh (97 to 127 km); without the
+split the whole step is one of them.
+
+RGLOG changes two switches: it shows the scalars' lines and that the winds' are absent. The winds' lines are in every case with the defaults.
+RGSTP and RGDUR also differ from RGN in their length and in the added stream `end`.
 
 RGN's phases: steps 0-10, a 6 h forecast with history every 3 h and one checkpoint one step after 3 h, and the restart run from it to 06:00.
 RGSTP and RGDUR have the forecast alone.

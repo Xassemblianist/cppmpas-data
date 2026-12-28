@@ -2288,9 +2288,11 @@ for _case, _base in {"RGNM": "RGN", "RGCPNM": "RGCPN", "RGLOG": "RGN", "RGLUS": 
                      "RGDAC": "RGN", "RGCPDAC": "RGCPN", "RGSTP": "RGN", "RGDUR": "RGN", "SCNM": "SC", "SCMIX": "SC"}.items():
     same_set_up(_case, _base)
 DYN_CASES.update({case: (("config_monotonic", "false"),) for case in ("RGNM", "RGCPNM")})
-DYN_CASES["RGLUS"] = (("config_dt", "360.0"), ("config_split_dynamics_transport", "false"))  # half of RGL's step: no longer split in three
+# RGLUS: RGL's region and options with the dynamics no longer split in three, so the whole step must be one the dynamics can take: RGL's are 240 s.
+# With 360 s MPAS's winds grew from 80 to 68,000 m/s in ten steps and the radiation failed (runs 52366004973, 52366023255)
+DYN_CASES["RGLUS"] = (("config_dt", "180.0"), ("config_split_dynamics_transport", "false"))
 LBC_CASES["RGLUS"] = LBC_CASES["RGDYL"]
-RESTART_CASES["RGLUS"] = (10440, 10440, 10440)  # 03:06 to 06:00, 29 steps of 360 s
+RESTART_CASES["RGLUS"] = (10620, 10620, 10620)  # 03:03 to 06:00, 59 steps of 180 s
 # options of &printout, each with the option its line follows
 PRINT_CASES = {"RGLOG": (("config_print_global_minmax_vel", "false", None), ("config_print_global_minmax_sca", "true", "config_print_global_minmax_vel"))}
 IDEAL_OPTIONS = {"SCNM": ("config_monotonic", "false"), "SCMIX": ("config_mix_scalars", "true")}

@@ -716,7 +716,7 @@ class Scripts(unittest.TestCase):
         """ci/rgone: every case has inputs, whole steps and its own option; its namelist has that option once and the clock's end inside the last step."""
         inputs = (CI / "inputs.sh").read_text()
         base = (CI / "rg" / "namelist.atmosphere").read_text()
-        steps = {"RGLUS": 360}
+        steps = {"RGLUS": 180}
         ones = ("RGNM", "RGCPNM", "RGLOG", "RGLUS", "RGMPTH", "RGNL127", "RGCPNL127", "RGDAC", "RGCPDAC", "RGSTP", "RGDUR")
         for case in (*ones, "SCNM", "SCMIX", "RGUGWPP4"):
             self.assertRegex(inputs, rf"[ |]{case}[|)]")
@@ -731,6 +731,7 @@ class Scripts(unittest.TestCase):
             else:
                 self.assertIn(case, cases.SHORT_ENDS)
                 self.assertTrue(0 < cases.SHORT_ENDS[case] < dt)
+        self.assertEqual(dict(cases.DYN_CASES["RGLUS"]), {"config_dt": "180.0", "config_split_dynamics_transport": "false"})
         text = base
         for key, value, after in cases.PRINT_CASES["RGLOG"]:
             text = cases.add_nml(text, after, key, value) if after else cases.set_nml(text, key, value)
