@@ -212,6 +212,41 @@ class Scripts(unittest.TestCase):
             if code == 0:
                 self.assertEqual((self.path / f"out{n}" / "f").read_text(), "c" if args[0] == head else "a")
 
+    def test_stream_forms(self):
+        """The input files of ci/rgsio's cases: every record of the source once, under the name MPAS gives it, and the inputs of every case."""
+        inputs = (CI / "inputs.sh").read_text()
+        for case, (base, steps, again) in cases.FORM_CASES.items():
+            self.assertRegex(inputs, rf"[ |]{case}[|)]")
+            self.assertEqual(steps % 6 and case not in ("RGSSTI", "RGSSTT", "RGSSTF", "RGLONE", "RGLREF"), 0, case)
+        fields = ("sst", "rainc")
+        stamps = [f"2026-10-{d}_{h:02}:00:00" for d, h in ((12, 0), (12, 6), (12, 12), (12, 18), (13, 0))]
+        names = {"RGSSTI": [f"sfc.{s.replace(':', '.')}.nc" for s in stamps], "RGSSTT": ["sfc.2026-10-12.nc", "sfc.2026-10-13.nc"],
+                 "RGSSTF": ["sfc.11_21.nc", "sfc.12_03.nc", "sfc.12_09.nc", "sfc.12_15.nc", "sfc.12_21.nc"]}
+        for case in names:
+            trial = self.path / case
+            for phase in ("sfc", "forecast"):
+                (trial / phase).mkdir(parents=True)
+            moments = [datetime.strptime(s, "%Y-%m-%d_%H:%M:%S") for s in stamps]
+            write(trial / "sfc" / "s.nc", moments, fields)
+            (trial / "forecast" / "s.nc").symlink_to("../sfc/s.nc")
+            (trial / "plan.json").write_text(json.dumps({"case": case, "sfc": {"file": "s.nc"}}))
+            cases.stage_forms(trial, "forecast")
+            made = sorted((trial / "forecast").iterdir())
+            self.assertEqual([p.name for p in made], names[case])
+            self.assertEqual([s for p in made for s in cases.records(p)], stamps)
+            with nc.Dataset(trial / "sfc" / "s.nc") as whole, nc.Dataset(made[-1]) as last:
+                self.assertEqual(whole["sst"][-1].tobytes(), last["sst"][-1].tobytes())
+        trial = self.path / "RGIAUN"
+        for phase in ("iau", "forecast"):
+            (trial / phase).mkdir(parents=True)
+        write(trial / "iau" / "i.nc", [datetime(2026, 10, 12)], fields)
+        (trial / "forecast" / "a.nc").symlink_to("../iau/i.nc")
+        (trial / "plan.json").write_text(json.dumps({"case": "RGIAUN", "iau": {"file": "i.nc", "name": "a.nc", "restart_name": "b.nc", "fields": ["sst"]}}))
+        cases.stage_forms(trial, "forecast")
+        self.assertEqual(cases.records(trial / "forecast" / "a.nc"), ["2026-10-11_23:00:00", "2026-10-12_01:00:00"])
+        with nc.Dataset(trial / "forecast" / "a.nc") as data:
+            self.assertEqual((data["sst"][0] * 0.5).tobytes(), data["sst"][1].tobytes())
+
     def test_acted(self):
         """Files of different streams, as the workflow acted reads them: no field is in all of them, and each count stays with its file."""
         sys.path.insert(0, str(CI / "large"))

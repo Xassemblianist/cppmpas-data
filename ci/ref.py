@@ -200,7 +200,7 @@ def plan_ranks(trial):
 
 
 def outputs(directory):
-    return {path.name: path for path in directory.glob("*.nc") if path.is_file() and not path.is_symlink()}
+    return {path.relative_to(directory).as_posix(): path for path in directory.rglob("*.nc") if path.is_file() and not path.is_symlink()}
 
 
 def compare_trials(first, second, receipt, phases):
@@ -261,9 +261,11 @@ def stage_trial(trial, target):
     for phase in cases.plan_phases(plan):
         directory = target / phase
         directory.mkdir()
-        for path in sorted((trial / phase).iterdir()):
+        for path in sorted((trial / phase).rglob("*")):  # RGDIR's streams write into directories
             if path.is_file() and not path.is_symlink():
-                os.link(path, directory / path.name)
+                copy = directory / path.relative_to(trial / phase)
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                os.link(path, copy)
                 original = package / path.name
                 if path.name.startswith(cases.PACKAGE_PREFIXES) and original.is_file():
                     patches.extend(difflib.unified_diff(
@@ -393,7 +395,7 @@ def main():
             "trials": len(trials), "seconds": timings, "peak_rss_kib": peaks, "plan": plan,
         }
         # a multi-rank case's inputs are its one-rank case's
-        base = cases.STREAMS_CASES.get(case, case)
+        base = cases.FORM_CASES[case][0] if case in cases.FORM_CASES else cases.STREAMS_CASES.get(case, case)
         base = cases.PARALLEL_CASES.get(base, (base, 1))[0]
         if base in cases.LBC_CASES:
             receipt["cases"][case]["lbc_first_guess_sha256"] = {
