@@ -31,7 +31,7 @@ memory() {  # a swap file; the container's memory is capped below the runner's: 
     cap=(--memory "${kib}k" --memory-swap -1)
 }
 
-if [[ "$group" == build || "$group" == init-* || "$group" == atm-* ]]; then
+if [[ "$group" == build || "$group" == init-* || "$group" == atm-* || "$group" == clouds ]]; then
     recipe=$({
         sha256sum .dockerignore ci/Dockerfile ci/debian-packages.txt ci/build.sh
         grep -E '  (mpas-v8|mmm-physics|ugwp-|mpas-data-)[^ ]*\.tar\.gz$' ci/upstream.sha256
@@ -69,7 +69,8 @@ build)
     done
     inside "$IMAGE_ID" bash /repo/ci/forced/drivers.sh /work/source /work/drivers /work/cppmpas "$flavour"
     printf 'CPPMPAS %s\ncppmpas-data %s\n' "$commit" "${GITHUB_SHA:-}" > "$work/result/versions.txt"
-    tar -C "$work" -czf "$work/drivers.tar.gz" drivers
+    rm -rf "$work/cppmpas/.git"
+    tar -C "$work" -czf "$work/drivers.tar.gz" drivers cppmpas  # clouds builds CPPMPAS itself
     ;;
 init-*)
     read -ra cases <<< "$(tr - ' ' <<< "${group#init-}")"
@@ -83,6 +84,20 @@ atm-*)
     bash ci/inputs.sh cases "$work/downloads" RG
     memory
     inside "${cap[@]}" -e FLAVOUR="$flavour" -e PYTHONPATH=/repo/ci "$IMAGE_ID" python3 -u /repo/ci/forced/atm.py "${group#atm-}" 2>&1 | tee "$work/result/log.txt"
+    ;;
+clouds)
+    mv "$work/published/build" "$work/build"
+    tar -C "$work" -xzf "$work/drivers.tar.gz" cppmpas
+    bash ci/inputs.sh cases "$work/downloads" RGR24 RGCPR
+    bash "$work/cppmpas/ci/data.sh" fetch common "$work/common" > /dev/null
+    docker build --quiet --platform linux/amd64 --iidfile "$work/image-cmake" --file ci/large/Dockerfile .  # ci/Dockerfile's packages and cmake
+    IMAGE_ID=$(< "$work/image-cmake")
+    target=cppmpas; [[ "$flavour" == double ]] || target=cppmpas_fp32
+    inside "$IMAGE_ID" bash -euo pipefail -c "cmake -S /work/cppmpas -B /work/b -DCMAKE_BUILD_TYPE=Release \
+            -DCPPMPAS_FP32=ON -DCPPMPAS_PENDING_RUNS=ON > /work/result/cmake.log
+        cmake --build /work/b -j \$(nproc) --target ${target}_cli > /work/result/make.log 2>&1 || { tail -40 /work/result/make.log; exit 1; }"
+    inside -e FLAVOUR="$flavour" -e PYTHONPATH=/repo/ci "$IMAGE_ID" python3 -u /repo/ci/forced/clouds.py "/work/b/$target" /work/common 2>&1 \
+        | tee "$work/result/log.txt"
     ;;
 *)
     tar -C "$work" -xzf "$work/drivers.tar.gz"
