@@ -602,6 +602,16 @@ class Scripts(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cases.validate_gocart(self.path, {**plan, "gocart": {**plan["gocart"], **change}}, ("steps", "forecast"))
 
+    def test_gocart_both(self):
+        """RGTHAG and RGCPTHAG, in single precision too: one rank, both aerosols kept, steps, and a restart from the cold start's own checkpoint."""
+        for case, checkpoint in (("RGTHAG", 43200), ("RGCPTHAG", 43800)):
+            self.assertIn(case, cases.GOCART_CASES)
+            for table in (cases.ZERO_AEROSOL, cases.PARALLEL_CASES, cases.NO_STEPS_CASES):
+                self.assertNotIn(case, table)
+            forecast, _ = cases.LONG_CASES[case]
+            self.assertEqual(checkpoint + cases.RESTART_CASES[case][0], forecast, case)
+        self.assertEqual((cases.CP_CASES.count("RGTHAG"), cases.CP_CASES.count("RGCPTHAG")), (0, 1))
+
     def test_sets(self):
         """The 120 option sets on 48 ranks: their definitions, and what validate_set accepts as evidence."""
         self.assertEqual(len(cases.SET_CASES), 120)

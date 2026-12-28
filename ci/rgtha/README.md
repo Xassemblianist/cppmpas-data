@@ -97,3 +97,20 @@ aerosol over the ranks (`mpas_atmphys_init_microphysics.F:176-177, 207-208`) and
 A restart cannot tell from the checkpoint whether its aerosols came from the climatology or from the profiles
 (`mpas_atmphys_init_microphysics.F:142` returns first), so these two cases verify the restart runs of both suites
 from a GOCART-initialised checkpoint as well as the cold starts.
+
+## RGTHAG and RGCPTHAG in single precision on one rank (not run yet)
+
+The same two cases with `flavour=single`; nothing in `ci/cases.py` changes. One rank, both aerosols from the climatology in a cold start of 24 h, the
+checkpoint of that run at 12:00 (RGCPTHAG 12:10), and a restart from it to 24:00.
+
+What single precision has with GOCART's aerosols on one rank:
+
+| Suite | Aerosols from the init file | Cold start | Restart from its checkpoint |
+| --- | --- | --- | --- |
+| `mesoscale_reference` | `nwfa` alone (RGTHAW), `nifa` alone (RGTHAI) | 6 h | 03:12 to 06:00 |
+| `mesoscale_reference` | **both: RGTHAG** | **none** | **none** |
+| `convection_permitting` | both (RGPOG) | 24 steps (4 h) | 24 steps from step 12 |
+| `convection_permitting` | both: RGCPTHAG | the first 24 h | the first from 12:10 |
+
+RGTHAG is the gap. A checkpoint does not say which of the two aerosols came from the climatology, so a program that restarts from RGTHAW's checkpoint also takes RGTHAG's.
+RGCPTHAG closes no gap: it is RGPOG's configuration over a whole day. Tags: `mpas842-sgl-rgthag-001` and `mpas842-sgl-rgcpthag-001` on an Intel runner, `-002` on an AMD one, then `refcompare`.
