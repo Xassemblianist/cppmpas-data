@@ -2,18 +2,27 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # run.sh SESSION   on the rented machine (Ubuntu 24.04, x86, root), in the directory with the kit's files (kit.sh): those of the
 # workflow artifact large-SESSION, which GitHub deletes after 7 days.
-#   LIMIT_SECONDS   the machine is stopped after this time whatever happens (default 18000)
+#   LIMIT_SECONDS   the machine is stopped after this time whatever happens (default: 18000; x15 19800, x30i 10200)
+#   GUARD_EXTRA_SECONDS   so much later if large.py's memory guard has stopped a program (default: x15 2700, else 0)
+#   GRACE_SECONDS   the second timer, which needs nothing of this script, after the limit (default: 900; x15 1800, x30i 600)
+#   GUARD_GIB       another limit of the memory guard than the session's
 #   STOP_COMMAND    ends the machine for good (the provider's delete command); after it, or without it, the machine is powered off
 #   SAVE_COMMAND    copies the directory $RESULTS away; called after every run and at the end
 #   NO_STOP=1       a rehearsal: the machine is left running
-#   REQUIRE_CPU_VENDOR   GenuineIntel or AuthenticAMD: stop before any work on another one
+#   REQUIRE_CPU_VENDOR   GenuineIntel or AuthenticAMD: stop before any work on another one (default of x30i: GenuineIntel)
 # The results also stay in ./results. Nothing is installed from a package server.
 set -uo pipefail
 session=${1:?session}
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$here"
 export RESULTS=$here/results
-limit=${LIMIT_SECONDS:-18000}
+exec < /dev/null  # nothing here may read the rest of a script or of a loop that starts this one
+extra=0 grace=900 limit=18000 memory=0
+case $session in
+    x15) limit=19800 extra=2700 grace=1800 memory=770 ;;  # GiB: the guard's 760 and some room
+    x30i) limit=10200 grace=600 memory=215 REQUIRE_CPU_VENDOR=${REQUIRE_CPU_VENDOR:-GenuineIntel} ;;
+esac
+limit=${LIMIT_SECONDS:-$limit} extra=${GUARD_EXTRA_SECONDS:-$extra} grace=${GRACE_SECONDS:-$grace}
 helpers=()
 mkdir -p "$RESULTS"
 exec > >(tee -a "$RESULTS/run.log") 2>&1
@@ -36,14 +45,19 @@ trap 'stop "exit" $?' EXIT
 trap 'stop "stopped" 1' TERM INT
 if [ "${NO_STOP:-0}" != 1 ]; then
     # a second timer of its own: the machine goes off even when this script is gone
-    LATEST=$((limit + 900)) setsid bash -c 'sleep "$LATEST"; [ -z "${STOP_COMMAND:-}" ] || bash -c "$STOP_COMMAND"; shutdown -h now || poweroff -f' \
+    LATEST=$((limit + grace)) EXTRA=$extra setsid bash -c 'sleep "$LATEST"; [ ! -e "$RESULTS/GUARD" ] || sleep "$EXTRA"; [ -z "${STOP_COMMAND:-}" ] || bash -c "$STOP_COMMAND"; shutdown -h now || poweroff -f' \
         > /dev/null 2>&1 < /dev/null &
 fi
-(sleep "$limit"; echo "The time limit of $limit s"; kill -TERM $$) & helpers+=($!)
-echo "$(date -u +%FT%TZ) session $session"
+(sleep "$limit"
+if [ -e "$RESULTS/GUARD" ]; then echo "$(date -u +%T) The memory guard has struck: $extra s more"; sleep "$extra"; fi
+echo "The time limit"; kill -TERM $$) & helpers+=($!)
+echo "$(date -u +%FT%TZ) session $session, limit $limit s, $extra s more if the memory guard strikes, the second timer $grace s later"
 grep -m1 vendor_id /proc/cpuinfo; grep -m1 'model name' /proc/cpuinfo; nproc; grep MemTotal /proc/meminfo; df -h "$here"
 if [ -n "${REQUIRE_CPU_VENDOR:-}" ] && ! grep -q "$REQUIRE_CPU_VENDOR" /proc/cpuinfo; then
     echo "Not $REQUIRE_CPU_VENDOR: nothing was run"; exit 3
+fi
+if [ "$(awk '/^MemTotal:/ {print int($2 / 1048576)}' /proc/meminfo)" -lt "$memory" ]; then
+    echo "Less than $memory GiB of memory: nothing was run"; exit 3
 fi
 for flag in avx2 fma sse4_1; do
     grep -m1 '^flags' /proc/cpuinfo | grep -qw "$flag" || { echo "No $flag: glibc would take other functions"; exit 3; }
@@ -51,7 +65,7 @@ done
 command -v zstd > /dev/null || { echo "No zstd on this image"; exit 3; }
 sha256sum --strict -c SHA256SUMS || exit 4
 cat SOURCE; cp SOURCE "$RESULTS/"  # the commit, and where its source is
-cat "large-$session.tar.zst.part"* | zstd -q -dc | tar -xf - || exit 4
+cat large-*.tar.zst.part* | zstd -q -dc | tar -xf - || exit 4
 (cd kit && sha256sum --quiet --strict -c SHA256SUMS) || exit 4
 if ! docker info > /dev/null 2>&1; then
     tar -xzf docker-static.tgz && export PATH=$here/docker:$PATH
@@ -66,7 +80,7 @@ done > "$RESULTS/memory.log") & helpers+=($!)
     n=$(find "$RESULTS" -name '*.json' | wc -l)
     if [ "$n" != "$had" ] && [ -n "${SAVE_COMMAND:-}" ]; then had=$n; timeout 600 bash -c "$SAVE_COMMAND" || echo "SAVE_COMMAND failed"; fi
 done) & helpers+=($!)
-docker run --rm --name cppmpas-large --network none --shm-size 8g -e SESSION_SECONDS=$((limit - SECONDS - 300)) \
+docker run --rm --name cppmpas-large --network none --shm-size 8g -e GUARD_GIB="${GUARD_GIB:-}" \
     -v "$here/kit:/kit:ro" -v "$here/work:/work" -v "$RESULTS:/results" \
     cppmpas-large python3 /kit/repo/ci/large/large.py session "$session" /kit /work /results & wait $!
 code=$?

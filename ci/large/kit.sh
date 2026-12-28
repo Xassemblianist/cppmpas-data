@@ -10,13 +10,14 @@
 # MPAS: the published build assets (ci/build.sh from the pinned tarballs). CPPMPAS: built here from the commit, which must hold the gather
 # in pieces (README.md) for the runs on several ranks at 15 km. A commit that is not on CPPMPAS's main comes as a git bundle (source.sh).
 set -euo pipefail
+exec < /dev/null
 session=${1:?session of large.py} commit=${2:?CPPMPAS commit} out=${3:?output directory} bundle=${4:-} bundle_sha=${5:-}
 [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "Give the whole commit" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd)
 data=Xassemblianist/cppmpas-data
 case $session in
     x480*) mesh=x1.2562 ranks=4 ;;
-    x30) mesh=x1.655362 ranks=48 ;;
+    x30|x30i) mesh=x1.655362 ranks=48 ;;
     x15) mesh=x1.2621442 ranks=48 ;;
     *) echo "Unknown session $session" >&2; exit 2 ;;
 esac

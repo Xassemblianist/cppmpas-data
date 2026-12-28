@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Makes the kit of a large session (ci/large/kit.sh). x480: also runs it here with run.sh, the rehearsal of what the rented machine does.
-# x30, x15: keeps the kit for 7 days as the artifact `large-<session>`, with the source of a commit that is not on GitHub; nothing of the model is run.
+# x30, x30i, x15: keeps the kit for 7 days as the artifact `large-<session>`, with the source of a commit that is not on GitHub; nothing of the model is run.
 name: largekit
 run-name: ${{ inputs.session }} ${{ inputs.commit }}
 on:
@@ -8,7 +8,7 @@ on:
     inputs:
       session:
         type: choice
-        options: [x480, x480d90, x30, x15]
+        options: [x480, x480d90, x30, x30i, x15]
         default: x480
       commit:
         description: CPPMPAS commit, 40 digits
@@ -57,12 +57,28 @@ jobs:
           find . -maxdepth 1 -type f -exec mv -t ../machine {} +
           cd ../machine
           docker rmi cppmpas-large
-          sudo env NO_STOP=1 LIMIT_SECONDS=5400 SAVE_COMMAND='ls -l "$RESULTS"' bash run.sh "$SESSION"
+          mkdir ../results
+          rehearse() {  # rehearse NAME SESSION [VARIABLE=VALUE...]
+              sudo env NO_STOP=1 LIMIT_SECONDS=1800 SAVE_COMMAND='ls -l "$RESULTS"' "${@:3}" bash run.sh "$2"
+              sudo mv results "../results/$1"
+              sudo rm -rf kit work
+          }
+          rehearse "$SESSION" "$SESSION"
+          [ "$SESSION" = x480 ] || exit 0
+          # the guard of 1 GiB strikes as soon as two programs run: x15's plan, then x30i's
+          rehearse x480-guard x480 GUARD_GIB=1
+          grep -q 'cppmpas_double1: stopped by the memory guard' ../results/x480-guard/session.log
+          rehearse x480i x480i
+          rehearse x480i-guard x480i GUARD_GIB=1
+          grep -q 'mpas_single1: stopped by the memory guard' ../results/x480i-guard/session.log
+          digests=$GITHUB_WORKSPACE/ci/large/digests.py
+          python3 "$digests" compare ../results/x480-guard/digests.txt ../results/x480/digests.txt
+          python3 "$digests" compare ../results/x480i-guard/digests.txt ../results/x480i/digests.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && startsWith(inputs.session, 'x480')
         with:
           name: rehearsal
-          path: .ci-work/machine/results
+          path: .ci-work/results
       - name: Files of the kit
         if: ${{ !startsWith(inputs.session, 'x480') }}
         run: mkdir .ci-work/upload && find .ci-work/kit -maxdepth 1 -type f -exec mv -t .ci-work/upload {} + && ls -l .ci-work/upload

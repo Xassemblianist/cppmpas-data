@@ -1,14 +1,41 @@
-# Large runs on a rented machine: 30 km, then 15 km (neither has run)
+# Large runs on a rented machine: 30 km (has run on AMD), then 15 km (has not)
 
 MPAS and CPPMPAS run the same case on one machine and are compared there, file by file, bit for bit. `mesoscale_reference`, 55 levels, RG60's
 namelist and first-guess file (`ci/rg60`), started by MPAS's `init_atmosphere_model` in each precision.
 
-| Session | Mesh | `config_dt` | Steps | Runs, in this order |
-| --- | --- | --- | --- | --- |
-| `x30` | x1.655362, 30 km | 180 s | 3 | FP64 on one rank, FP32 on one rank, FP64 on 48 ranks |
-| `x15` | x1.2621442, 15 km | 90 s | 2 | FP64 on one rank, FP64 on 48 ranks, FP32 on one rank; the last is the first to be dropped when the time ends |
-| `x480` | x1.2562, 480 km | 1800 s | 3 | the rehearsal, 4 ranks for 48 |
-| `x480d90` | x1.2562 | 90 s | 3 | which schemes act within three steps of 90 s |
+| Session | Mesh | `config_dt` | Steps | Machine | Programs |
+| --- | --- | --- | --- | --- | --- |
+| `x15` | x1.2621442, 15 km | 90 s | 2 | 800 GiB, 120 CPUs | FP64: MPAS on one rank, CPPMPAS beside it from MPAS's first file on; then 48 ranks, MPAS, then CPPMPAS |
+| `x30i` | x1.655362, 30 km | 180 s | 3 | Intel, 225 GiB, 26 CPUs | one rank, FP64 and FP32 side by side, in each MPAS, then CPPMPAS; then FP64 on 48 ranks alone |
+| `x30` | the same | 180 s | 3 | 442 GiB | as `x30i` |
+| `x480` | x1.2562, 480 km | 1800 s | 3 | GitHub runner | the rehearsal of `x15`, 4 ranks for 48 |
+| `x480i` | x1.2562 | 1800 s | 3 | GitHub runner | the rehearsal of `x30i` |
+| `x480d90` | x1.2562 | 90 s | 3 | GitHub runner | which schemes act within three steps of 90 s |
+
+**Digests.** `results/digests.txt`: the SHA-256 of the raw values of every variable of every file MPAS wrote (initial and state files; `digests.py`), taken while the run goes on, a file
+when the next one is there, and always before a file is deleted. `digests.py compare NEW REFERENCE...` compares two machines variable by variable.
+
+**Memory guard.** `large.py` prints what each program is expected to need before the start and looks at the memory in use (MemTotal less MemAvailable) twice a second.
+Above 760 GiB (`x15`) or 210 GiB (`x30i`) with more than one program running it stops the least valuable one that may be stopped: at 15 km only the CPPMPAS run beside MPAS, never MPAS; at 30 km the FP32 run.
+It runs again from its start, alone: at 15 km before the 48 ranks, at 30 km after them. Nothing is dropped.
+
+**Limits.** `run.sh`: `x15` 5 h 30 min, 6 h 15 min if the guard has struck, a second timer 30 min later; `x30i` 2 h 50 min, second timer 10 min later. **A stalled program** is stopped: no new state file
+for 2.5 times the expected time (at least 10 min), or less than 30 s of CPU time in 10 min.
+
+**Expected** (30 km as measured on an AMD EPYC 7H12, times the cells; GiB resident at the peak, minutes):
+
+| Program | 15 km GiB | 15 km min | ends at | after the guard | 30 km GiB | 30 km min |
+| --- | --- | --- | --- | --- | --- | --- |
+| `init_double` | 96 | 82 | 82 | 82 | 24 | 21 |
+| `mpas_double1` | 519 | 167 | 250 | 250 | 130 | 59 |
+| `cppmpas_double1` | 349 | 105 | 203 | 355 | 87 | 35 |
+| `mpas_double48` | 683 | 15 | 265 | 370 | 171 | 9 |
+| `cppmpas_double48` | 434 | 15 | 280 | 385 | 108 | 9 |
+| `init_single` | - | - | - | - | 12 | 19 |
+| `mpas_single1` | - | - | - | - | 65 | 41 |
+| `cppmpas_single1` | - | - | - | - | 44 | 35 |
+
+These minutes hold neither unpacking nor the last comparisons (at 30 km about 6 s a file).
 
 Each run writes the stream `state` at the start and after every step: u, w, theta, rho, the scalars, and the fields each scheme leaves
 (`SCHEMES` in `large.py`). Equal files are deleted after the comparison; logs, times, memory and the table of schemes stay.
@@ -34,11 +61,11 @@ step 21, with 180 s in step 11, with RG60's 360 s in step 6. So two steps show e
 its own runs.
 
 **Times and memory.** `results/table.txt`: for each run and program the seconds between the state files (a step and the writing of one file), the whole run, and the peak of resident memory summed
-over the ranks; for MPAS also its own timer, which leaves the output out. `x30` measures both precisions on one rank first; all of it, with unpacking, ends after `LIMIT_SECONDS`, 5 h by default.
+over the ranks; for MPAS also its own timer, which leaves the output out.
 
 **Rehearsed** at 480 km without a container, with 1.2.2 and the gather in pieces of 64 KiB: FP64 on 1 and 4 ranks, FP32 on 1; 324 variables compared,
 no value different. 1.2.2 writes the scalars at another place of the file, so `large.py` reports its files as different; a tree of 1.3.0 gave equal files.
-`run.sh` with a stand-in for Docker: a normal end, the time limit, the wrong vendor and a damaged file. `source.sh` with a real bundle against GitHub's main. Not rehearsed: the rest of `kit.sh`, the image and 48 ranks.
+`run.sh` with a stand-in for Docker: a normal end, the time limit, the wrong vendor and a damaged file. `source.sh` with a real bundle against GitHub's main. The plans, the guard and the stall rule: with stand-ins for the programs (`ci/test_scripts.py`).
 
 **Fields above 2 GiB.** On several ranks CPPMPAS gathers a field on rank 0 with 32-bit byte counts. u at 15 km in FP64 is 3.5 GB: 1.2.2 stops with
 `MPI: gather too large` (it writes nothing wrong). At 30 km the largest gathered field of the stream has 0.9 GB, so a 30-km run cannot show that larger ones work.
@@ -51,8 +78,8 @@ First the rehearsal, which makes the 480-km kit and runs `run.sh` on a GitHub ru
 
 ```bash
 bash ci/large/submit.sh x480 "$CPPMPAS" <commit>
-bash ci/large/submit.sh x30 "$CPPMPAS" <commit>    # the run keeps the kit as its artifact large-x30 for 7 days
-gh run download <run> -R Xassemblianist/cppmpas-data -n large-x30 -D kit-x30    # <run>: the number at the end of the address submit.sh prints
+bash ci/large/submit.sh x15 "$CPPMPAS" <commit>    # the run keeps the kit as its artifact large-x15 for 7 days
+gh run download <run> -R Xassemblianist/cppmpas-data -n large-x15 -D kit-x15    # <run>: the number at the end of the address submit.sh prints
 ```
 
 **The kit is no release**: it is the artifact `large-<session>` of the run, deleted after 7 days. Beside the programs it has their source: `SOURCE` names the CPPMPAS commit, and `cppmpas.bundle`, whose SHA-256 is in
@@ -65,19 +92,24 @@ once the run has fetched it (it looks every 5 minutes). `source.sh` clones main,
 The kit holds the image as a file, both programs, the inputs and the partition. The commit must accept the mesh (1.3.0 refuses more than 163,842 cells)
 and gather in pieces. `kit.sh` builds it with `CPPMPAS_PENDING_RUNS=ON`, which accepts the sessions' own configurations before they have matched.
 
-`x15` needs its static file in `ci/upstream.sha256` first (1,396,860,114 bytes; not downloaded here, so its SHA-256 is not known). In an empty directory, `$DATA` this repository:
+`x15` needs its static file (1,396,860,114 bytes) in the release `inputs` and its SHA-256 in `ci/upstream.sha256`. The workflow `static` brings it there from NCAR and prints the line; `kit.sh` refuses the file until the line is committed:
 
 ```bash
-curl -fL --retry 20 --retry-all-errors -C - -O https://www2.mmm.ucar.edu/projects/mpas/atmosphere_meshes/x1.2621442_static.tar.gz
-sha256sum x1.2621442_static.tar.gz >> "$DATA/ci/upstream.sha256"     # then commit it
-gh release upload inputs x1.2621442_static.tar.gz -R Xassemblianist/cppmpas-data
+gh workflow run static.yml -R Xassemblianist/cppmpas-data --ref main
+gh run view <run> -R Xassemblianist/cppmpas-data --log | grep -oE '[0-9a-f]{64}  x1\.2621442_static\.tar\.gz' | sort -u >> ci/upstream.sha256    # one line; then commit it
 ```
 
-On the rented machine (Ubuntu 24.04, x86 with AVX2 and FMA, root), in the directory with the artifact's files (`kit-x30` above; downloading an artifact needs a GitHub login, so fetch it elsewhere and copy it):
+On the rented machine (Ubuntu 24.04, x86 with AVX2 and FMA). `$HOST` is `user@address`; an artifact needs a GitHub login, so it goes through this computer. `x30i` in place of `x15` for the other session:
 
 ```bash
-LIMIT_SECONDS=18000 SAVE_COMMAND='<copy "$RESULTS" away>' STOP_COMMAND='<delete this machine>' nohup bash run.sh x30 &
+tar -C kit-x15 -cf - . | ssh "$HOST" 'mkdir -p kit && tar -xf - -C kit'
+ssh -n "$HOST" 'cd kit && sudo env NO_STOP=1 nohup bash run.sh x15 > nohup.log 2>&1 < /dev/null &'
+mkdir -p results-x15 && ssh -n "$HOST" 'tar -C kit/results -cf - .' | tar -xf - -C results-x15    # at any time, and at the end
+python3 ci/large/digests.py compare results-x30i/digests.txt "$X30/digests.txt" "$X30/extra/digests.txt"    # after x30i; $X30: the results of the AMD session
 ```
 
-`run.sh` checks every SHA-256, prints the CPU's vendor, loads the image, runs the session and stops the machine: at the end, on an error, after `LIMIT_SECONDS`, and by a
-second timer 15 minutes later. `REQUIRE_CPU_VENDOR=AuthenticAMD` or `GenuineIntel` stops before any work on the other vendor. `NO_STOP=1` is for a rehearsal.
+With `NO_STOP=1` the machine is left on so that the results can be fetched: whoever rented it must delete it with the provider's own command, on a timer of their own. Without it, `run.sh` runs `STOP_COMMAND` and powers the machine off;
+a provider may charge for a machine that is only powered off.
+
+`run.sh` checks every SHA-256, prints the CPU's vendor, loads the image and runs the session. `REQUIRE_CPU_VENDOR=AuthenticAMD` or `GenuineIntel` (the default of `x30i`) stops before any work on the other vendor,
+and `x15` stops on less than 770 GiB, `x30i` on less than 215. Without `NO_STOP=1` the machine is stopped at the end, on an error, after the limit, and by the second timer.

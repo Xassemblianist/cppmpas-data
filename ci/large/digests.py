@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""SHA-256 of the raw values of every variable, one line each: `file variable type shape sha256` (file: relative to ROOT).
+    digests.py write ROOT OUT FILE...        appends the lines of finished files to OUT, those of one file at once
+    digests.py compare NEW REFERENCE...      variable by variable; 0 only if both sides hold the same files and variables with equal digests
+compare leaves out what CPPMPAS wrote (directories cppmpas), and a leading extra/ of a file's name (the 30-km session of 28 December 2026)."""
+import hashlib
+import os
+from pathlib import Path
+import sys
+
+
+def lines_of(path, name):
+    import netCDF4
+
+    lines = []
+    with netCDF4.Dataset(path) as data:
+        data.set_auto_maskandscale(False)
+        for key, var in data.variables.items():
+            var.set_auto_chartostring(False)
+            digest = hashlib.sha256()
+            if var.ndim and var.shape[0] > 1:
+                step = max(1, var.shape[0] // 64)
+                for i in range(0, var.shape[0], step):
+                    digest.update(var[i:i + step].tobytes())
+            elif var.ndim > 1:  # one record
+                step = max(1, var.shape[1] // 64)
+                for i in range(0, var.shape[1], step):
+                    digest.update(var[0:1, i:i + step].tobytes())
+            else:
+                digest.update(var[...].tobytes())
+            lines.append(f"{name} {key} {var.dtype} {'x'.join(map(str, var.shape))} {digest.hexdigest()}\n")
+    return lines
+
+
+def write(root, out, files):
+    for path in files:
+        text = "".join(lines_of(path, Path(path).relative_to(root)))
+        with open(out, "a") as f:  # one write: two of these programs may append to the same file
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+
+
+def read(paths):
+    """{file: {variable: (type, shape, digest)}}. A variable that is listed twice must have the same digest."""
+    table = {}
+    for path in paths:
+        for number, line in enumerate(Path(path).read_text().splitlines(), 1):
+            # a scalar's shape is empty
+            fields = line.split(" ")
+            if len(fields) != 5 or len(fields[4]) != 64:
+                raise SystemExit(f"{path}:{number}: not a line of digests")
+            name = fields[0].removeprefix("extra/")
+            if "/cppmpas/" in name:
+                continue
+            row = tuple(fields[2:])
+            if table.setdefault(name, {}).setdefault(fields[1], row) != row:
+                raise SystemExit(f"{path}:{number}: {name} {fields[1]} is listed twice with different digests")
+    return table
+
+
+def compare(new, references):
+    new, old = read([new]), read(references)
+    bad = same = 0
+    for name in sorted(new.keys() | old.keys()):
+        a, b = new.get(name), old.get(name)
+        if a is None or b is None:
+            print(f"{name}: only in the {'reference' if a is None else 'new digests'}")
+            bad += 1
+            continue
+        wrong = [f"{v} " + ("only in the reference" if v not in a else "only in the new digests" if v not in b else
+                            "type or shape" if a[v][:2] != b[v][:2] else "values") for v in dict.fromkeys([*b, *a]) if a.get(v) != b.get(v)]
+        same += len(a.keys() & b.keys()) - sum(v.split()[0] in a and v.split()[0] in b for v in wrong)
+        bad += len(wrong)
+        print(f"{name}: " + (f"{len(a)} variables, the same" if not wrong else f"{len(wrong)} of {len(b)} DIFFERENT: " + "; ".join(wrong)))
+    print(f"{same} variables the same, {bad} differences or missing files")
+    return bad > 0 or same == 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) >= 5 and sys.argv[1] == "write":
+        write(Path(sys.argv[2]), sys.argv[3], sys.argv[4:])
+    elif len(sys.argv) >= 4 and sys.argv[1] == "compare":
+        sys.exit(compare(sys.argv[2], sys.argv[3:]))
+    else:
+        sys.exit(__doc__)

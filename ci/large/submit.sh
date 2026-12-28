@@ -6,6 +6,7 @@
 # fetched it, and on an error or Ctrl-C. Looks at the run every 5 minutes. The workflow must be on cppmpas-data's main.
 # BUNDLE_ONLY=FILE: only write the bundle to FILE and print its SHA-256.
 set -euo pipefail
+exec < /dev/null
 session=${1:?session of large.py} source=${2:?CPPMPAS repository} commit=${3:?commit}
 data=Xassemblianist/cppmpas-data
 commit=$(git -C "$source" rev-parse --verify "$commit^{commit}")

@@ -7,9 +7,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -46,6 +48,32 @@ def write(path, moments, fields, bad=None, columns=4):
             data["xtime"][i] = nc.stringtochar(np.array([cases.stamp_of(moment).ljust(64)], "S64"))[0]
             for name in fields:
                 data[name][i] = np.nan if name == bad else 1.0
+
+
+# In place of init_atmosphere_model, atmosphere_model and cppmpas (test_large_*)
+STAND_IN = """#!@PYTHON@
+import os, sys, time
+from pathlib import Path
+import netCDF4 as nc
+assert sys.stdin.read() == ""
+name, mpas = Path(sys.argv[0]).name, len(sys.argv) == 1
+def write(path, value):
+    with nc.Dataset(path, "w", format="NETCDF3_64BIT_DATA") as data:
+        data.createDimension("Time", None)
+        data.createDimension("nCells", 4)
+        for field in ("u", "rainc"):
+            data.createVariable(field, "f8", ("Time", "nCells"))[0] = [value] * 4
+if name == "init_atmosphere_model":
+    sys.exit(write(Path.cwd() / (os.readlink(next(Path.cwd().glob("*.static.nc"))).split("/")[-1].replace("static", "init")), 0.5))
+several = Path.cwd().name.endswith("4")
+if mpas:
+    Path("log.atmosphere.0000.out").write_text(" Timing for integration step: 1.0 s\\n")
+for step in range(4):
+    write((Path.cwd() if mpas else Path(sys.argv[3])) / f"state.{step}.nc", step + (not mpas and step == 3 and "DIFFERENT" in os.environ))
+    time.sleep(0.3 if several else 1.5)
+    if mpas and several and step == 1 and "FAIL" in os.environ:
+        sys.exit(9)
+"""
 
 
 class Scripts(unittest.TestCase):
@@ -201,7 +229,148 @@ class Scripts(unittest.TestCase):
         self.assertTrue(all(0.6 <= x <= 2.5 for x in row["between_files"]), row)
         text = large.table([{"run": "single1", "mpas": {**row, "step_seconds": [1.0, 2.0]}, "cppmpas": row}])
         self.assertEqual(len(text.splitlines()), 4)
-        self.assertEqual({(f, 1) for f in ("double", "single")} - set(large.SESSIONS["x30"][5][:2]), set())
+
+    def test_large_stops(self):
+        """A program that gets no stdin, one without CPU time, one without new files, one that the guard stops with its children."""
+        sys.path.insert(0, str(CI / "large"))
+        import large
+        run = lambda code, **more: large.execute(["bash", "-c", code], self.path, {}, self.path, "t", lambda: 0, **more)
+        mine, (end, other) = os.dup(0), os.pipe()  # a stdin with a line in it, as inside a `while read` loop
+        os.write(other, b"line\n")
+        os.close(other)
+        os.dup2(end, 0)
+        try:
+            run("! read -r line")
+        finally:
+            os.dup2(mine, 0)
+        for name, value in (("STALL_SECONDS", 2), ("STALL_FACTOR", 1)):
+            self.addCleanup(setattr, large, name, getattr(large, name))
+            setattr(large, name, value)
+        with self.assertRaisesRegex(RuntimeError, "CPU time"):
+            run("sleep 60 & wait", times=(50, 0))
+        with self.assertRaisesRegex(RuntimeError, "no new file for 4 s"):
+            run("while :; do :; done", times=(4, 0))
+        stop = threading.Event()
+        threading.Timer(1, stop.set).start()
+        with self.assertRaises(large.Stopped):
+            run("sleep 61.25 & wait", times=(50, 0), stop=stop)
+        self.assertNotIn("61.25", subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout)
+
+    def large_session(self, name, guard="", **behaviour):
+        """A session of ci/large with stand-ins for the programs: each writes made-up files where MPAS and CPPMPAS write theirs."""
+        kit, stand = self.path / "kit", CI / "large"
+        for flavour in ("double", "single"):
+            for directory in (f"mpas/{flavour}/bin", f"mpas/{flavour}/tables", f"cppmpas/{flavour}"):
+                (kit / directory).mkdir(parents=True)
+            for program in (f"mpas/{flavour}/bin/init_atmosphere_model", f"mpas/{flavour}/bin/atmosphere_model", f"cppmpas/{flavour}/cppmpas",
+                            f"cppmpas/{flavour}/cppmpas_mpi"):
+                (kit / program).write_text(STAND_IN.replace("@PYTHON@", sys.executable))
+                (kit / program).chmod(0o755)
+        (kit / "inputs").mkdir()
+        (self.path / "bin").mkdir()
+        (self.path / "bin" / "mpiexec").write_text('#!/bin/bash\nwhile [ "$1" != -n ]; do shift; done\nshift 2\nexec "$@"\n')
+        (self.path / "bin" / "mpiexec").chmod(0o755)
+        env = {**os.environ, "PATH": f"{self.path / 'bin'}:{os.environ['PATH']}", "GUARD_GIB": guard, **behaviour}
+        done = subprocess.run([sys.executable, str(stand / "large.py"), "session", name, str(kit), str(self.path / "work"), str(self.path / "results")],
+                              capture_output=True, text=True, env=env, timeout=100)
+        return done.returncode, done.stdout + done.stderr
+
+    def order(self, log):
+        """starts and ends of the programs, in order"""
+        words = []
+        for line in log.splitlines():
+            if len(parts := line.split()) > 2 and parts[1].endswith(":") and parts[2] in ("starts,", "ended", "stopped"):
+                words.append(parts[1][:-1] + {"starts,": "+", "ended": "-", "stopped": "!"}[parts[2]])
+        return words
+
+    def test_large_beside(self):
+        code, log = self.large_session("x480")
+        self.assertEqual(code, 0, log)
+        words = self.order(log)
+        self.assertLess(words.index("cppmpas_double1+"), words.index("mpas_double1-"))
+        self.assertGreater(words.index("mpas_double4+"), max(words.index("mpas_double1-"), words.index("cppmpas_double1-")))
+        self.assertGreater(words.index("cppmpas_double4+"), words.index("mpas_double4-"))
+        self.assertFalse((self.path / "results" / "GUARD").exists())
+        self.assertEqual(list((self.path / "work").glob("double*/**/state.*.nc")), [])
+        lines = (self.path / "results" / "digests.txt").read_text().splitlines()
+        self.assertEqual(sorted({x.split()[0] for x in lines}), sorted([f"double{r}/state.{n}.nc" for r in (1, 4) for n in range(4)]
+                                                                       + ["init_double/x1.2562.init.nc"]))
+
+    def test_large_guard(self):
+        code, log = self.large_session("x480", "0.01")
+        self.assertEqual(code, 0, log)
+        words = [w for w in self.order(log) if "4" not in w and "init" not in w]
+        self.assertEqual(words, ["mpas_double1+", "cppmpas_double1+", "cppmpas_double1!", "mpas_double1-", "cppmpas_double1+", "cppmpas_double1-"])
+        self.assertLess(self.order(log).index("cppmpas_double1-"), self.order(log).index("mpas_double4+"))
+        self.assertTrue((self.path / "results" / "GUARD").exists())
+
+    def test_large_guard_last(self):
+        code, log = self.large_session("x480i", "0.01")
+        self.assertEqual(code, 0, log)
+        words = self.order(log)
+        self.assertIn("mpas_single1!", words)
+        self.assertEqual(words[-4:], ["mpas_single1+", "mpas_single1-", "cppmpas_single1+", "cppmpas_single1-"])
+        self.assertNotIn("mpas_double1!", words)
+
+    def test_large_different(self):
+        code, log = self.large_session("x480", DIFFERENT="1")
+        self.assertEqual(code, 1, log)
+        self.assertIn("double1 state.3.nc: DIFFERENT DATA-DIFF u value bytes differ", log)
+        self.assertEqual(len(list((self.path / "work" / "double1").glob("state.*.nc"))), 4)
+
+    def test_large_failed(self):
+        code, log = self.large_session("x480", FAIL="1")
+        self.assertEqual(code, 1, log)
+        self.assertIn("cppmpas_double4: not run", log)
+        self.assertIn("double4/state.0.nc", (self.path / "results" / "digests.txt").read_text())
+
+    def test_digests(self):
+        write(self.path / "a.nc", [START], ("u", "w"))
+        new, old = self.path / "new", self.path / "old"
+        run = lambda *a: subprocess.run([sys.executable, str(CI / "large" / "digests.py"), *map(str, a)], capture_output=True, text=True)
+        self.assertEqual(run("write", self.path, new, self.path / "a.nc").returncode, 0)
+        text = new.read_text()
+        self.assertEqual(text.splitlines()[1], "a.nc u float64 1x4 " + hashlib.sha256(np.ones(4).tobytes()).hexdigest())
+        for changed, code, found in ((text, 0, "3 variables the same, 0"), (text + "double1/cppmpas/b.nc u f 1 " + "0" * 64 + "\n", 0, "3 variables the same, 0"),
+                                     ("".join("extra/" + x for x in text.splitlines(True)), 0, "3 variables"),
+                                     (text[:-3] + "xx\n", 1, "1 of 3 DIFFERENT: w values"), (text.replace("a.nc w", "a.nc v"), 1, "only in the new"),
+                                     (text + text.replace("a.nc", "b.nc"), 1, "b.nc: only in the reference"), ("", 1, "a.nc: only in the new"),
+                                     (text + text[:-3] + "xx\n", 1, "listed twice"), (text[:-9], 1, "not a line")):
+            old.write_text(changed)
+            done = run("compare", new, old)
+            self.assertEqual((done.returncode, found in done.stdout + done.stderr), (code, True), (found, done.stdout, done.stderr))
+
+    def test_large_run(self):
+        """run.sh with stand-ins for Docker and the kit: a normal end, the limit, the limit after the guard, the wrong vendor; a loop's stdin stays."""
+        machine = self.path / "machine"
+        (machine / "kit").mkdir(parents=True)
+        (machine / "bin").mkdir()
+        (machine / "bin" / "docker").write_text(
+            '#!/bin/bash\ncase "$1" in\nrun) cat > "$RESULTS/stdin"; [ -z "$STRIKE" ] || touch "$RESULTS/GUARD"; exec sleep "$LASTS" ;;\nkill) pkill -f "^sleep $LASTS\\$" ;;\nesac\nexit 0\n')
+        (machine / "bin" / "docker").chmod(0o755)
+        (machine / "kit" / "image.tar").write_text("x")
+        shell = lambda code, **env: subprocess.run(["bash", "-c", code], cwd=machine, capture_output=True, text=True, timeout=60,
+                                                   env={**os.environ, "PATH": f"{machine / 'bin'}:{os.environ['PATH']}", "NO_STOP": "1", "STRIKE": "", **env})
+        made = shell(f"cp {CI / 'large' / 'run.sh'} . && (cd kit && sha256sum image.tar > SHA256SUMS) && tar -cf - kit | zstd -q > large-x480.tar.zst.part00 "
+                     "&& echo c > SOURCE && echo x > docker-static.tgz && sha256sum large-* SOURCE run.sh docker-static.tgz > SHA256SUMS && rm -r kit")
+        self.assertEqual(made.returncode, 0, made.stderr)
+        for lasts, strike, limits, code, least, most in (("1.51", "", ("30", "0"), 0, 1, 15), ("45.52", "", ("4", "20"), 1, 3, 12), ("45.53", "1", ("4", "5"), 1, 8, 18)):
+            begin = time.monotonic()
+            done = shell("printf '%s\\n' a b | { read -r x; bash run.sh x480; c=$?; read -r x; echo \"left: $x\"; exit $c; }; c=$?; rm -r results/GUARD kit; exit $c",
+                         LASTS=lasts, STRIKE=strike, LIMIT_SECONDS=limits[0], GUARD_EXTRA_SECONDS=limits[1])
+            took = time.monotonic() - begin
+            self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+            self.assertTrue(least <= took <= most, (took, done.stdout))
+            self.assertIn("left: b", done.stdout)
+            self.assertEqual((machine / "results" / "stdin").read_text(), "")
+            self.assertEqual("s more\n" in done.stdout.split("the second timer")[-1], bool(strike), done.stdout)
+        other = {"GenuineIntel": "AuthenticAMD", "AuthenticAMD": "GenuineIntel"}[re.search(r"vendor_id\s*: (\S+)", Path("/proc/cpuinfo").read_text())[1]]
+        done = shell("bash run.sh x480", LASTS="1", REQUIRE_CPU_VENDOR=other)
+        self.assertEqual(done.returncode, 3)
+        self.assertIn("nothing was run", done.stdout)
+        done = shell("bash run.sh x15", LASTS="1")
+        self.assertEqual(done.returncode, 3)
+        self.assertIn("Less than 770 GiB", done.stdout)
 
     def test_too_late(self):
         log = self.path / "log"

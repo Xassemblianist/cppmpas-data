@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import resource
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -21,16 +22,36 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import cases  # noqa: E402
 import nc_same  # noqa: E402
 
-# (mesh, config_dt, config_len_disp, steps, ranks of the runs on several ranks, the runs in order). A run: precision, ranks. The last
-# runs of a list are dropped first when the time ends
+# (mesh, config_dt, config_len_disp, steps, ranks of the runs on several ranks, plan, GiB in use above which the guard strikes)
 SESSIONS = {
-    "x480": ("x1.2562", "1800.0", "480000.0", 3, 4, (("double", 1), ("double", 4), ("single", 1))),
-    "x480d90": ("x1.2562", "90.0", "480000.0", 3, 4, (("double", 1),)),  # x15's time step: which schemes act in 3 steps of it
-    # FP32 before the 48 ranks: the times and the memory of both precisions on one rank are wanted first
-    "x30": ("x1.655362", "180.0", "30000.0", 3, 48, (("double", 1), ("single", 1), ("double", 48))),
-    "x15": ("x1.2621442", "90.0", "15000.0", 2, 48, (("double", 1), ("double", 48), ("single", 1)))}
+    "x480": ("x1.2562", "1800.0", "480000.0", 3, 4, "beside", None),  # x15's plan
+    "x480i": ("x1.2562", "1800.0", "480000.0", 3, 4, "lanes", None),  # x30i's
+    "x480d90": ("x1.2562", "90.0", "480000.0", 3, 4, "one", None),  # x15's time step: which schemes act in 3 steps of it
+    "x30": ("x1.655362", "180.0", "30000.0", 3, 48, "lanes", 420),
+    "x30i": ("x1.655362", "180.0", "30000.0", 3, 48, "lanes", 210),
+    "x15": ("x1.2621442", "90.0", "15000.0", 2, 48, "beside", 760)}
+# The programs of a plan, the most valuable first: (program, what it waits for, what the guard may do to it). N: the ranks above.
+# "a:first" waits for a's first state file, "a" for a's end. The guard: None never stops it; "next" stops it, and it runs again alone
+# before those that wait for it; "last" the same, but after all others.
+PLANS = {
+    "one": (("init_double", (), None), ("mpas_double1", ("init_double",), None), ("cppmpas_double1", ("mpas_double1",), None)),
+    "beside": (("init_double", (), None), ("mpas_double1", ("init_double",), None), ("cppmpas_double1", ("mpas_double1:first",), "next"),
+               ("mpas_doubleN", ("mpas_double1", "cppmpas_double1"), None), ("cppmpas_doubleN", ("mpas_doubleN",), "next")),
+    "lanes": (("init_double", (), None), ("mpas_double1", ("init_double",), None), ("cppmpas_double1", ("mpas_double1",), None),
+              ("mpas_doubleN", ("cppmpas_double1", "cppmpas_single1"), None), ("cppmpas_doubleN", ("mpas_doubleN",), None),
+              ("init_single", (), None), ("mpas_single1", ("init_single",), "last"), ("cppmpas_single1", ("mpas_single1",), "last"))}
+# Measured at 30 km on an AMD EPYC 7H12 with 60 CPUs, 28 December 2026: peak GiB (resident, the sum over the ranks), seconds to the first
+# state file, of steps 1, 2 and 3, and after the last file. Other meshes: in proportion to the cells.
+CELLS = 655362
+MEASURED = {
+    "init_double": (23.9, 1233, (), 0), "init_single": (12.5, 1147, (), 0),
+    "mpas_double1": (129.7, 232, (1364, 855, 1003), 61), "cppmpas_double1": (87.2, 92, (920, 539, 542), 29),
+    "mpas_double48": (170.8, 44, (74, 65, 65), 43), "cppmpas_double48": (108.4, 60, (77, 63, 62), 30),
+    # to the first file 1025 s, beside two other runs; CPPMPAS was stopped after its first file (35.8 GiB): both estimated from FP64
+    "mpas_single1": (65.3, 232, (1070, 628, 530), 18), "cppmpas_single1": (44.0, 92, (920, 539, 542), 29)}
 FIRST_GUESS = "rg-gfs-20261012T00.wps"
 # The state after every step, and what each scheme of the suite leaves
+NETCDF = threading.Lock()  # the library is not safe with threads
 STATE = ("xtime", "u", "w", "theta", "rho", "scalars")
 SCHEMES = {
     "WSM6 microphysics": ("rainnc", "qc", "qr", "qi", "qs", "qg"),
@@ -53,10 +74,48 @@ def say(results, text):
         log.write(line + "\n")
 
 
+def plan(session):
+    """{program: [what it waits for, what the guard may do]}, in the order of their value."""
+    *_, ranks, name, _ = SESSIONS[session]
+    return {p.replace("N", str(ranks)): [tuple(d.replace("N", str(ranks)) for d in after), guard] for p, after, guard in PLANS[name]}
+
+
+def expected(session, program, cpus=None):
+    """(peak GiB, seconds to the first file, seconds of each step, seconds after the last file) of a program."""
+    mesh, _, _, steps, ranks, *_ = SESSIONS[session]
+    several = not program.startswith("init") and not program.endswith(("double1", "single1"))
+    row = MEASURED[re.sub(r"\d+$", "48", program) if several else program]
+    size = int(mesh.split(".")[1]) / CELLS
+    slow = size * (max(1, ranks / (cpus or ranks)) if several else 1)  # more ranks than CPUs
+    return max(row[0] * size, 0.3 * (ranks if several else 1)), row[1] * slow, [x * slow for x in row[2][:steps]], row[3] * slow
+
+
+def forecast(session, cpus, struck=False):
+    """Expected seconds from the start to the end of each program, without unpacking and comparisons; struck: the guard has stopped what it may."""
+    ends, firsts = {}, {}
+    order = plan(session)
+    todo = list(order)
+    while todo:
+        for program in todo:
+            after, guard = order[program]
+            if struck and guard == "last":  # after all that the guard leaves alone
+                after = tuple(p for p in order if order[p][1] != "last") + after
+            elif struck and guard:
+                after = tuple(d.split(":")[0] for d in after)
+            elif struck:
+                after = tuple(d for d in after if order[d.split(":")[0]][1] != "last")
+            if all(d.split(":")[0] in ends for d in after):
+                begin = max((firsts[d[:-6]] if d.endswith(":first") else ends[d] for d in after), default=0)
+                _, first, steps, rest = expected(session, program, cpus)
+                firsts[program], ends[program] = begin + first, begin + first + sum(steps) + rest
+                todo.remove(program)
+                break
+    return ends
+
 
 def stage(kit, work, session, flavour, ranks):
     """The run directory shared by MPAS and CPPMPAS: ci/rg60's namelist and streams for this mesh, and one stream `state`."""
-    mesh, dt, len_disp, steps, _, _ = SESSIONS[session]
+    mesh, dt, len_disp, steps, *_ = SESSIONS[session]
     run = work / f"{flavour}{ranks}"
     run.mkdir()
     source = Path(__file__).resolve().parent.parent / "rg60"
@@ -89,64 +148,111 @@ def limits():
     resource.setrlimit(resource.RLIMIT_STACK, (hard, hard))
 
 
-def tree_memory(pid):
-    """Resident KiB of a process and its descendants (shared pages counted once for each), and the sum of their peaks."""
-    children = {}
-    for status in Path("/proc").glob("[0-9]*/status"):
+def tree(pid):
+    """The process and its descendants: [pid], resident KiB (shared pages counted once for each), the sum of their peaks, CPU seconds."""
+    rows, children = {}, {}
+    for directory in Path("/proc").glob("[0-9]*"):
         try:
-            fields = dict(line.split(":", 1) for line in status.read_text().splitlines() if ":" in line)
+            fields = dict(line.split(":", 1) for line in (directory / "status").read_text().splitlines() if ":" in line)
+            times = (directory / "stat").read_text().rpartition(")")[2].split()
         except OSError:
             continue
-        children.setdefault(int(fields["PPid"]), []).append(
-            (int(fields["Pid"]), int(fields.get("VmRSS", "0 kB").split()[0]), int(fields.get("VmHWM", "0 kB").split()[0])))
-    now = peak = 0
-    todo = [pid]
-    for row in (r for rows in children.values() for r in rows):
-        if row[0] == pid:
-            now, peak = row[1:]
-    while todo:
-        for child, rss, high in children.get(todo.pop(), []):
-            now, peak = now + rss, peak + high
-            todo.append(child)
-    return now, peak
+        number = int(fields["Pid"])
+        rows[number] = (int(fields.get("VmRSS", "0 kB").split()[0]), int(fields.get("VmHWM", "0 kB").split()[0]),
+                        (int(times[11]) + int(times[12])) / os.sysconf("SC_CLK_TCK"))
+        children.setdefault(int(fields["PPid"]), []).append(number)
+    pids = [pid] if pid in rows else []
+    for number in pids:
+        pids += children.get(number, [])
+    return pids, *(sum(rows[n][i] for n in pids) for i in range(3))
 
 
-def execute(command, directory, env, results, label, progress):
+def kill(process):
+    for _ in range(3):  # a process may be started between the look and the signal
+        for number in tree(process.pid)[0]:
+            try:
+                os.kill(number, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        time.sleep(0.1)
+
+
+def in_use():
+    """GiB in use on the machine, as in memory.log: MemTotal less MemAvailable."""
+    fields = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())
+    return (int(fields["MemTotal"].split()[0]) - int(fields["MemAvailable"].split()[0])) / 2 ** 20
+
+
+class Stopped(Exception):
+    """By the memory guard."""
+
+
+# A program is stalled: no new state file for the longer of STALL_SECONDS and STALL_FACTOR times the expected time, or less than 5 % of one CPU for
+# STALL_SECONDS (a hung rank of MPI spins, so the first is needed; a program that waits for the disk or for nothing uses no CPU)
+STALL_SECONDS, STALL_FACTOR = 600, 2.5
+
+
+def execute(command, directory, env, results, label, progress, times=(0, 0), stop=None, mark=lambda count: None):
     """Run a program; one line for each new file `progress` counts: seconds since the last one, memory. between_files: those seconds from
-    the first file on, for a file a step the step and the writing of one file (looked at every half second)."""
+    the first file on, for a file a step the step and the writing of one file (looked at every half second). times: the expected seconds to
+    the first file and between two. stop: an event of the guard. mark(count) is called after each new file."""
     began = last = time.monotonic()
-    seen, highest, between = 0, (0, 0), []
+    seen, highest, between, reason = 0, (0, 0), [], None
+    busy = (began, 0)
     with (directory / f"{label}.out").open("wb") as out:
-        process = subprocess.Popen(command, cwd=directory, stdout=out, stderr=subprocess.STDOUT, env={**os.environ, **env},
-                                   preexec_fn=limits)
+        # never the caller's stdin: mpiexec reads it, and with it the rest of a `while read` loop or of a script that is piped to a shell
+        process = subprocess.Popen(command, cwd=directory, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                                   env={**os.environ, **env}, preexec_fn=limits)
         while process.poll() is None:
             time.sleep(0.5)
-            memory = tree_memory(process.pid)
-            highest = tuple(map(max, highest, memory))
-            count = progress()
+            _, now_kib, peak_kib, used = tree(process.pid)
+            highest = tuple(map(max, highest, (now_kib, peak_kib)))
+            count, now = progress(), time.monotonic()
             if count > seen:
-                now = time.monotonic()
                 say(results, f"{label}: {count} of the marks, {(now - last) / (count - seen):.1f} s each, "
-                             f"{memory[0] / 2 ** 20:.2f} GiB resident")
+                             f"{now_kib / 2 ** 20:.2f} GiB resident")
                 between += [round((now - last) / (count - seen), 1)] * (count - max(seen, 1))
                 seen, last = count, now
+                mark(count)
+            allowed = max(STALL_SECONDS, STALL_FACTOR * times[seen > 0])
+            if used - busy[1] > 0.05 * STALL_SECONDS:
+                busy = (now, used)
+            if stop is not None and stop.is_set():
+                reason = "stopped by the memory guard"
+            elif now - last > allowed:
+                reason = f"stalled: no new file for {allowed:.0f} s"
+            elif now - busy[0] > STALL_SECONDS:
+                reason = f"stalled: under {0.05 * STALL_SECONDS:.0f} s of CPU time in {STALL_SECONDS} s"
+            if reason:
+                kill(process)
+                process.wait()
     seconds = time.monotonic() - began
-    say(results, f"{label}: ended with {process.returncode} after {seconds:.1f} s, peak {highest[1] / 2 ** 20:.2f} GiB")
+    say(results, f"{label}: " + (reason or f"ended with {process.returncode}") + f" after {seconds:.1f} s, peak {highest[1] / 2 ** 20:.2f} GiB")
+    if stop is not None and stop.is_set() and reason:
+        raise Stopped(label)
     if process.returncode:
         tail = (directory / f"{label}.out").read_text(errors="replace").splitlines()[-30:]
         say(results, "\n".join([f"{label} failed", *tail]))
-        raise RuntimeError(f"{label}: exit status {process.returncode}")
+        raise RuntimeError(f"{label}: " + (reason or f"exit status {process.returncode}"))
     return {"seconds": round(seconds, 1), "peak_gib": round(highest[1] / 2 ** 20, 3), "between_files": between}
 
 
 def mpi(ranks):
+    # --bind-to none: Open MPI would bind the rank of each of two mpiexec side by side to the same core
     if ranks == 1:
-        return ["mpiexec", "--allow-run-as-root", "-n", "1"], {"OMPI_MCA_pml": "ob1", "OMPI_MCA_btl": "self"}
-    return (["mpiexec", "--allow-run-as-root", "--oversubscribe", "-n", str(ranks)],
+        return ["mpiexec", "--allow-run-as-root", "--bind-to", "none", "-n", "1"], {"OMPI_MCA_pml": "ob1", "OMPI_MCA_btl": "self"}
+    return (["mpiexec", "--allow-run-as-root", "--bind-to", "none", "--oversubscribe", "-n", str(ranks)],
             {"OMPI_MCA_pml": "ob1", "OMPI_MCA_btl": "self,sm"})
 
 
-def initial(kit, work, session, flavour, results):
+def digest(work, results, files):
+    """The digests of finished files in results/digests.txt, by a program of its own: the NetCDF library is not safe with threads."""
+    if files:
+        subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "digests.py"), "write", str(work), str(results / "digests.txt"),
+                        *map(str, files)], stdin=subprocess.DEVNULL, check=True)
+
+
+def initial(kit, work, session, flavour, results, times, stop):
     mesh = SESSIONS[session][0]
     run = work / f"init_{flavour}"
     run.mkdir()
@@ -156,12 +262,11 @@ def initial(kit, work, session, flavour, results):
     (run / f"{mesh}.static.nc").symlink_to(kit / "inputs" / f"{mesh}.static.nc")
     (run / "FILE:2026-10-12_00").symlink_to(kit / "inputs" / FIRST_GUESS)
     launcher, env = mpi(1)
-    seconds = execute([*launcher, str(kit / "mpas" / flavour / "bin" / "init_atmosphere_model")], run,
-                      {**env, "LD_PRELOAD": str(kit / "libmvec_intel.so")}, results, f"init_{flavour}", lambda: 0)
+    execute([*launcher, str(kit / "mpas" / flavour / "bin" / "init_atmosphere_model")], run,
+            {**env, "LD_PRELOAD": str(kit / "libmvec_intel.so")}, results, f"init_{flavour}", lambda: 0, times, stop)
     path = run / f"{mesh}.init.nc"
     if not path.is_file() or list(run.glob("log.*.err")):
         raise RuntimeError(f"init_atmosphere_model failed in {run}")
-    return path, seconds
 
 
 def values(data, name):
@@ -201,48 +306,119 @@ def acted(files, results, label):
     return table
 
 
-def one(kit, work, session, flavour, ranks, init, results):
-    """MPAS, then CPPMPAS, then the comparison of every file; the large files are deleted after it."""
-    mesh, dt, _, steps, _, _ = SESSIONS[session]
+def settled(path, seconds=2):
+    """A file whose size has not changed for some seconds."""
+    try:
+        return time.time() - path.stat().st_mtime > seconds
+    except OSError:
+        return False
+
+
+def mpas(kit, work, session, flavour, ranks, results, times, stop):
+    """MPAS's run. The digests of a file are taken as soon as the next one is there, or 3 minutes after its last change, so that a run that
+    ends early leaves them too."""
+    mesh, _, _, steps, *_ = SESSIONS[session]
     label = f"{flavour}{ranks}"
-    run = stage(kit, work, session, flavour, ranks)
-    tables = kit / "mpas" / flavour / "tables"
-    (run / f"{mesh}.init.nc").symlink_to(init)
-    for path in tables.iterdir():
+    run = work / label
+    (run / f"{mesh}.init.nc").symlink_to(work / f"init_{flavour}" / f"{mesh}.init.nc")
+    for path in (kit / "mpas" / flavour / "tables").iterdir():
         (run / path.name).symlink_to(path)
     launcher, env = mpi(ranks)
     log = run / "log.atmosphere.0000.out"
-    record = {"run": label, "steps": steps}
-    record["mpas"] = execute([*launcher, str(kit / "mpas" / flavour / "bin" / "atmosphere_model")], run,
-                             {**env, "LD_PRELOAD": str(kit / "libmvec_intel.so")}, results, f"mpas_{label}",
-                             lambda: len(list(run.glob("state.*.nc"))))
-    text = log.read_text(errors="replace")
-    record["mpas"]["step_seconds"] = [float(x) for x in re.findall(r"Timing for integration step:\s*([0-9.]+)", text)]
-    shutil.copy(log, results / f"mpas_{label}.log")
-    files = sorted(run.glob("state.*.nc"))
+    states = lambda: sorted(run.glob("state.*.nc"))
+    done, wrong, ready = [], [], threading.Condition()
+    ended = False
+
+    def follow():
+        while True:
+            with ready:
+                ready.wait_for(lambda: ended or len(states()) > len(done) + 1, 5)
+                files, last = states(), ended
+            files = [p for p in files if p not in done and (last or p != files[-1] or settled(p, 180))]
+            if files:
+                try:
+                    digest(work, results, files)
+                except (OSError, subprocess.CalledProcessError) as error:
+                    wrong.append(error)
+                done.extend(files)
+            elif last:
+                return
+
+    def mark(count):
+        with ready:
+            ready.notify()
+
+    follower = threading.Thread(target=follow)
+    follower.start()
+    stopped = False
+    try:
+        record = execute([*launcher, str(kit / "mpas" / flavour / "bin" / "atmosphere_model")], run, {**env, "LD_PRELOAD": str(kit / "libmvec_intel.so")},
+                         results, f"mpas_{label}", lambda: len(states()), times, stop, mark)
+    except Exception:
+        stopped = True
+        raise
+    finally:
+        if stopped:
+            for path in states()[-1:]:
+                if path not in done and not settled(path, 30):  # it may be cut off
+                    path.unlink()
+        with ready:
+            ended = True
+            ready.notify()
+        follower.join()
+        if log.is_file():
+            shutil.copy(log, results / f"mpas_{label}.log")
+    files = states()
     if list(run.glob("log.*.err")) or len(files) != steps + 1:
         raise RuntimeError(f"mpas_{label}: {len(files)} state files, or error messages")
-    record["acted"] = acted(files, results, f"mpas_{label}")
+    if wrong:
+        raise RuntimeError(f"mpas_{label}: no digests: {wrong[0]}")
+    record["step_seconds"] = [float(x) for x in re.findall(r"Timing for integration step:\s*([0-9.]+)", log.read_text(errors="replace"))]
+    with NETCDF:
+        record["acted"] = acted(files, results, f"mpas_{label}")
+    return record
+
+
+def cppmpas(kit, work, session, flavour, ranks, results, times, stop):
+    mesh, _, _, steps, *_ = SESSIONS[session]
+    label = f"{flavour}{ranks}"
+    run = work / label
     out = run / "cppmpas"
     out.mkdir()
+    launcher, env = mpi(ranks)
     program = kit / "cppmpas" / flavour / ("cppmpas" if ranks == 1 else "cppmpas_mpi")
-    command = [str(program), "run", str(init), str(out), "--namelist", str(run / "namelist.atmosphere"), "--scalars",
-               "qv,qc,qr,qi,qs,qg", "--streams", str(run / "streams.atmosphere"), "--tables", str(tables), "--rrtmg",
-               str(kit / "rrtmg"), "--steps", str(steps)]
+    command = [str(program), "run", str(work / f"init_{flavour}" / f"{mesh}.init.nc"), str(out), "--namelist", str(run / "namelist.atmosphere"),
+               "--scalars", "qv,qc,qr,qi,qs,qg", "--streams", str(run / "streams.atmosphere"), "--tables", str(kit / "mpas" / flavour / "tables"),
+               "--rrtmg", str(kit / "rrtmg"), "--steps", str(steps)]
     if ranks > 1:
         command = [*launcher, *command, "--partition", str(run / f"{mesh}.graph.info.part.{ranks}")]
-    record["cppmpas"] = execute(command, run, {**env, "LD_PRELOAD": str(kit / "libmvec_intel.so")}, results, f"cppmpas_{label}",
-                                lambda: len(list(out.glob("state.*.nc"))))
-    shutil.copy(run / f"cppmpas_{label}.out", results / f"cppmpas_{label}.log")
-    failures = 0
+    try:
+        return execute(command, run, {**env, "LD_PRELOAD": str(kit / "libmvec_intel.so")}, results, f"cppmpas_{label}",
+                       lambda: len(list(out.glob("state.*.nc"))), times, stop)
+    finally:
+        shutil.copy(run / f"cppmpas_{label}.out", results / f"cppmpas_{label}.log")
+
+
+def together(work, session, label, records, results):
+    """The comparison of every file of both programs, after the digests of MPAS's; equal files are deleted."""
+    run = work / label
+    record = {"run": label, "steps": SESSIONS[session][3], "mpas": records[f"mpas_{label}"], "cppmpas": records[f"cppmpas_{label}"]}
+    record["acted"] = record["mpas"].pop("acted")
+    files, failures = sorted(run.glob("state.*.nc")), 0
     for path in files:
-        other = out / path.name
-        found = list(nc_same.compare(path, other)) if other.is_file() else ["not written by CPPMPAS"]
-        failures += bool(found)
-        say(results, f"{label} {path.name}: " + ("the same" if not found else "DIFFERENT " + "; ".join(map(str, found[:20]))))
+        other = run / "cppmpas" / path.name
+        if other.is_file():
+            done = subprocess.run([sys.executable, str(Path(nc_same.__file__).resolve()), str(path), str(other)], stdin=subprocess.DEVNULL,
+                                  capture_output=True, text=True)
+            same = done.returncode == 0 and done.stdout.strip() == "DATA-SAME"
+            found = (done.stdout + done.stderr).strip().splitlines()[-20:]
+        else:
+            same, found = False, ["not written by CPPMPAS"]
+        failures += not same
+        say(results, f"{label} {path.name}: " + ("the same" if same else "DIFFERENT " + "; ".join(found)))
     record["files"], record["different"] = len(files), failures
     if failures == 0:
-        for path in (*files, *out.glob("state.*.nc")):
+        for path in (*files, *(run / "cppmpas").glob("state.*.nc")):
             path.unlink()
     (results / f"{label}.json").write_text(json.dumps(record, indent=1) + "\n")
     return failures
@@ -264,49 +440,128 @@ def table(records):
 
 
 def session(name, kit, work, results):
-    end = time.monotonic() + float(os.environ.get("SESSION_SECONDS") or "inf")
     cpu = Path("/proc/cpuinfo").read_text()
-    say(results, "CPU: " + ", ".join(dict.fromkeys(re.findall(r"(?:vendor_id|model name)\s*: (.*)", cpu))) + f", {os.cpu_count()} CPUs")
+    cpus = os.cpu_count()
+    say(results, "CPU: " + ", ".join(dict.fromkeys(re.findall(r"(?:vendor_id|model name)\s*: (.*)", cpu))) + f", {cpus} CPUs")
     say(results, Path("/proc/meminfo").read_text().splitlines()[0])
-    runs = SESSIONS[name][5]
-    inits, longest, bad = {}, {}, 0
-    # both initial files at once: one process each
-    made = {}
+    guard = float(os.environ.get("GUARD_GIB") or SESSIONS[name][6] or "inf")
+    order = plan(name)
+    ends, struck = forecast(name, cpus), forecast(name, cpus, True)
+    say(results, "\n".join([f"expected, in proportion to 30 km; the guard strikes above {guard:g} GiB in use",
+                            f"{'program':18} {'peak GiB':>8} {'minutes':>8} {'ends at':>8}  after the guard  no new file: stalled after min",
+                            *(f"{p:18} {e[0]:8.1f} {(e[1] + sum(e[2]) + e[3]) / 60:8.1f} {ends[p] / 60:8.1f} {struck[p] / 60:16.1f}  "
+                              f"{max(STALL_SECONDS, STALL_FACTOR * max(e[1], *e[2], 0)) / 60:.0f}" for p in order for e in [expected(name, p, cpus)])]))
+    runs = [p.partition("_")[2] for p in order if p.startswith("mpas_")]
+    for label in runs:
+        stage(kit, work, name, *split(label))
+    state = dict.fromkeys(order, "waits")  # waits, runs, stopped, done, failed
+    records, stops, threads, alone, compared, bad = {}, {}, {}, set(), {}, set()
 
-    def make(flavour):
+    def work_on(program):
+        kind, _, label = program.partition("_")
+        _, first, steps, rest = expected(name, program, cpus)
+        times = (first, max([*steps, rest]))
         try:
-            made[flavour] = initial(kit, work, name, flavour, results)
-        except Exception as error:  # reported below, by the runs that need the file
-            made[flavour] = error
-
-    threads = [threading.Thread(target=make, args=(f,)) for f in dict.fromkeys(f for f, _ in runs)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-    for flavour, ranks in runs:
-        began = time.monotonic()
-        need = longest.get(flavour, max(longest.values(), default=0)) * (0.5 if ranks > 1 else 1)
-        if began + need > end:
-            say(results, f"{flavour}{ranks}: not run, {end - began:.0f} s left, about {need:.0f} s needed")
-            bad += 1
-            continue
-        try:
-            if isinstance(made[flavour], Exception):
-                raise made[flavour]
-            inits[flavour] = made[flavour][0]
-            bad += one(kit, work, name, flavour, ranks, inits[flavour], results) > 0
-            longest[flavour] = max(longest.get(flavour, 0), time.monotonic() - began)
+            if kind == "init":
+                initial(kit, work, name, label, results, times, stops[program])
+                records[program] = {}
+                digest(work, results, [work / program / f"{SESSIONS[name][0]}.init.nc"])
+            else:
+                records[program] = {"mpas": mpas, "cppmpas": cppmpas}[kind](kit, work, name, *split(label), results, times, stops[program])
+            state[program] = "done"
+        except Stopped:
+            state[program] = "stopped"
         except Exception as error:
-            say(results, f"{flavour}{ranks}: FAILED: {error}")
-            bad += 1
-    records = [json.loads(path.read_text()) for f, r in runs if (path := results / f"{f}{r}.json").is_file()]
-    if records:
-        text = table(records)
-        (results / "table.txt").write_text(text + "\n")
+            say(results, f"{program}: FAILED: {error}")
+            state[program] = "failed"
+
+    def compare(label):
+        try:
+            if together(work, name, label, records, results):
+                bad.add(label)
+        except Exception as error:
+            say(results, f"{label}: the comparison FAILED: {error}")
+            bad.add(label)
+
+    def ready(program):
+        running = [p for p in order if state[p] == "runs"]
+        if running and (program in alone or alone.intersection(running)):
+            return False
+        for need in order[program][0]:
+            other = need.split(":")[0]
+            files = sorted((work / other.partition("_")[2]).glob("state.*.nc")) if need.endswith(":first") else []
+            if state[other] not in ("done", "failed") and not (state[other] == "runs" and files and (len(files) > 1 or settled(files[0]))):
+                return False
+        return True
+
+    def comparable(label):
+        return label not in compared and all(state[f"{p}_{label}"] == "done" for p in ("mpas", "cppmpas"))
+
+    # "stopped" too, and a run that ended after the last look: every pair that is done gets its comparison
+    while {"waits", "runs", "stopped"} & set(state.values()) or any(map(comparable, runs)) or any(t.is_alive() for t in compared.values()):
+        for program in order:
+            if state[program] == "stopped":  # clean up; it waits again
+                threads[program].join()
+                kind, _, label = program.partition("_")
+                shutil.rmtree(work / label / "cppmpas", ignore_errors=True)
+                if kind == "mpas":
+                    shutil.rmtree(work / label)
+                    stage(kit, work, name, *split(label))
+                alone.add(program)
+                after, what = order[program]
+                if what == "last":
+                    for other in order.values():
+                        if other[1] != "last":
+                            other[0] = tuple(p for p in other[0] if order[p.split(":")[0]][1] != "last")
+                    after += tuple(p for p in order if order[p][1] != "last")
+                order[program][0] = tuple(p.split(":")[0] for p in after)
+                state[program] = "waits"
+            if state[program] == "waits" and ready(program):
+                kind, _, label = program.partition("_")
+                needs = () if kind == "init" else (f"init_{split(label)[0]}", *((f"mpas_{label}",) if kind == "cppmpas" else ()))
+                if any(state[p] == "failed" for p in needs):
+                    say(results, f"{program}: not run, what it needs has failed")
+                    state[program] = "failed"
+                    continue
+                stops[program], state[program] = threading.Event(), "runs"
+                threads[program] = threading.Thread(target=work_on, args=(program,), daemon=True)
+                say(results, f"{program}: starts, {in_use():.1f} GiB in use, {expected(name, program, cpus)[0]:.1f} expected"
+                             + (", alone" if program in alone else ""))
+                threads[program].start()
+        for label in runs:
+            if comparable(label):
+                compared[label] = threading.Thread(target=compare, args=(label,), daemon=True)
+                compared[label].start()
+        running = [p for p in order if state[p] == "runs"]
+        stoppable = [p for p in running if order[p][1]]
+        if len(running) > 1 and stoppable and not any(stops[p].is_set() for p in running) and (used := in_use()) > guard:
+            program = stoppable[-1]  # the least valuable
+            (results / "GUARD").touch()  # run.sh gives x15 more time
+            say(results, f"memory guard: {used:.1f} GiB in use, more than {guard:g}: {program} is stopped and runs again alone")
+            stops[program].set()
+        time.sleep(0.5)
+        write_table(runs, results)
+    text = write_table(runs, results)
+    if text:
         say(results, "seconds a step (the step and one state file) and peak memory (resident, the sum over the ranks)\n" + text)
-    say(results, f"session {name}: " + ("every file the same" if not bad else f"{bad} of {len(runs)} runs not complete or different"))
-    return bad
+    bad |= {p for p in order if state[p] != "done"} | {r for r in runs if not (results / f"{r}.json").is_file()}
+    say(results, f"session {name}: " + ("every file the same" if not bad else "not complete or different: " + ", ".join(sorted(bad))))
+    return len(bad)
+
+
+def split(label):
+    """double48: double, 48. The label of an initial file has no ranks."""
+    flavour, ranks = re.fullmatch(r"(double|single)(\d*)", label).groups()
+    return flavour, int(ranks or 1)
+
+
+def write_table(runs, results):
+    """table.txt after each run, so that a session that is cut off has it."""
+    rows = [json.loads(path.read_text()) for r in runs if (path := results / f"{r}.json").is_file()]
+    text = table(rows) if rows else ""
+    if text and (not (results / "table.txt").is_file() or (results / "table.txt").read_text() != text + "\n"):
+        (results / "table.txt").write_text(text + "\n")
+    return text
 
 
 if __name__ == "__main__":
