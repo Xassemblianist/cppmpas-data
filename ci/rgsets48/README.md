@@ -61,7 +61,8 @@ Three cases keep separate steps 0-10: RGNMPP48 (as it ran: 6 h, a restart from 0
 
 | Cases | What | Runs |
 | --- | --- | --- |
-| RGYEP48, RGCPYEP48, RGCPNMPYEP48, RGCAMYEP48, RGSSTYEP48 | the year end (`ci/rgye`, `ci/rgsstye`) | 12 steps from 31 December 23:00, a restart from step 4, before midnight |
+| RGYEP48, RGCPYEP48, RGCPNMPYEP48, RGCAMYEP48 | the year end (`ci/rgye`) | 12 steps from 31 December 23:00, a restart from step 4, before midnight |
+| RGSSTYEP48 | the end of the deep soil's year (`ci/rgsstye`) | 150 steps of 595 s from 31 December 00:00, a restart from step 140: the year's mean needs a whole day before it (`ci/rgaxis/README.md`). The job checks `tyear_mean` in both runs |
 | RGOVLELYEP48 | the cloud overlap in January (`ci/rgovlelye`) | 12 steps from 1 January, no restart |
 | RGDT20P48, RGCPDT20P48, RGKFDT20P48, RGCPTHADT20P48 | `config_dt` 1200 s | 12 steps, a restart from step 7 |
 | RGV48P48 | the mesh of variable resolution x5.30210, with the static file of release `mpas842-dbl-rgv48-001` | 12 steps of 240 s, a restart from step 7 |
@@ -71,7 +72,7 @@ Three cases keep separate steps 0-10: RGNMPP48 (as it ran: 6 h, a restart from 0
 Not here, because 1.2.2 refused them with a physics suite: other level counts than 55, cells finer than the references' 15 km
 (`mesoscale_reference`) or 12 km (`convection_permitting`).
 
-These 14 have no evidence phase: the date, the step, the mesh or the streams are the option.
+These 14, but for RGSSTYEP48, have no evidence of their own: the date, the step, the mesh or the streams are the option.
 
 ## Trials, jobs and minutes
 
@@ -85,6 +86,6 @@ Estimated from it, minutes a case without the job's 5.5, Intel / AMD:
 | Case | FP64 | FP32 | Archive GB FP64 / FP32 |
 | --- | --- | --- | --- |
 | mesoscale, 12 steps, with `suite` and restart | 3 / 5 | 2 / 3 | 1.1 / 0.6 |
-| the 134 cases in 21 jobs, hours in all, with the jobs' own time | 11.6 / 17.0 | 8.9 / 12.7 | |
+| the 134 cases in 21 jobs, hours in all, with the jobs' own time | 11.8 / 17.3 | 9.1 / 12.9 | |
 
 Swap: 16 GB (`SWAP_GIB`). Cells of RGURBP48 (40,962) and RGV48P48 (30,210) are three to four times the others': their memory is not measured.

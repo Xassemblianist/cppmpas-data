@@ -18,7 +18,7 @@ weather is that of the first guess, 2026-10-12_00.
   58.283 degrees north and south.
 - **From the parent:** coordinates, areas, the order of the neighbours, `meshDensity` 1 and `nominalMinDc` (30,000 and 15,000 m), from which the model takes
   `config_len_disp`, as in RGL.
-- **Runs:** steps 0-10; 6 h with history every hour and a checkpoint at 3 h; a restart run from there to 6 h. Boundaries at 00 and 06 UTC. One rank, two
+- **Runs:** steps 0-10; 6 h with history every hour and a checkpoint at 3 h; a restart run from there to 6 h. Boundaries at 00 and 06 UTC. The restart run reads them from the forecast's start on (`check_boundaries`). One rank, two
   trials a job.
 - **Inputs:** the job takes the parent (`x1.655362_static.tar.gz`, 387 MB, or `x1.2621442_static.tar.gz`, 1.4 GB) from the release `inputs`, checks its
   SHA-256 and cuts it with the unmodified MPAS-Limited-Area tool; the cut files must have the SHA-256 in `ci/cases.py`. The archives hold the cut files, not

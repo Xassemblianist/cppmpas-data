@@ -11,10 +11,13 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
+import xml.etree.ElementTree as ET
 
 import netCDF4 as nc
 import numpy as np
@@ -699,10 +702,87 @@ class Scripts(unittest.TestCase):
         self.assertEqual((cases.PARALLEL_CASES["RGCPLP2"], cases.SIZED_PARTITIONS["RGCPLP2"]), (("RGCPL", 2), cases.SIZED_PARTITIONS["RGLRP2"]))
 
     def test_deep_soil_year_end(self):
-        """RGSSTYE*: one step lies less than half a step before midnight, where MPAS ends the year of the deep-soil temperature."""
-        for case, dt in cases.YE_DT.items():
-            steps = cases.LONG_CASES[case][0] // dt
-            self.assertEqual([0 < 3600 - n * dt <= dt / 2 for n in range(steps)].count(True), 1, case)
+        """RGSSTYE*: a day has ended before the last step of the year divides by their number (physics_update_deepsoiltemp), but for RGSSTYEM60."""
+        def days_at_year_end(start, steps, dt, days=0):
+            """ndays_accum when each year ends, and what is left at the end of the run."""
+            found = []
+            for n in range(steps):
+                now = start + timedelta(seconds=n * dt)
+                julian = (now - datetime(now.year, 1, 1)).total_seconds() / 86400
+                if abs(julian - round(julian)) * 86400 > dt / 2:
+                    continue
+                if (366 if now.year % 4 == 0 else 365) - (julian - 1 + dt / 86400) <= 1:
+                    found.append(days)
+                    days = 0
+                else:
+                    days += 1
+            return found, days
+
+        ends = {}
+        for case in (*cases.YE_DT, "RGSSTYE", "RGSSTYESHORT"):  # RGSSTYE: its restart run is its last 145 steps
+            start = datetime.strptime(cases.START_CASES.get(case, "2024-12-30_00:00:00"), "%Y-%m-%d_%H:%M:%S")
+            dt = cases.YE_DT.get(case, 595)
+            ends[case], _ = days_at_year_end(start, cases.LONG_CASES[case][0] // dt, dt)
+            if case in cases.RESTART_CASES:
+                first = cases.LONG_CASES[case][0] - cases.RESTART_CASES[case][0]
+                _, days = days_at_year_end(start, first // dt, dt)
+                again, _ = days_at_year_end(start + timedelta(seconds=first), cases.RESTART_CASES[case][0] // dt, dt, days)
+                self.assertEqual(again, ends[case], case)
+        self.assertEqual(ends, {"RGSSTYEM60": [0], "RGSSTYEM120": [1], "RGSSTYEMV": [1], "RGSSTYE": [2], "RGSSTYESHORT": [1]})
+        self.assertEqual({case for case in cases.YE_DT if "no year" in cases.off_evidence(*cases.OFF_CASES[case])}, {"RGSSTYEM60"})
+
+    def test_boundary_times(self):
+        """Every run of every limited-area case, as `prepare` stages it, finds the boundary files that MPAS will ask for."""
+        lbc = {case for case in cases.CASES
+               if cases.PARALLEL_CASES.get(base := cases.STREAMS_CASES.get(case, case), (base,))[0] in cases.LBC_CASES}
+        self.assertLessEqual({"RGLS", "RGCPLSS15P4", "RGLF30", "RGCPLF15I", "RGLR", "RGCPLRP2", "RGLSTR", "RGREML", "RGL60P2"}, lbc)
+        downloads, build = self.path / "downloads", self.path / "build"
+        downloads.mkdir()
+        (build / "tables").mkdir(parents=True)
+        for name in {name for _, files in (*cases.LBC_CASES.values(), *cases.SFC_CASES.values()) for name, _ in files} | {
+                cases.RG_MET[0], cases.UGWP_NGW_FILE, cases.GOCART_FILE, cases.OFF_STATIC}:
+            (downloads / name).write_bytes(b"")
+        mesh = self.path / "mesh.nc"
+        with nc.Dataset(mesh, "w", format="NETCDF3_64BIT_OFFSET") as data:
+            data.createDimension("nCells", 4)
+
+        def stand_in(case, _, package):
+            shutil.copyfile(mesh, package / cases.CASES[case][2])
+            (package / cases.RG_PACKAGES[case][1]).write_text("4 3\n")
+
+        def fine(_, case, package, check=True):
+            stand_in(case, None, package)
+
+        blocks = lambda _, sizes, zones=(): "".join(f"{rank}\n" for rank in range(len(sizes)))
+        even = lambda _, ranks: "".join(f"{rank}\n" for rank in range(ranks))
+        phases = failed = 0
+        with mock.patch.multiple(cases.make_mesh, make_mesh=fine, rotate_mesh=lambda *_: None), mock.patch.multiple(
+                cases, cut_region=stand_in, graph_partition=blocks, rg_partition=even, extract_geog=lambda _: None):
+            for case in sorted(lbc):
+                archive, name = cases.CASES[case][1:]
+                base = cases.PARALLEL_CASES.get(base := cases.STREAMS_CASES.get(case, case), (base,))[0]
+                with tarfile.open(downloads / archive, "w:gz", compresslevel=1) as out:
+                    out.add(mesh, name)
+                    out.add(mesh, cases.RG_PACKAGES[base][1])
+                trial = self.path / "trial"
+                with self.subTest(case):
+                    if case in cases.SINGLE_ONLY and cases.FLAVOUR != "single":
+                        continue
+                    cases.prepare(case, downloads, build, trial)
+                    phases += 1
+                    path = trial / cases.RESTART_PHASE / "streams.atmosphere"
+                    if path.exists():  # without the reference time the check must stop a restart between two files
+                        start = datetime.strptime(cases.nml_value((path.parent / "namelist.atmosphere").read_text(), "config_start_time"), "%Y-%m-%d_%H:%M:%S")
+                        streams = ET.parse(path)
+                        del cases.stream(streams.getroot(), "lbc_in").attrib["reference_time"]
+                        streams.write(path)
+                        if start.hour % 6 or start.minute:
+                            failed += 1
+                            with self.assertRaisesRegex(ValueError, "the run reads lbc"):
+                                cases.check_boundaries(trial)
+                shutil.rmtree(trial, ignore_errors=True)
+        print(f"limited areas: {phases} cases staged, {failed} restarts refused without the reference time")
+        self.assertGreater(failed, 30)
 
     def test_double_plane(self):
         """Every element of the doubled plane has its neighbours at the distance they had, and the links go both ways."""
@@ -770,7 +850,7 @@ class Scripts(unittest.TestCase):
             self.assertEqual((forecast % dt, first % dt, forecast % first), (0, 0, 0), case)
             self.assertEqual(first + cases.RESTART_CASES.get(case, (0,))[0], forecast, case)
             self.assertGreaterEqual(forecast // dt, 12, case)
-            self.assertEqual(case in cases.NO_STEPS_CASES, case not in cases.OFF_ALL_PHASES, case)
+            self.assertEqual(case in cases.NO_STEPS_CASES, case not in (*cases.OFF_ALL_PHASES, *cases.YE_DAY), case)
             if case not in cases.OFF_ALL_PHASES:
                 self.assertNotIn(case, cases.RESTART_CASES)
                 self.assertGreater((forecast // dt - 1) * dt, 1800, case)  # the second radiation call, at 30 minutes, is inside the run

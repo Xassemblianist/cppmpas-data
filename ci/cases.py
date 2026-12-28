@@ -406,8 +406,8 @@ NO_STEPS_CASES = ("RG60L", "RGVRL", "RGV48L", "RGR", "RGR24", "RGCPR", "RGCPRRE"
 # anchored at the stream's reference time (mpas_stream_manager.F:6254-6280 stream_mgr_add_alarm_c and
 # mpas_adjust_alarm_to_reference_time; mpas_build_stream_filename :4136-4199), by default the clock's start, the
 # restart time: lbc.2026-10-12_09.00.00.nc does not exist, and mpas_atm_update_bdy_tend's first read at 09:00 would
-# fail (mpas_atm_boundaries.F:144-151). So the restart phase sets the lbc_in stream's reference_time to the forecast's
-# start (LBC_REFERENCE_TIME): the first read is the 06:00 file, then the 12:00 one, every 6 h after it.
+# fail (mpas_atm_boundaries.F:144-151). So the restart phase of every limited-area case sets the lbc_in stream's reference_time
+# to the forecast's start (prepare_one), and `check_boundaries` looks for the files each run will read: the first read is the 06:00 file, then the 12:00 one, every 6 h after it.
 # RGCPLR restarts RGCPL's forecast exactly as RGLR does RGL's.
 # RGLY restarts its forecast from the 06:10 checkpoint (one step after the midpoint of 2024-02-28_18:00 to
 # 2024-02-29_18:00) and runs 21 h to 2024-03-01_03:10 (126 steps) with history and diagnostics every 3 h after it
@@ -493,8 +493,6 @@ LBC_CASES = {"RGL": (21600, (("rg-gfs-20261012T00.wps", "FILE:2026-10-12_00"),
                              ("rg-gfs-20261013T00.wps", "FILE:2026-10-13_00")))}
 for _case in ("RGLR", "RGCPL", "RGCPLR"):
     LBC_CASES[_case] = LBC_CASES["RGL"]  # RGL's first guess and lbc phase
-# Limited-area restart cases whose restart phase anchors the lbc_in stream at the forecast's start (RESTART_CASES).
-LBC_REFERENCE_TIME = ("RGLR", "RGCPLR")
 LBC_PHASE = "lbc"
 LBC_SUFFIX = ".lbc"  # namelist.init_atmosphere.lbc and streams.init_atmosphere.lbc
 # SST-update cases: the surface files of the sfc phase, as (release-safe name in `inputs`, the name init_atmosphere
@@ -1020,7 +1018,6 @@ RESTART_CASES["RGDYD"] = (10400, 10400, 10400)  # 03:06:40 to 06:00, 26 steps of
 RESTART_CASES.update({case: (10080, 5040, 10080) for case in ("RGDYL", "RGDYM", "RGDYO")})  # 03:12 to 06:00, 14 steps of 720 s
 RG_PACKAGES.update({case: RG_PACKAGES["RGL" if case in ("RGDYL", "RGDYM", "RGDYO") else "RG"] for case in DYN_CASES})
 LBC_CASES["RGDYL"] = LBC_CASES["RGDYM"] = LBC_CASES["RGDYO"] = (21600, LBC_CASES["RGL"][1][:2])  # the boundaries at 00 and 06 UTC
-LBC_REFERENCE_TIME += ("RGDYL", "RGDYM", "RGDYO")
 PARALLEL_CASES["RGCPDYAP4"] = ("RGCPDYA", 4)
 CASES["RGCPDYAP4"] = CASES["RGCPDYA"]
 
@@ -1191,7 +1188,6 @@ RG_CASES += tuple(FINE_CASES)
 CP_CASES += FINE_CP_CASES
 THOMPSON_CASES += FINE_CP_CASES
 STATIC_CASES += tuple(FINE_CASES)
-LBC_REFERENCE_TIME += tuple(FINE_CASES)
 LONG_CASES.update({case: (forecast, 3600) for case, (_, forecast, _, _) in FINE_CASES.items()})
 FORECAST_RESTART_SECONDS.update({case: first for case, (_, _, first, _) in FINE_CASES.items()})
 RESTART_CASES.update({case: (forecast - first, every, forecast - first)
@@ -1353,7 +1349,6 @@ LONG_CASES.update({case: LONG_CASES[base] for case, base in LBC_EDGE_CASES.items
 DEFAULT_STREAM_CASES += tuple(LBC_EDGE_CASES)
 NO_STEPS_CASES += tuple(_LBC_NEW)
 RESTART_CASES.update({case: RESTART_CASES[base] for case, base in LBC_EDGE_CASES.items()})
-LBC_REFERENCE_TIME += tuple(LBC_EDGE_CASES)
 SOUNDING_CASES.update({case: ("'01:00:00'", ("CENTRE", "EDGE", "LONDON", "BORDER", "RELAX", "RIM", "EAST", "BOULDER"))
                        for case in LBC_SOUNDING_CASES})
 SOUNDING_DIRS.update({case: "rglsnd" for case in LBC_SOUNDING_CASES})
@@ -1496,7 +1491,6 @@ CASES["RGLTKF15"] = CASES["RGLT15"]
 FINE_CASES["RGLTKF15"] = FINE_CASES["RGLT15"]
 RG_CASES += ("RGLTKF15",)
 STATIC_CASES += ("RGLTKF15",)
-LBC_REFERENCE_TIME += ("RGLTKF15",)
 OPTION_CASES["RGLTKF15"] = (("config_convection_scheme", "'cu_kain_fritsch'"),)
 # Kain-Fritsch's nca (the seconds its tendencies still last) every 30 minutes of the forecast: which columns had convection
 NCA_CASES = {"RGLTKF15": 1800}
@@ -1639,8 +1633,10 @@ SET_STEPS = {
     "RGGRN": (31, 25),  # the alarm at 05:00
     "RGIAU": (40, 34),  # the window's end at 06:00 in both runs
     # hourly calls: a second one after the restart; RGIVB: convection every 90 minutes
-    **{case: (16, 7) for case in ("RGCPIV", "RGCPIVA", "RGCPIVB", "RGIVDY", "RGCPIVDY")}, "RGIVB": (26, 10)}
-SET_STARTS = {**{case: datetime(2026, 10, 11, 23) for case in _NIGHT}, **{case: datetime(2024, 12, 31, 23) for case in _YEAR}}
+    **{case: (16, 7) for case in ("RGCPIV", "RGCPIVA", "RGCPIVB", "RGIVDY", "RGCPIVDY")}, "RGIVB": (26, 10),
+    "RGSSTYE": (150, 140)}  # 24 h; the last step of the year, 145, is in both runs
+SET_STARTS = {**{case: datetime(2026, 10, 11, 23) for case in _NIGHT}, **{case: datetime(2024, 12, 31, 23) for case in _YEAR},
+              "RGSSTYE": datetime(2024, 12, 31)}  # a whole day before the deep soil's year ends (YE_DAY)
 SET_SURFACE = 3600  # s between the surface files: RGSST's six-hourly files under hourly names
 _GENERATED = ("rgkf", "rgnmp", "rgov", "rgoff", "rgtha", "rgcft", "rgsfc", "rgtdk", "rgre", "rgsst", "rgcpsst", "rgcpov", "rgcpoff",
               "rgurb")  # the packages with MPAS's generated namelist: config_dt 720 s; the others: 600 s
@@ -1678,8 +1674,9 @@ def set_form(base, lengths=None):
         RESTART_CASES[short] = (lengths[3],) * 3
     if base in SFC_CASES:
         start = SET_STARTS.get(base, datetime(2026, 10, 12))
-        SFC_CASES[short] = (SET_SURFACE, tuple((SFC_CASES["RGSST"][1][n][0], f"SST:{start + timedelta(hours=n):%Y-%m-%d_%H}")
-                                               for n in range(lengths[0] // SET_SURFACE + 1)))
+        every = 21600 if base == "RGSSTYE" else SET_SURFACE
+        SFC_CASES[short] = (every, tuple((SFC_CASES["RGSST"][1][n][0], f"SST:{start + timedelta(seconds=n * every):%Y-%m-%d_%H}")
+                                         for n in range(lengths[0] // every + 1)))
     return short
 
 
@@ -1713,6 +1710,7 @@ SUITE_PHASE = "suite"
 SUITE_EVIDENCE = {"suite", "same"}
 SET_EVIDENCE = {f"{base}P48": ("sounding",) for base in ("RGSND", "RGCPSND", "RGKFSND")}
 SET_EVIDENCE["RGNMICP48"] = ("same",)
+SET_EVIDENCE["RGSSTYEP48"] = ("tlag", "year")
 SET_EVIDENCE["RGGRNP48"] = ("green",)  # vegfra is that of the day: it does not change before midnight
 for _base, _on in {**SURFACE_CASES, "RGSST": tuple(SURFACE_SET.values()), "RGCPSST": tuple(SURFACE_SET.values())}.items():
     SET_EVIDENCE[f"{_base}P48"] = tuple(kind for key, kind in (("config_sstdiurn_update", "suite"), ("config_sst_update", "sst"),
@@ -1822,7 +1820,12 @@ YE_OFF = {f"{base}{kind}": (base, kind) for kind, bases in {
     "MV": ("RGCAMYE", "RGSSTYE", "RGOVLELYE", "RGCPNMPYE")}.items() for base in bases}
 OFF_CASES.update(YE_OFF)
 # no divisor of an hour: a step from 23:00 on must lie less than half a step before midnight (ci/rgsstye/README.md)
-YE_DT = {"RGSSTYEM60": 350, "RGSSTYEM120": 700, "RGSSTYEMV": 235}
+YE_DT = {"RGSSTYEM60": 350, "RGSSTYEM120": 700, "RGSSTYEMV": 236}
+# The year's mean is the sum of the days' means divided by their number, so a day must have ended before the year does. The first step of a run
+# from 00:00 ends one (it lies on midnight): these start at 2024-12-31_00:00 and run past the next midnight, with steps 0-10 as a phase of their
+# own, not a state after every step. At 60 km that is 247 steps of up to 6 minutes, more than a job has time for: RGSSTYEM60 starts at 23:00,
+# and MPAS divides 0 by 0: the year's mean becomes NaN in every column, nothing else does (validate_set, evidence "no year").
+YE_DAY = {"RGSSTYEM120": 126, "RGSSTYEMV": 370}  # case: steps
 OFF_SURFACE = 3600  # s between the surface files: RGSST's six-hourly files under hourly names, so that a short run reads the next one
 
 
@@ -1831,6 +1834,8 @@ def off_lengths(base, kind):
     dt = OFF_DT[kind]
     if f"{base}{kind}" in OFF_ALL_PHASES:
         return 12, 6
+    if f"{base}{kind}" in YE_DAY:
+        return YE_DAY[f"{base}{kind}"], None
     if f"{base}{kind}" in YE_OFF:  # from 23:00 past midnight
         return 20 if kind == "MV" else 12, None
     if base == "RGGRN":  # the alarm at 05:00
@@ -1849,6 +1854,8 @@ def off_evidence(base, kind):
     of them against the suite's own options (ci/rgsets48's phase `suite`)."""
     if f"{base}{kind}" in OFF_ALL_PHASES:
         return ("suite",)
+    if base == "RGSSTYE":
+        return "sst", "tlag", "year" if f"{base}{kind}" in YE_DAY else "no year"
     if base in SOUNDING_CASES:
         return ("sounding",)
     if base == "RGGRN":
@@ -1885,7 +1892,6 @@ for _case, (_base, _kind) in OFF_CASES.items():
             _table[_case] = _table[OFF_KINDS[_kind]]
     if _case in LBC_CASES:
         LBC_CASES[_case] = (21600, LBC_CASES["RGL"][1][:2])
-        LBC_REFERENCE_TIME += (_case,)
     if _kind == "MV" and _case in OFF_ALL_PHASES:
         STATIC_CASES += (_case,)
     elif _kind == "MV":
@@ -1894,7 +1900,7 @@ for _case, (_base, _kind) in OFF_CASES.items():
         CP_CASES += (_case,)
     if _base in THOMPSON_CASES:
         THOMPSON_CASES += (_case,)
-    if _case not in NO_STEPS_CASES and _case not in OFF_ALL_PHASES:
+    if _case not in NO_STEPS_CASES and _case not in (*OFF_ALL_PHASES, *YE_DAY):
         NO_STEPS_CASES += (_case,)
     for _table in (OPTION_CASES, CAM_CASES, MYNN_CASES, NOAHMP_CASES, UGWP_CASES, IAU_CASES, DYN_CASES, SOUNDING_CASES, SOUNDING_DIRS):
         if _base in _table:
@@ -1908,8 +1914,9 @@ for _case, (_base, _kind) in OFF_CASES.items():
     if _first:
         RESTART_CASES[_case] = ((_steps - _first) * _dt,) * 3
     if _base in SFC_CASES:
-        SFC_CASES[_case] = (OFF_SURFACE, tuple((SFC_CASES["RGSST"][1][n][0], f"SST:{datetime(2026, 10, 12, n):%Y-%m-%d_%H}")
-                                               for n in range(_steps * _dt // OFF_SURFACE + 1)))
+        _every = 21600 if _case in YE_DAY else OFF_SURFACE
+        SFC_CASES[_case] = (_every, tuple((SFC_CASES["RGSST"][1][n][0], f"SST:{datetime(2026, 10, 12) + timedelta(seconds=n * _every):%Y-%m-%d_%H}")
+                                          for n in range(_steps * _dt // _every + 1)))
     if _options := tuple((key, value) for key, value in INTERVAL_CASES.get(_base, ()) if key != "config_dt") + (
             package_options(_base) if _base in RG_CASES and _base not in (*DYN_CASES, "RGCPIVF") else ()):
         INTERVAL_CASES[_case] = _options
@@ -1921,6 +1928,9 @@ for _case, (_base, _kind) in OFF_CASES.items():
         # GiB: RG60's and RG30's kind of files without the initdump, the inputs, the image
         ONE_TRIAL_CASES += (_case,)
         DISK_GIB[_case] = 40 if _kind == "M60" else 36
+    if _case in YE_DAY:  # 370 steps of 20 s on AMD: two trials would come near the end of a job
+        ONE_TRIAL_CASES += (_case,)
+        DISK_GIB[_case] = 20
 
 
 def drop_nml(text, key):
@@ -2169,7 +2179,8 @@ for _case, _base, _start, _runs in (
 for _case in ("RGYEV48", "RGCPYEV48"):  # the static file from RGV48's release, as part B's
     CASES[_case] = (*CASES["RGV48"][:2], OFF_STATIC)
 for _case, (_base, _) in YE_OFF.items():
-    _start = datetime(2025, 1, 1) if _base == "RGOVLELYE" else datetime(2024, 12, 31, 23)  # RGOVLELYE: the days of the year up to 181
+    _start = datetime(2025, 1, 1) if _base == "RGOVLELYE" else datetime(2024, 12, 31, 0 if _case in YE_DAY else 23)
+    # RGOVLELYE: the days of the year up to 181, not the crossing
     START_CASES[_case], RG_MET_NAMES[_case] = f"{_start:%Y-%m-%d_%H}:00:00", f"FILE:{_start:%Y-%m-%d_%H}"
     if _case in SFC_CASES:
         _every, _files = SFC_CASES[_case]
@@ -2197,7 +2208,7 @@ STREAMS_DT = {"RGCPSTR": 720}
 # the same forms on RGL's limited area, either suite. RGLB, RGCPLB: RGL and RGCPL with steps 0-10 and a restart phase, for prepare_streams
 for _case, _base, _long in (("RGLSTR", "RGLB", "RGL"), ("RGCPLSTR", "RGCPLB", "RGCPL")):
     same_set_up(_base, _long)
-    LBC_CASES[_base], LBC_REFERENCE_TIME = LBC_CASES[_long], LBC_REFERENCE_TIME + (_base,)
+    LBC_CASES[_base] = LBC_CASES[_long]
     FORECAST_RESTART_SECONDS[_base], RESTART_CASES[_base] = 54000, (32400,) * 3
     STREAMS_CASES[_case], CASES[_case] = _base, CASES[_base]
 STREAM_FORMS = ("RGSTR", "RGSTRP4", "RGSTRP48", "RGCPSTR", "RGLSTR", "RGCPLSTR")
@@ -2478,9 +2489,9 @@ def stage_off_mesh(case, package):
                 head, found, tail = text.partition('<immutable_stream name="surface"')
                 if not found or 'output_interval="6:00:00"' not in tail:
                     raise ValueError(f"{case}: no surface stream to change")
-                text = head + found + tail.replace('output_interval="6:00:00"', 'output_interval="1:00:00"', 1)
+                text = head + found + tail.replace('output_interval="6:00:00"', f'output_interval="{every // 3600}:00:00"', 1)
             (package / (name + SFC_SUFFIX)).write_text(text)
-        set_surface_input(package / "streams.atmosphere", "1:00:00")
+        set_surface_input(package / "streams.atmosphere", f"{every // 3600}:00:00")
     if case in LBC_CASES:
         path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
         path.write_text(set_nml(path.read_text(), "config_stop_time", "'2026-10-12_06:00:00'"))
@@ -2733,12 +2744,49 @@ def graph_partition(mesh_path, sizes, zones=()):
     return "".join(f"{b}\n" for b in block)
 
 
+def boundary_times(entry, start, seconds):
+    """The times of the files that a run of `seconds` from `start` reads through the lbc_in stream `entry`, as MPAS does: both the alarm and
+    the file names count from the stream's reference_time, by default the start of the run's clock, a restart's own start; the first read is
+    the latest time not after the start, then every interval up to the end (mpas_atm_boundaries.F:144-157, mpas_build_stream_filename)."""
+    every = timedelta(seconds=interval(entry.get("input_interval")))
+    if entry.get("filename_interval") != "input_interval":
+        raise ValueError("lbc_in must have one file an interval")
+    reference = datetime.strptime(entry.get("reference_time", stamp_of(start)), "%Y-%m-%d_%H:%M:%S")
+    times = [reference + (start - reference) // every * every]
+    while times[-1] < start + timedelta(seconds=seconds):
+        times.append(times[-1] + every)
+    return times
+
+
+def check_boundaries(trial):
+    """Every model run of a limited-area case finds the boundary files it will read, among those that the lbc phase writes."""
+    plan = json.loads((trial / "plan.json").read_text())
+    if not plan.get("lbc"):
+        return
+    for phase in plan_phases(plan):
+        if phase == "tables" or phase in INIT_CORE_PHASES:
+            continue
+        text = (trial / phase / "namelist.atmosphere").read_text()
+        start = datetime.strptime(nml_value(text, "config_start_time"), "%Y-%m-%d_%H:%M:%S")
+        entry = stream(ET.parse(trial / phase / "streams.atmosphere").getroot(), "lbc_in")
+        for moment in boundary_times(entry, start, interval(nml_value(text, "config_run_duration"))):
+            name = expand(entry.get("filename_template"), moment)
+            if name not in plan["lbc"]["files"] or not (trial / phase / name).is_symlink():
+                raise ValueError(f"{plan.get('case')} {phase}: the run reads {name}, which the lbc phase does not write")
+
+
 def prepare(case, downloads, build, trial):
+    """Stage one trial of `case` and check that its runs find their boundary files."""
+    prepare_phases(case, downloads, build, trial)
+    check_boundaries(trial)
+
+
+def prepare_phases(case, downloads, build, trial):
     """Stage one trial of `case`; a multi-rank case (PARALLEL_CASES) is its one-rank case's trial plus the partition."""
     if case in SINGLE_ONLY and FLAVOUR != "single":
         raise ValueError(f"{case} in double precision needs about 145 GiB of memory; a runner has 13 GiB and 76 GiB of swap")
     if case in STREAMS_CASES:
-        prepare(STREAMS_CASES[case], downloads, build, trial)
+        prepare_phases(STREAMS_CASES[case], downloads, build, trial)
         prepare_streams(case, trial)
         return
     if case not in PARALLEL_CASES:
@@ -2790,8 +2838,8 @@ def prepare(case, downloads, build, trial):
             link.symlink_to(os.path.relpath(package / partition, link.parent))
     plan.update(case=case, base_case=base, mpi_ranks=ranks, partition_file=partition,
                 partition_cells=len(blocks))
-    if case in SET_CASES:
-        stage_set(case, trial, plan, SET_CASES[case], SET_EVIDENCE.get(case, ("suite",)))
+    if case in SET_CASES or case in SET_EVIDENCE:
+        stage_set(case, trial, plan, {**SET_CASES, **MORE_SETS}[case], SET_EVIDENCE.get(case, ("suite",)))
     if case in SOUNDINGS_UNWRITTEN:
         plan["soundings"]["stations"] = [name for name in plan["soundings"]["stations"] if name not in SOUNDINGS_UNWRITTEN[case]]
     (trial / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
@@ -2854,14 +2902,15 @@ def stage_set(case, trial, plan, base, evidence):
                 item.set("output_interval", "none")
     elif case not in OFF_CASES:
         root.remove(stream(root, "initdump"))
+    for item in root:  # without config_sst_update MPAS would still read the surface file; a limited area's lbc_in has the same interval and stays
+        if item.get("name") == "surface" and SURFACE_INPUT[0] == f'input_interval="{item.get("input_interval")}"':
+            item.set("input_interval", "none")
     state = stream(root, "bisection")
     state.set("output_interval", duration(STEPS * plan["dt_seconds"]))
     for item in list(state):
         if item.get("name") not in ("xtime", "u", "theta", "scalars"):
             state.remove(item)
     tree.write(path, encoding="unicode")
-    if SURFACE_INPUT[0] in (text := path.read_text()):  # without config_sst_update MPAS would still read the surface file
-        path.write_text(text.replace(*SURFACE_INPUT))
     if case in SFC_CASES or (source == "forecast" and PARALLEL_CASES[case][0] in SFC_CASES):
         set_surface_input(path, "none")
     phases = list(plan_phases(plan))
@@ -3255,7 +3304,7 @@ def prepare_one(case, downloads, build, trial):
         plan.update(phases=sorted(plan_phases(plan), key=("tables", "static", "init", LBC_PHASE, SFC_PHASE, IAU_PHASE, "steps", "forecast",
                                                           RESTART_PHASE).index))
         del plan["initdump_template"], plan["initdump_fields"]  # the mesh's own case has it: it is written before the first step
-    one_phase = case in SET_FORMS or (case in OFF_CASES and case not in OFF_ALL_PHASES)
+    one_phase = case in SET_FORMS or (case in OFF_CASES and case not in (*OFF_ALL_PHASES, *YE_DAY))
     if case in NO_STEPS_CASES or one_phase:
         plan.update(phases=[phase for phase in plan_phases(plan) if phase != "steps"])
         for key in ("bisection_steps", "bisection_template", "bisection_fields", "initdump_template",
@@ -3342,7 +3391,7 @@ def prepare_one(case, downloads, build, trial):
                 plan["warm_fields"] = list(WARM_FIELDS)
         elif phase == RESTART_PHASE:
             restart.set("output_interval", duration(restart_run["restart_seconds"]))
-            if case in LBC_REFERENCE_TIME:
+            if case in LBC_CASES:
                 stream(root, "lbc_in").set("reference_time", nml_value(atm_text, "config_start_time"))
             for name in ("output", "diagnostics"):
                 stream(root, name).set("output_interval", duration(restart_run["output_interval_seconds"]))
@@ -3730,6 +3779,14 @@ def validate_set(trial, plan):
         print(f"{case}: columns with a new lagged skin temperature:", *moved, flush=True)
         if not all(moved):
             raise ValueError(f"{case}: the deep-soil temperature's lags did not move")
+    if {"year", "no year"} & set(evidence):  # the last step of the year has run: its mean is written and the days are counted from 0 again
+        for phase in ("forecast", *([RESTART_PHASE] if plan.get("restart_run") else [])):
+            path = files_at(trial / phase, plan["restart_template"])[-1]
+            mean, days, first = read(path, "tyear_mean"), read(path, "ndays_accum"), read(trial / "init" / plan["init_file"], "tmn")
+            undefined, new = int(np.isnan(mean).sum()), int((mean != first).sum())
+            print(f"{case} {phase}: tyear_mean of {mean.size} columns: {undefined} NaN, {new} not the init file's tmn; days counted: {days.max()}", flush=True)
+            if days.any() or undefined != (mean.size if "no year" in evidence else 0) or not new:
+                raise ValueError(f"{case} {phase}: the deep-soil temperature's year did not end as expected")
     if "snoalb" in evidence:
         changed = int((read(last, "snoalb") != read(trial / "init" / plan["init_file"], "snoalb")).sum())
         print(f"{case}: columns whose snoalb is not the init file's: {changed}", flush=True)
@@ -4115,6 +4172,8 @@ def validate(trial):
                         continue
                     if variable.dtype.itemsize != FLOAT_BYTES:
                         raise ValueError(f"{phase}/{path.name} {name} is {variable.dtype}, not {FLAVOUR}")
+                    if name == "tyear_mean" and "no year" in plan.get("set_evidence", ()):
+                        continue  # 0 / 0 in MPAS: validate_set requires it
                     if variable.size and not np.isfinite(variable[...]).all():
                         raise ValueError(f"{phase}/{path.name} {name} holds NaN or infinity")
                 parent = [line.strip() for line in data.getncattr("parent_id").split("\n")]

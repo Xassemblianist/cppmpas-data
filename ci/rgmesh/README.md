@@ -30,4 +30,6 @@ in `ci/cases.py`.
 - **Evidence that the option acted** (`off_evidence`): a field, where one tells (the surface temperature, the deep-soil lags, `snoalb`, the emptied
   buckets, the soundings, urban cells) or the log line of the greenness update; the job fails without it. For the other option sets the job only prints
   that it has none: that they act is shown by the runs of the same option set elsewhere, most of them against the suite's own options (`ci/rgsets48`).
+  RGDYLML60, RGDYMML60, RGDYOML60, RGCPIVFML60 and RGCPIVFM240 have no such twin. Their options act in the published FP64 runs on another mesh: after
+  step 10 RGDYL, RGDYM and RGDYO differ from RGL in u, theta and qv in 3,222 of 3,621 cells, RGCPIVF from RGCPF10 in 3,889 of 4,375.
 - **Not here:** `config_IAU_option` on a limited area, which CPPMPAS refuses (`check_iau_supported`).
