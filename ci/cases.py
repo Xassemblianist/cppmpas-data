@@ -2308,6 +2308,21 @@ for _case in SHORT_ENDS:
     RESTART_CASES.pop(_case)
 NO_STEPS_CASES += tuple(SHORT_ENDS)
 PARALLEL_CASES["RGUGWPP4"], CASES["RGUGWPP4"] = ("RGUGWP", 4), CASES["RGUGWP"]
+# Options outside the references' sets (ci/rgone/README.md): of &damping, each with the option its line follows; the transport by
+# config_positive_definite; the third-order Runge-Kutta scheme
+for _case, _base in {"RGRAY": "RGN", "RGRAY2": "RGN", "RGCAMD": "RGN", "RGCAMD8": "RGN", "RGPDF": "RGN", "MWRK3": "MW", "SCRK3": "SC"}.items():
+    if _case in CASES or _case in PARTITION_DIR_CASES:
+        raise ValueError(f"{_case} is already a case")
+    same_set_up(_case, _base)
+DAMPING_CASES = {
+    "RGRAY": (("config_rayleigh_damp_u", "true", "config_xnutr"),),
+    "RGRAY2": (("config_rayleigh_damp_u", "true", "config_xnutr"), ("config_rayleigh_damp_u_timescale_days", "2.0", "config_rayleigh_damp_u"),
+               ("config_number_rayleigh_damp_u_levels", "10", "config_rayleigh_damp_u_timescale_days")),
+    "RGCAMD": (("config_mpas_cam_coef", "0.2", "config_xnutr"),),
+    "RGCAMD8": (("config_mpas_cam_coef", "0.2", "config_xnutr"), ("config_number_cam_damping_levels", "8", "config_mpas_cam_coef")),
+}
+DYN_CASES["RGPDF"] = (("config_monotonic", "false"), ("config_positive_definite", "true"))
+IDEAL_OPTIONS.update({case: ("config_time_integration_order", "3") for case in ("MWRK3", "SCRK3")})
 
 
 def stage_rg(case, downloads, package):
@@ -2417,6 +2432,12 @@ def stage_rg(case, downloads, package):
         text = path.read_text()
         for key, value, after in PRINT_CASES[case]:
             text = add_nml(text, after, key, value) if after else set_nml(text, key, value)
+        path.write_text(text)
+    if case in DAMPING_CASES:
+        path = package / "namelist.atmosphere"
+        text = path.read_text()
+        for key, value, after in DAMPING_CASES[case]:
+            text = add_nml(text, after, key, value)
         path.write_text(text)
     if case in MESH_CASES:  # RG60's files under the mesh's name, its time step and length scale
         name, dt, len_disp = MESH_CASES[case]

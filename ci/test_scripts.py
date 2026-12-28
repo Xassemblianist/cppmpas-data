@@ -741,6 +741,27 @@ class Scripts(unittest.TestCase):
         self.assertEqual(cases.LEVEL_CASES["RGNL127"], (127, None))
         self.assertEqual(cases.PARALLEL_CASES["RGUGWPP4"], ("RGUGWP", 4))
 
+    def test_outside_sets(self):
+        """ci/rgone: the options of &damping are in that group, once and in every run of the case; the others in &nhyd_model."""
+        inputs = (CI / "inputs.sh").read_text()
+        base = (CI / "rg" / "namelist.atmosphere").read_text()
+        for case in (*cases.DAMPING_CASES, "RGPDF", "MWRK3", "SCRK3"):
+            self.assertRegex(inputs, rf"[ |]{case}[|)]")
+            self.assertIn(case, cases.CASES)
+            self.assertNotIn(case, cases.PARTITION_DIR_CASES)
+        for case, options in cases.DAMPING_CASES.items():
+            text = base
+            for key, value, after in options:
+                text = cases.add_nml(text, after, key, value)
+            group = re.search(r"&damping\n(.*?)\n/", text, re.S)[1]
+            for key, value, _ in options:
+                self.assertIn(f"{key} = {value}", group, case)
+            self.assertEqual(len(text.splitlines()), len(base.splitlines()) + len(options), case)
+        self.assertEqual(dict(cases.DYN_CASES["RGPDF"]), {"config_monotonic": "false", "config_positive_definite": "true"})
+        self.assertIn("RGPD", cases.PARTITION_DIR_CASES)  # another case, as before
+        for case in ("MWRK3", "SCRK3"):
+            self.assertEqual(cases.IDEAL_OPTIONS[case], ("config_time_integration_order", "3"))
+
     def test_axes(self):
         """ci/rgaxis: every case has inputs, whole steps, a restart run to the forecast's end, and what its name says beside its base case."""
         inputs = (CI / "inputs.sh").read_text()

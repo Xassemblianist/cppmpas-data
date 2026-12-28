@@ -1,4 +1,5 @@
-# RGNM, RGCPNM, SCNM, SCMIX, RGLUS, RGLOG, RGSTP, RGDUR, RGMPTH, RGNL127, RGCPNL127, RGDAC, RGCPDAC, RGUGWPP4
+# RGNM, RGCPNM, SCNM, SCMIX, RGLUS, RGLOG, RGSTP, RGDUR, RGMPTH, RGNL127, RGCPNL127, RGDAC, RGCPDAC, RGUGWPP4,
+RGRAY, RGRAY2, RGCAMD, RGCAMD8, RGPDF, MWRK3, SCRK3
 
 One change each to a case that has been run. Not run yet.
 
@@ -14,6 +15,12 @@ One change each to a case that has been run. Not run yet.
 | RGNL127, RGCPNL127 | RGN, RGCPN | `config_nvertlevels = 127` | the columns of every scheme; with RRTMG's layers above the top about 130 |
 | RGDAC, RGCPDAC | RGN, RGCPN | `config_do_DAcycling = true` in the restart run | the coupled state made again from the checkpoint's `u`, `w`, `theta`, `rho` (`mpas_atm_core.F:522`) |
 | RGUGWPP4 | RGUGWP | every model run on 4 ranks | the orographic statistics on each rank's cells |
+| RGRAY | RGN | `config_rayleigh_damp_u = true` | the damping of `u` in the upper 6 levels, 5 days (`mpas_atm_time_integration.F:6608-6631`) |
+| RGRAY2 | RGN | the same with `config_rayleigh_damp_u_timescale_days = 2.0`, `config_number_rayleigh_damp_u_levels = 10` | the same with other values |
+| RGCAMD | RGN | `config_mpas_cam_coef = 0.2` | the least horizontal viscosity of the upper 4 levels (`mpas_atm_time_integration.F:6390-6408`) |
+| RGCAMD8 | RGN | the same with `config_number_cam_damping_levels = 8` | the same in 8 levels |
+| RGPDF | RGN | `config_monotonic = false`, `config_positive_definite = true` | the monotonic transport by the second option, with `rqvdynten` = 0 (`mpas_atm_time_integration.F:2782-2786`, 3044) |
+| MWRK3, SCRK3 | MW, SC | `config_time_integration_order = 3` | the first Runge-Kutta step of a third, in one acoustic step, and the implicit coefficients made again (`mpas_atm_time_integration.F:2066-2078`, 2210-2223) |
 
 RGN's phases: steps 0-10, a 6 h forecast with history every 3 h and one checkpoint one step after 3 h, and the restart run from it to 06:00.
 RGSTP and RGDUR have the forecast alone.
