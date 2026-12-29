@@ -4,7 +4,7 @@
 #   fetch.sh once HOST DIR SESSION SOURCE    one copy: DIR/results is replaced only by one whose every SHA-256 is right and, when the session has ended with 0,
 #                                   in which inventory.py finds all of its evidence. Try it before the session starts
 #   fetch.sh mirror HOST DIR SESSION SOURCE  the same every EVERY seconds (240) until the session has ended and its last state is here; an outage is waited out
-#   fetch.sh kept HOST DIR [RUN]    the state files that a mismatch or a failure left, one by one with their SHA-256; may be repeated: it goes on
+#   fetch.sh kept HOST DIR [RUN [STATE]]    the state files that a mismatch or a failure left, one by one with their SHA-256; may be repeated: it goes on
 # The machine must not be deleted before `once` or `mirror` has printed the end of the session ("ended with") and, if results/KEPT is not empty,
 # you have decided about those files. SSH: another command than ssh (tests).
 set -uo pipefail
@@ -28,6 +28,8 @@ refused() {
 }
 once() {
     local new=$dir/.incoming
+    # Keep the last verified copy while receiving its replacement.
+    if [ -d "$dir/results" ]; then rm -rf "$dir/results.before" || return 1; fi
     rm -rf "$new" && mkdir "$new" || return 1
     remote 900 'sudo -n bash kit/snapshot.sh' | tar -xf - -C "$new" || return 1
     bash "$tools/snapshot.sh" manifest "$new" | cmp - "$new/MANIFEST" || return 1
@@ -79,7 +81,13 @@ case $what in
             fi
         done ;;
     kept)
+        [[ -z "$run" || "$run" =~ ^[a-zA-Z0-9_]+(/[a-zA-Z0-9_]+)*$ ]] || exit 2
         list=$(remote 120 "sudo -n bash kit/snapshot.sh kept $run") || { echo "NOT RECEIVED"; exit 1; }
+        if (( $# > 4 )); then
+            [[ $# == 5 && -n "$run" && $5 =~ ^state[.][0-9_.-]+[.]nc$ ]] || exit 2
+            list=$(awk -v a="$run/$5" -v b="$run/cppmpas/$5" '$2 == a || $2 == b' <<< "$list")
+            [ "$(grep -c . <<< "$list")" = 2 ] || { echo "No such pair: $run/$5"; exit 1; }
+        fi
         [ -n "$list" ] || { echo "Nothing is kept"; exit 0; }
         check() {
             local sum here

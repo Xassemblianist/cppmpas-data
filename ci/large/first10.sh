@@ -9,13 +9,13 @@ now=$(date +%s)
 left=$(($6 + 595 - now))
 (( left > 0 && left <= 595 )) || stop "outside the first ten minutes"
 case $1 in
-    x442a) limit=23700; disk=150; keep=126; part=x15s; flavours=single ;;
-    x442b) limit=19500; disk=600; keep=510; part=x30cp; flavours='double single' ;;
+    x442a) limit=23700; disk=150; part=x15s; flavours=single ;;
+    x442b) limit=19500; disk=600; part=x30cp; flavours='double single' ;;
     *) stop "choose x442a or x442b" ;;
 esac
 (( $7 >= now + limit + 1800 )) || stop "set the provider timer first and allow 30 minutes after the run"
 mkdir "$4" || stop "give a fresh collection directory"
-export limit disk keep part flavours
+export limit disk part flavours
 here=$(cd "$(dirname "$0")" && pwd)
 export here
 log=$4/first10.log
@@ -34,8 +34,7 @@ grep -Fx "cppmpas-data $data" "$kit/SOURCE"
 grep -Fx "CPPMPAS f5b29137b95126535afb9a04baee1d2a5d3a34df" "$kit/SOURCE"
 cmp "$kit/evidence/SOURCE" "$kit/SOURCE"
 df -B1 "$got"
-echo "need $((keep + 1)) GiB at the collector"
-(( $(df --output=avail -B1 "$got" | tail -1) >= (keep + 1) * 1073741824 ))
+df --output=avail -B1 "$got" | tail -1 | python3 "$here/inventory.py" collector "$session"
 bytes=$(du -sb "$kit" | cut -f1)
 stage "checking host, sudo, quota and storage"
 remote "sudo -n bash -s -- $session $(((disk + 30) * 1073741824 + bytes))" < "$here/admit.sh"
@@ -81,6 +80,7 @@ until grep -Eq "RECEIVED: [1-9][0-9]* files, .* $session running;" "$got/mirror.
 done
 CHECK
 code=$?
+if [ "$code" = 0 ]; then grep '^need .* GiB at the collector' "$log"; fi
 if [ "$code" != 0 ] && grep -q '^launching ' "$log"; then
     echo "THE SESSION MAY BE RUNNING. If no mirror is alive (check $4/mirror.pid), start one:"
     printf 'bash %q mirror %q %q %q %q\n' "$here/fetch.sh" "$2" "$4" "$1" "$3/SOURCE"

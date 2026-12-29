@@ -182,7 +182,9 @@ gh run view <run> -R Xassemblianist/cppmpas-data --log | grep -oE '[0-9a-f]{64} 
 
 Before renting, inspect the rehearsal and production artifacts, check both source commits and run
 `(cd kit-x442 && sha256sum --strict -c SHA256SUMS)`. Keep this approved directory in place until collection ends.
-Use a separate new destination for each session. Reserve 127 or 511 GiB for all retained states and logs.
+Use a separate new destination for each session. Reserve 4 GiB for x442a or 6 GiB for x442b. Each of two copies includes 1 GiB for logs and summaries plus up to 256 MiB per run for extracts.
+For a virtual disk set `export COLLECTOR_FREE_GIB=35` with the actual free GiB on the underlying drive. The smaller of that and the filesystem figure counts.
+Admission also prints the additional space for all states (both sides plus 2% for file overhead). Leave extra room for refused copies or unusually large logs.
 
 At rental start set the independent provider cutoff. Give the actual rental start and confirmed cutoff as epoch seconds.
 Allow 425 or 355 minutes **from launch**, plus the time before it. From the external collector run
@@ -196,16 +198,34 @@ This starts the real session and the four-minute mirror. It expects AMD, Ubuntu 
 `STOP` can come after launch. Check the log, lock and remote status before acting. The timer stops the checks only.
 Test a twenty-minute outage separately during initialization with another way to watch the machine.
 
-Start collecting a mismatch as soon as it appears. While the session runs, give `fetch.sh kept` the mismatched `RUN` from `KEPT` to skip unfinished files. If more time is needed, extend the provider first, then use `run.sh limit` above.
-Wait for the mirror's terminal receipt, check the received manifest and verdict, and decide about every entry of `KEPT` before release.
+### On a mismatch
 
-```bash
-bash ci/large/fetch.sh kept "$HOST" got-x442a "$RUN"  # omit "$RUN" after the session ends to collect all
-(cd got-x442a/results && sha256sum --strict -c MANIFEST)
-python3 ci/large/inventory.py x442a got-x442a/results kit-x442/SOURCE
-```
+1. **Extend and confirm the provider timer first.** Allow for checksums, transfers and retries. If the session needs more time too, then extend `run.sh limit` as above.
+2. **Read the mirrored extract.** For example, open `got-x442a/results/x15s/single48.extract.json` and `single48.differences.txt` beside it.
+   Each run reports its first differing pair in time order. Check the filename, variable counts, zero-based first indices, MPAS and CPPMPAS values and raw hexadecimal bytes.
+   `max_abs` excludes undefined differences such as NaNs (`undefined` counts these). Opposite zeros count as different with magnitude zero.
+   Missing and incompatible variables are named separately. If extraction failed, see the one-line warning in the part's `session.log`. The verdict still stands.
+3. **Decide which pair to fetch.** Review every run in `results/KEPT`. Use the run directory without `/cppmpas` and the state basename from the summary.
+   Check real free space again, including room for the mirror. One x15s pair takes about 21 GiB. Use another destination if needed.
+   Omit the filename for a whole run, or omit both arguments after the destination for everything once the session has ended.
 
-The last command checks consistency. Read the exit code in `STATUS` for the scientific outcome. Interrupted runs may have only diagnostics.
+   ```bash
+   bash ci/large/fetch.sh kept "$HOST" got-x442a x15s/single48 state.2026-10-12_00.01.30.nc
+   ```
+
+4. **Release only after** the selected transfers have verified both checksums, the mirror has confirmed the terminal receipt and you have checked the manifest, verdict and `STATUS`.
+   The inventory check verifies consistency. An interrupted session may leave only diagnostics.
+
+   ```bash
+   (cd got-x442a/results && sha256sum --strict -c MANIFEST)
+   python3 ci/large/inventory.py x442a got-x442a/results kit-x442/SOURCE
+   ```
+
+The adjacent `.extract.gz` holds differing elements for up to eight variables, in order of preference
+`theta u w rho qv qc qr qi qs qg ni nr`, then alphabetical. Read the decompressed stream in JSON variable order.
+For each variable read `saved` packed records, each an unsigned 64-bit little-endian flat index (zero-based, last dimension fastest)
+followed by the two raw values in the stated `dtype`. The 256 MiB compressed limit applies across variables in a run.
+Only whole blocks fit. A `cut` gives the reason and `count - saved` gives the number omitted. Summaries cover the full fields.
 
 ### Manual commands
 

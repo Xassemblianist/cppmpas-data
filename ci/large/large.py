@@ -779,6 +779,7 @@ def together(work, session, label, results):
             problems += [x for x in inventory.check(tables[program], want, program) if x not in problems]
         except Exception as error:
             errors.append(str(error))
+    first = None
     for name in want:
         try:
             pair = [directory / name for directory in sides.values()]
@@ -793,6 +794,8 @@ def together(work, session, label, results):
                 (results / "digests" / f"{program}_{label}.txt").unlink(missing_ok=True)
         texts += [f"{name}: {x}" for x in found]
         say(results, f"{label} {name}: " + ("the same" if equal[name] else "DIFFERENT " + "; ".join(found[:20])))
+        if first is None and not equal[name] and not missing:
+            first = name, pair
     try:
         record["acted"] = acted([run / name for name in want], results, f"mpas_{label}", schemes_of(session))
     except Exception as error:
@@ -804,6 +807,16 @@ def together(work, session, label, results):
     if texts or problems:
         publish(results / f"{label}.differences.txt", "\n".join([*problems, *texts]) + "\n")
     publish(results / f"{label}.json", json.dumps(record, indent=1) + "\n")
+    if first:
+        name, pair = first
+        summary = results / f"{label}.extract.json"
+        try:
+            done = subprocess.run([sys.executable, Path(__file__).with_name("extract.py"), *pair, summary],
+                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=SECONDS)
+            if done.returncode:
+                raise RuntimeError(done.stderr.strip()[-300:] or f"exit {done.returncode}")
+        except Exception as error:
+            say(results, f"{label} {name}: extract failed: " + " ".join(str(error).split()))
     if proven():
         remove()
     if record["status"] == "same" and (lacking := inventory.pair(session, label, results)[0]):
@@ -828,7 +841,7 @@ def kept(over=False):
         total += size
         lines.append(f"{size / 2 ** 30:8.2f} GiB {run.relative_to(work)}")
     if lines:
-        lines += [f"{total / 2 ** 30:8.2f} GiB in all, kept until you delete them. To copy them: bash ci/large/fetch.sh kept HOST DIRECTORY [RUN]",
+        lines += [f"{total / 2 ** 30:8.2f} GiB in all, kept until you delete them. To copy them: bash ci/large/fetch.sh kept HOST DIRECTORY [RUN [STATE]]",
                   "or on the machine: sudo tar -C kit/work -cf - RUN --exclude='*.init.nc'"]
     publish(results / "KEPT", "".join(line + "\n" for line in lines))
     return lines

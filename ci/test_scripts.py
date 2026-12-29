@@ -589,6 +589,7 @@ class Scripts(unittest.TestCase):
         self.assertEqual([large.wanted(p) for p in ("x15s", "x15s1", "x30cp", "x30ml")], [(3, 296), (2, 242), (34, 2240), (26, 1672)])
         self.assertEqual([n[17:-3] for n in large.names_of("x15s", "single", 48)], ["00.00.00", "00.01.30", "00.03.00"])
         self.assertEqual([n[17:-3] for n in large.names_of("x30ml", "single", 48)], [f"00.{3 * i:02}.00" for i in range(13)])
+        self.assertEqual([inventory.collector(n) for n in ("x442a", "x442b")], [(4, 106), (6, 504)])
         gib = lambda table: round(inventory.size_of(table) / 2 ** 30, 3)
         self.assertEqual([gib(inventory.initial("x1.2621442", f)) for f in ("double", "single")], [43.096, 22.197])
         self.assertEqual([gib(next(iter(large.names_of(s, f, 48).values()))) for s, f in (("x15s", "single"), ("x30ml", "double"), ("x30cp", "double"))],
@@ -802,6 +803,72 @@ class Scripts(unittest.TestCase):
         self.assertEqual(code, 1, log)
         self.assertIn(f"double1 {state(1)}: DIFFERENT DATA-DIFF", log)
         self.assertEqual(len(list((self.path / "work" / "x480" / "double1").glob("state.*.nc"))), 2)
+        summary = json.loads((self.path / "results/x480/double1.extract.json").read_text())
+        self.assertEqual(summary["file"], state(1))
+        self.assertEqual(summary["variables"]["theta"]["values"], ["1.0", "2.0"])
+
+    def test_large_extract_failure(self):
+        def block(process, seen):
+            seen("mpas_double1: starts")
+            (self.path / "results/x480/double1.extract.gz.new").mkdir()
+        code, log = self.large_session("x480", DIFFERENT="1", meanwhile=block, PACE="0.2")
+        self.assertEqual(code, 1, log)
+        self.assertEqual(log.count("extract failed:"), 1, log)
+        results = self.path / "results"
+        self.assertEqual(json.loads((results / "x480/double1.json").read_text())["status"], "different")
+        self.assertIn("x480/double1/cppmpas", (results / "KEPT").read_text())
+        self.assertTrue((results / "x480/double4.extract.json").is_file(), log)
+
+    def test_large_extract(self):
+        for fmt in ("NETCDF4", "NETCDF3_64BIT_DATA"):
+            with self.subTest(format=fmt):
+                self.check_extract(fmt)
+
+    def check_extract(self, fmt):
+        import gzip
+        sys.path.insert(0, str(CI / "large"))
+        self.addCleanup(sys.path.remove, str(CI / "large"))
+        import extract
+        import nc_same
+        left, right, summary = (self.path / n for n in ("a.nc", "b.nc", "extract.json"))
+        for side, path in enumerate((left, right)):
+            with nc.Dataset(path, "w", format=fmt) as data:
+                data.createDimension("cell", 2)
+                data.createDimension("level", 3)
+                for name, kind in (("other", "f4"), ("u", "f8"), ("theta", "f4")):
+                    var = data.createVariable(name, kind, ("cell", "level"))
+                    values = np.array([1, 2, 3, 4, np.nan, np.nan], dtype=kind)
+                    values[1] = -0. if side else 0.
+                    values[3] = (4.25 if side else 4.)
+                    values.view("u" + kind[1])[4] += side
+                    var[:] = values.reshape(2, 3)
+                if side:
+                    data.createVariable("extra", "f4", ("cell",))
+        with mock.patch.object(nc_same, "BLOCK_BYTES", 64):
+            extract.extract(left, right, summary, fields=2)
+        rows = json.loads(summary.read_text())["variables"]
+        self.assertEqual(list(rows), ["theta", "u", "extra", "other"])
+        self.assertEqual(rows["extra"], {"missing": "mpas"})
+        self.assertEqual(rows["other"]["cut"], "variable limit")
+        self.assertEqual(rows["other"]["count"], 3)
+        with gzip.open(summary.with_suffix(".gz")) as stream:
+            for name, kind in (("theta", "f4"), ("u", "f8")):
+                row = rows[name]
+                self.assertEqual(row["dtype"], np.dtype(kind).str)
+                self.assertEqual((row["count"], row["saved"], row["max_abs"], row["undefined"]), (3, 3, 0.25, 1))
+                self.assertEqual((row["first_index"], row["values"]), ([0, 1], ["0.0", "-0.0"]))
+                dtype = np.dtype([("i", "<u8"), ("a", kind), ("b", kind)])
+                records = np.frombuffer(stream.read(3 * dtype.itemsize), dtype)
+                self.assertEqual(records["i"].tolist(), [1, 3, 4])
+                for key, path in (("a", left), ("b", right)):
+                    with nc.Dataset(path) as data:
+                        self.assertEqual(records[key].tobytes(), data[name][:].flatten()[[1, 3, 4]].tobytes())
+            self.assertEqual(stream.read(), b"")
+        extract.extract(left, right, summary, limit=1)
+        self.assertLessEqual(summary.with_suffix(".gz").stat().st_size, 1)
+        for name in ("theta", "u", "other"):
+            row = json.loads(summary.read_text())["variables"][name]
+            self.assertEqual((row["cut"], row["saved"], row["count"]), ("byte limit", 0, 3))
 
     def test_large_extra(self):
         """A file that only CPPMPAS wrote is a difference, and nothing is deleted."""
@@ -1219,7 +1286,7 @@ exit 0
         shutil.copy(kit / "SOURCE", kit / "evidence")
         (kit / "docker-static.tgz").write_text("sample")
         (kit / "LIBRARIES").write_text("".join(f"{'a' * 64}  libmvec_{f}.so\n" for f in ("double", "single")))
-        for script in ("admit.sh", "first10.sh"):
+        for script in ("admit.sh", "first10.sh", "inventory.py"):
             shutil.copy(CI / "large" / script, self.path)
         (self.path / "df").write_text("#!/bin/sh\necho 999999999999\n")
         (self.path / "ssh").write_text("""#!/bin/bash
@@ -1240,18 +1307,26 @@ while read -r sum lib; do echo "$lib is loaded, SHA-256 $sum"; done < kit/LIBRAR
 for f in $RANKS; do echo "init_$f: 1 ranks, each with libmvec_$f.so"; done > "$3/results/x30cp/session.log"
 echo "RECEIVED: 4 files, T $4 running;"
 """)
-        def run(dest, seconds, ranks):
+        def run(dest, seconds, ranks, free="35"):
             now = int(time.time())
             return subprocess.run(["bash", "first10.sh", "x442b", "machine", "kit", dest, data, str(now), str(now + seconds)],
-                                  cwd=self.path, env={**os.environ, "RANKS": ranks, "PATH": f"{self.path}:{os.environ['PATH']}"},
+                                  cwd=self.path, env={**os.environ, "COLLECTOR_FREE_GIB": free, "RANKS": ranks, "PATH": f"{self.path}:{os.environ['PATH']}"},
                                   text=True, capture_output=True, timeout=5)
         self.assertIn("STOP set the provider", run("short", 20000, "single").stdout)
         self.assertFalse((self.path / "started").exists())
+        for free in ("5.99", "unknown", "-1"):
+            self.assertIn("STOP", run("low" + free, 22000, "double single", free).stdout)
+            self.assertFalse((self.path / "started").exists())
+        (self.path / "df").write_text("#!/bin/sh\necho 1073741824\n")
+        self.assertIn("1.00 GiB free", run("small", 22000, "double single").stdout)
+        self.assertFalse((self.path / "started").exists())
+        (self.path / "df").write_text("#!/bin/sh\necho 999999999999\n")
         stopped = run("missing", 22000, "single").stdout
         self.assertIn("STOP", stopped)
         self.assertIn("fetch.sh mirror machine missing x442b kit/SOURCE", stopped)
         (self.path / "started").unlink()
         done = run("both", 22000, "double single")
+        self.assertIn("need 6 GiB at the collector, 35.00 GiB free, plus 504 GiB", done.stdout)
         self.assertIn("GO x442b", done.stdout, done.stdout + done.stderr)
 
     def test_large_save(self):
@@ -1364,6 +1439,14 @@ exec {shutil.which('rm')} "$@"
         for path in (run / state(0), run / "cppmpas" / state(0)):
             path.write_bytes(os.urandom(20000))
         (run / "x1.2562.init.nc").symlink_to("/work/nowhere")
+        for directory in (run, run / "cppmpas"):
+            (directory / state(1)).write_bytes(b"other")
+        self.assertEqual(fetch("kept", f"x480s/single4 {state(2)}").returncode, 1)
+        done = fetch("kept", f"x480s/single4 {state(1)}")
+        self.assertEqual(done.stdout.count("SHA-256 right"), 2, done.stdout + done.stderr)
+        self.assertEqual([p.name for p in here.rglob("*.nc")], [state(1)] * 2)
+        for directory in (run, run / "cppmpas"):
+            (directory / state(1)).unlink()
         (self.path / "cut").touch()
         threading.Timer(0.5, (self.path / "cut").unlink).start()
         done = fetch("kept", "x480s/single4")

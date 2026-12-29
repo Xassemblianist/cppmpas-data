@@ -83,7 +83,7 @@ jobs:
           {
               echo "cppmpas-data $GITHUB_SHA"
               timeout -k 5 540 docker run --rm --network none -v "$PWD:/repo:ro" cppmpas-large \
-                python3 /repo/ci/test_scripts.py -v Scripts.test_large_{fetch,receipt,records,durable,deletion,combined,cut_off,evidence_lost,evidence_late} \
+                python3 /repo/ci/test_scripts.py -v Scripts.test_large_{extract,extract_failure,fetch,receipt,records,durable,deletion,combined,cut_off,evidence_lost,evidence_late} \
                   Scripts.test_large_{run_launcher_lost,run_docker_silent,run_limit_early,save,source_copy,first10,submission}
           } 2>&1 | tee .ci-work/results/evidence/tests.log
           cd .ci-work/results/evidence
@@ -209,6 +209,18 @@ jobs:
               code=0; wait "$first" || code=$?
               $fetch once machine ../mirror x480pa "$approved" | tee "$evidence/different.log"
               grep -q 'x480s/single4/cppmpas' ../mirror/results/KEPT
+              python3 - <<'PY'
+          import gzip, json, struct
+          from pathlib import Path
+          path = Path("../mirror/results/x480s/single4.extract.json")
+          report = json.loads(path.read_text())
+          assert report["file"] == "state.2026-10-12_00.30.00.nc"
+          row = report["variables"]["theta"]
+          assert row["dtype"] == "<f4"
+          assert row["count"] == row["saved"] == 1 and row["first_index"] == [0, 7, 7]
+          index, mpas, cppmpas = struct.unpack("<Qff", gzip.decompress(path.with_suffix(".gz").read_bytes()))
+          assert index == 7 * 55 + 7 and mpas - cppmpas == 1 and row["max_abs"] == 1
+          PY
               sudo bash snapshot.sh kept x480s/single4 > "$evidence/kept.txt"
               $fetch kept machine ../mirror x480s/single4 | tee "$evidence/checksums.txt"
               test "$(grep -c 'SHA-256 right$' "$evidence/checksums.txt")" = 6

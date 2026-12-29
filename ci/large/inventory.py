@@ -166,6 +166,16 @@ def names_of(session, flavour, ranks):
     return states(mesh, flavour, dt, steps_of(session, ranks), session in CONVECTION_PERMITTING)
 
 
+EXTRACT_BYTES = 256 << 20
+
+
+def collector(name):
+    """GiB for two copies of results (1 GiB for logs and summaries per copy), and for all states separately."""
+    runs = [names_of(part, *split(label)) for part in PARTS[name] for label in runs_of(part)]
+    states = 2 * sum(size_of(table) for run in runs for table in run.values())
+    return 2 * (1 + math.ceil(len(runs) * EXTRACT_BYTES / 2**30)), math.ceil(1.02 * states / 2**30)
+
+
 def wanted(name):
     """(comparisons, digests) that a part must have."""
     comparisons = digests = 0
@@ -338,6 +348,16 @@ def receipt(name, results, source):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "collector":
+        need, states = collector(sys.argv[2])
+        free = int(sys.stdin.read()) / 2**30
+        if "COLLECTOR_FREE_GIB" in os.environ:
+            value = os.environ["COLLECTOR_FREE_GIB"]
+            if not re.fullmatch(r"[0-9]+(?:[.][0-9]+)?", value):
+                sys.exit("invalid COLLECTOR_FREE_GIB")
+            free = min(free, float(value))
+        print(f"need {need} GiB at the collector, {free:.2f} GiB free, plus {states} GiB to fetch all states")
+        sys.exit(free < need)
     if len(sys.argv) == 4 and sys.argv[1] in PARTS:
         try:
             receipt(sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]))
