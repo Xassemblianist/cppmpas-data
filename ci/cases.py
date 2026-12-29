@@ -2585,7 +2585,7 @@ LAYER_PARALLEL = {"SCY2DZ250P4": ("SCY2DZ250", 4), "SCDZ450P4": ("SCDZ450", 4), 
 PARALLEL_CASES.update(LAYER_PARALLEL)
 CASES.update({case: CASES[base] for case, (base, _) in LAYER_PARALLEL.items()})
 RANGE_PARTITIONS["SCY2DZ250P4"] = 4  # NCAR's partition is for 28,080 cells
-CLOUD_CASES += ("SCDZ450", "SCDZ450P4", "SCM2DZ450")
+CLOUD_CASES += ("SCDZ20", "SCDZ", "SCDZP4", "SCDZ450", "SCDZ450P4", "SCM2DZ450")
 
 
 def stage_rg(case, downloads, package):
@@ -4792,6 +4792,22 @@ def validate_warm(forecast, plan, start):
         raise ValueError(f"{plan['case']}: no cell had cloud water with snow or graupel above 0 C")
 
 
+def validate_fall(path, layers, case):
+    """The rain of a case whose fall Kessler does not split: there is some in the thinnest layer and in the layer above it at the start, and it
+    reaches the ground, more at every record of the history."""
+    import netCDF4 as nc
+
+    thin = layers.index(min(layers))
+    with nc.Dataset(path) as data:
+        data.set_auto_maskandscale(False)
+        rain = data.variables["qr"][0]
+        wet = int(((rain[:, thin] > 0) & (rain[:, thin + 1] > 0)).sum())
+        ground = [float(record.max()) for record in data.variables["rainnc"][:]]
+    print(f"{case}: {wet} columns with rain in and above the layer of {layers[thin]} m; most rain on the ground at the records: {ground} mm", flush=True)
+    if not wet or len(ground) < 2 or any(b <= a for a, b in zip(ground, ground[1:])):
+        raise ValueError(f"{case}: no rain falls through the layer of {layers[thin]} m")
+
+
 def validate_cloud(path, case):
     """The history has cloud water at a time after the start: without it Kessler's scheme has had nothing to do."""
     import netCDF4 as nc
@@ -4998,6 +5014,8 @@ def validate(trial):
         raise ValueError(f"History {[p.name for p in history]} does not hold every {every} s")
     if plan["case"] in INIT_CHANGES or plan["case"] in SWDNB_CASES:
         validate_change(trial / "init" / plan["init_file"], history, files_at(forecast, plan["restart_template"])[-1], plan["case"])
+    if plan["case"] in RAIN_WHOLE:
+        validate_fall(history[-1], plan["layers"], plan["case"])
     if plan["case"] in CLOUD_CASES:
         validate_cloud(history[-1], plan["case"])
     # one checkpoint every restart interval (the cases other than RGSST have one: their interval is more than half

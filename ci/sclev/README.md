@@ -31,7 +31,9 @@ SCY2DZ250, SCDZ and SCDZ450 are the one-rank set-ups of the cases on 4 ranks.
 no rain would be:** Kessler splits when the rain falls through more than 0.75 of a layer in a step, here faster than 62.5 m/s. 15 g/kg falls 8 m/s at the surface and 21 m/s at 20 km, enough only for layers
 thinner than 33 m and 82 m. 62.5 m/s would need 52 kg of rain in a kg of air at 20 km and far more below (calculated from `module_mp_kessler.F:113-118` with rounded densities). SCDZ20 is the split at 3 s;
 SCLESSED, SCTKESED and SCSEDP4 (`ci/rgideal`) are the splits with the LES models and on 4 ranks.
-The 0.75 limit is checked in the job for every case with rain (`check_rain`): split where the table says so, not split in the others, and rain there in all of them. SCSEDU does not show that a split count is changed within a step: that needs `ci/kcount`.
+The 0.75 limit is checked in the job for every case with rain (`check_rain`): split where the table says so, not split in the others, and rain there in all of them. A case that says "not split" must also have
+falling rain: at the start in the thin layer and the one above it, and on the ground more at every record of the history (`validate_fall`). Every SCDZ case must have cloud water at some time after the start
+(`validate_cloud`). SCSEDU does not show that a split count is changed within a step: that needs `ci/kcount`.
 
 **SCM2DZ450's mesh** (`tile_plane`): 158 columns of 181 cells, made from an inner cell of either kind of column of NCAR's mesh. Made again with NCAR's own 180 columns of 156 cells, every index, weight and
 length is the file's, and the coordinates agree to 3e-11 m.

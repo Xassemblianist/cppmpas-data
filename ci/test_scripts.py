@@ -1547,6 +1547,25 @@ exec {shutil.which('mv')} "$@"
                     self.assertTrue(np.allclose(a[name][:], b[name][:], rtol=0, atol=1e-10), (size, name))
         self.assertRaisesRegex(ValueError, "whole columns", levels.tile_plane, path, 9, 8)
 
+    def test_falling_rain(self):
+        """A case without a split must have rain in the thin layer and above it, and more on the ground at every record."""
+        path = self.path / "output.nc"
+        layers = [500, 250, 750]
+        for rain, ground, good in (([0, 1e-3, 1e-3], [0, 1, 2], True), ([1e-3, 0, 1e-3], [0, 1, 2], False), ([1e-3, 1e-3, 0], [0, 1, 2], False),
+                                   ([1e-3] * 3, [0, 0, 0], False), ([1e-3] * 3, [0, 1, 1], False), ([1e-3] * 3, [1], False)):
+            with nc.Dataset(path, "w") as data:
+                for name, n in (("Time", None), ("nCells", 2), ("nVertLevels", 3)):
+                    data.createDimension(name, n)
+                data.createVariable("rainnc", "f4", ("Time", "nCells"))[:] = [[0, g] for g in ground]
+                data.createVariable("qr", "f4", ("Time", "nCells", "nVertLevels"))[:] = [[[0] * 3, rain if t == 0 else [0] * 3] for t in range(len(ground))]
+            if good:
+                cases.validate_fall(path, layers, "SCDZP4")
+            else:
+                self.assertRaisesRegex(ValueError, "no rain falls", cases.validate_fall, path, layers, "SCDZP4")
+        self.assertLessEqual({case for case in cases.LAYER_CASES if case.startswith("SCDZ")} | {"SCDZP4", "SCDZ450P4"}, set(cases.CLOUD_CASES))
+        self.assertLessEqual(set(cases.RAIN_WHOLE), set(cases.LAYER_CASES) | set(cases.LAYER_PARALLEL))
+        self.assertFalse(set(cases.RAIN_WHOLE) - set(cases.LAYER_PARALLEL) - set(cases.THIN_RAIN))
+
     def test_thin_rain(self):
         """Rain that Kessler does not split is accepted only where the README says so."""
         path = self.path / "init.nc"
