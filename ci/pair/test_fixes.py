@@ -396,6 +396,16 @@ class Spoiled(unittest.TestCase):
         self.assertEqual(result["verdict"], "DIFFERENT")
         self.assertNotIn("planted", result)
 
+    def test_accept(self):
+        """Whatever its verdict, a spoiled run is no side of an acceptance"""
+        self.assertEqual(self.run_one()["verdict"], "SAME")
+        root = self.work / "result/RG"
+        accept.side(root)
+        result = json.loads((root / "result.json").read_text())
+        digest.save(root / "result.json", {**result, "spoiled": ["value"]})
+        with self.assertRaisesRegex(accept.Refused, "planted"):
+            accept.side(root)
+
     def test_words(self):
         for bad in ("value@RG:forecast/diag.nc:qv", "without@RG:forecast/diag.nc:qv:1", "other@RG:forecast/diag.nc:qv:1", "value@NONE:forecast/diag.nc:qv:1"):
             with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "SPOIL"):
