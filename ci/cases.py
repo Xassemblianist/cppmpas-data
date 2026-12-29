@@ -3387,11 +3387,13 @@ def validate_change(init, history, checkpoint, case):
         if not land.any() or min(*changed[:4], changed[-1]) <= 0.5:
             raise ValueError(f"{case}: one of MPAS's four soil layers or the lowest one did not change in half of the land")
     if change.get("top"):
+        seen = set()  # the air moves back to its balance: 4 layers are gone after two hours, so one file with each number is enough
         for path in history[1:]:
             layers = np.bincount(added_layers(read(path, "plrad")[0]), minlength=5)
             print(f"{case}: {path.name}: cells by layers added above the top:", *layers, flush=True)
-            if not layers[1] or not layers[4]:
-                raise ValueError(f"{case}: no cell with 1 or with 4 added layers")
+            seen.update(np.flatnonzero(layers).tolist())
+        if not {1, 4} <= seen:
+            raise ValueError(f"{case}: no cell with 1 or with 4 added layers")
     if case in SWDNB_CASES:
         lit = [int((read(path, "swdnb") > 0).sum()) for path in history]
         print(f"{case}: columns with swdnb above 0 at each time:", *lit, flush=True)

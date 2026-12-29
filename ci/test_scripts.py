@@ -2830,6 +2830,8 @@ exec {shutil.which('rm')} "$@"
                 cases.validate_change(path, [path, self.path / name], path, "RGLW14")
             else:
                 self.assertRaisesRegex(ValueError, "no cell with 1", cases.validate_change, path, [path, self.path / name], path, "RGLW14")
+        # 4 layers in the first hour alone, as MPAS leaves them, are enough
+        cases.validate_change(path, [path, *(self.path / n for n in ("b", "c"))], path, "RGLW14")
 
     def test_pool_cases(self):
         """validate_streams takes the cases with ci/rgpop4's streams by the table, not by their names, and a restart run by its own length."""
