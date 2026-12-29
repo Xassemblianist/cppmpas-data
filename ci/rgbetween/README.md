@@ -14,17 +14,19 @@ Form as in `ci/rgstep/README.md`: one forecast without a restart, 12 steps unles
 | RGKFD15 | RGKF | 900 | 12 | 720 and 1200; `nca` every 30 minutes, and the job fails without active convection |
 | RGSSTD11 | RGSST | 660 | 36 | 595 and 720; the surface file has 00 and 06 UTC, and the second is read in the 34th step, the first that starts at or after 06:00 |
 | RGCPTHAD30 | RGCPTHA | 30 | 62 | 15 and 60 |
+| RGCPTHAD12 | RGCPTHA | 720 | 12 | 600 and 1200: 8 calls of the Thompson scheme a step |
 | RG120D10 | RG120 | 600 | 12 | 480 and 720 |
 | RG480S600, RGCP480S600 | RG480, RGCP480 | 600 | 12 | 15 and 1200 |
 | RGCP480S130 | RGCP480 | 130 | 60 | the Thompson scheme's branch `dt > 120` (`module_mp_thompson.F:2558`) on x1.2562: steps of 121 to 134 s alone have one call longer than 120 s. The state of every step stays, and the job fails if the branch had no cell to work in (`WARM_CASES`) |
 
 ## Ranks and blocks
 
-The phases are the base's. `graph_partition` grows the blocks; RG60LP4 has `rg_partition`'s sectors, as RG60LP2.
+The phases are the base's. `graph_partition` grows the blocks; RGD12P4, RGCPD12P4 and RG60LP4 have
+`rg_partition`'s longitude sectors: the partition of RGP4 and RGCPP4, and RG60LP2's rule on 4 ranks.
 
 | Case | Base | Owned cells of the ranks | Remainders by 4 |
 | --- | --- | --- | --- |
-| RGD12P4, RGCPD12P4 | RGD12, RGCPD12 | 41, 2190, 4003, 4008 | 0 1 2 3 |
+| RGD12P4, RGCPD12P4 | RGD12, RGCPD12 | 2561 (2), 2560 (2) | 0 1 |
 | RGNP6, RGCPNP6 | RGN, RGCPN | 41, 1546, 1547, 1549, 1551, 4008 | 0 1 2 3 |
 | RGNP12, RGCPNP12, RGIVP12, RGCPIVP12 | RGN, RGCPN, RGIV, RGCPIV | 41, 617 (2), 618 (2), 619 (2), 620, 621, 622, 623, 4007 | 0 1 2 3 |
 | RGNP32, RGCPNP32 | RGN, RGCPN | 1, 208 (24), 207 (6), 4007 | 0 1 3 |

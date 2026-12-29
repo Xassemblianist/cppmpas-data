@@ -1372,7 +1372,7 @@ exec {shutil.which('mv')} "$@"
             self.assertRegex(inputs, rf"[ |]{case}[|)]")
             if base == "RGCPTHA":
                 calls[dt] = max(1, int(dt / 90 + 0.5))
-        self.assertEqual(calls, {30: 1, 90: 1, 120: 1, 135: 2, 300: 3, 315: 4, 585: 7, 900: 10})
+        self.assertEqual(calls, {30: 1, 90: 1, 120: 1, 135: 2, 300: 3, 315: 4, 585: 7, 720: 8, 900: 10})
         self.assertEqual([cases.LONG_CASES[c][0] // cases.NEW_STEPS[c][1] for c in ("RGCPTHADT2", "RGCPTHAS135")], [18, 18])
         self.assertEqual((cases.NCA_CASES["RGKFDT3"], cases.NCA_CASES["RGKFD15"]), (1800, 1800))
         every, files = cases.SFC_CASES["RGSSTD11"]
@@ -1392,7 +1392,10 @@ exec {shutil.which('mv')} "$@"
             self.assertNotIn(case, cases.METIS_PARTITIONS)
             if sizes:
                 self.assertEqual((sum(sizes), cases.SIZED_PARTITIONS[case]), (cells[base], sizes), case)
-        for case in ("RGD12P4", "RGCPD12P4", "RGNP6", "RGCPNP6", "RGNP12", "RGIVP12", "RGCPIVP12", "RGV48RP6", "RGCPV48P6"):
+        for case in ("RGD12P4", "RGCPD12P4", "RG60LP4"):  # longitude sectors, as RGP4 and RGCPP4 have
+            self.assertFalse(case in cases.SIZED_PARTITIONS or case in cases.ARCHIVE_PARTITIONS, case)
+            self.assertIn(cases.PARALLEL_CASES[case][0], cases.RG_CASES)
+        for case in ("RGNP6", "RGCPNP6", "RGNP12", "RGIVP12", "RGCPIVP12", "RGV48RP6", "RGCPV48P6"):
             self.assertEqual({n % 4 for n in cases.SIZED_PARTITIONS[case]}, {0, 1, 2, 3}, case)
         for case in ("RGLT15B4", "RGLT15P10"):
             self.assertIn(0, {n % 4 for n in cases.SIZED_PARTITIONS[case]}, case)

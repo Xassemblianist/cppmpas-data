@@ -2358,7 +2358,7 @@ NEW_STEPS = {
     "RGCPTHAS90": ("RGCPTHA", 90), "RGCPTHADT2": ("RGCPTHA", 120), "RGCPTHAS135": ("RGCPTHA", 135), "RGCPTHADT5": ("RGCPTHA", 300), "RGCPTHAD315": ("RGCPTHA", 315),
     "RGCPTHAD585": ("RGCPTHA", 585), "RGCPTHADT15": ("RGCPTHA", 900),
     # between two references of the same set-up (ci/rgbetween/README.md)
-    "RGD12": ("RGN", 720), "RGCPD12": ("RGCPN", 720), "RGCPD15": ("RGCPN", 900), "RGKFD15": ("RGKF", 900), "RGSSTD11": ("RGSST", 660), "RGCPTHAD30": ("RGCPTHA", 30),
+    "RGD12": ("RGN", 720), "RGCPD12": ("RGCPN", 720), "RGCPD15": ("RGCPN", 900), "RGKFD15": ("RGKF", 900), "RGSSTD11": ("RGSST", 660), "RGCPTHAD30": ("RGCPTHA", 30), "RGCPTHAD12": ("RGCPTHA", 720),
     "RG120D10": ("RG120", 600), "RG480S600": ("RG480", 600), "RGCP480S600": ("RGCP480", 600), "RGCP480S130": ("RGCP480", 130)}
 STEP_LENGTH = {_dt: max(12, -(-1800 // _dt) + 2) for _, _dt in NEW_STEPS.values()}
 STEP_LENGTH.update({120: 18, 135: 18})  # RGCPTHADT2, RGCPTHAS135
@@ -2393,7 +2393,7 @@ WARM_CASES += ("RGCP480S130",)
 _BETWEEN_12 = (41, 617, 617, 618, 618, 619, 619, 620, 621, 622, 623, 4007)
 _BETWEEN_V48 = {3: (7552, 7553, 15105), 6: (3762, 4720, 4721, 4723, 4731, 7553)}
 BETWEEN_RANKS = {
-    **{f"{base}P4": (base, (41, 2190, 4003, 4008)) for base in ("RGD12", "RGCPD12")},
+    "RGD12P4": ("RGD12", None), "RGCPD12P4": ("RGCPD12", None),  # None: rg_partition's longitude sectors, the blocks of RGP4 and RGCPP4
     **{f"{base}P{len(sizes)}": (base, sizes) for base in ("RGN", "RGCPN")
        for sizes in ((41, 1546, 1547, 1549, 1551, 4008), _BETWEEN_12, (1, *(208,) * 24, *(207,) * 6, 4007))},
     **{f"{base}P12": (base, _BETWEEN_12) for base in ("RGIV", "RGCPIV")},
@@ -2403,7 +2403,7 @@ BETWEEN_RANKS = {
     "RGCPF03P6": ("RGCPF03", (1, 598, 598, 599, 599, 1980)), "RGCPF06P10": ("RGCPF06", (265, 373, 373, *(374,) * 6, 1120)),
     "RGLT15B4": ("RGLT15", (419, 1147, 1148, 1661)), "RGLT15P10": ("RGLT15", (1, 336, *(339,) * 6, 343, 1661)),
     "RGCPVLP6": ("RGCPVL", (1, 737, 737, 738, 738, 2792)),
-    "RG60LP4": ("RG60L", None)}  # rg_partition's longitude sectors, as RG60LP2
+    "RG60LP4": ("RG60L", None)}  # as RG60LP2
 for _case, (_base, _sizes) in BETWEEN_RANKS.items():
     if _case in CASES or _case in PARALLEL_CASES:
         raise ValueError(f"{_case} is already a case")
