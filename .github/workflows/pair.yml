@@ -10,6 +10,10 @@ on:
         description: Name of the batch
         type: string
         required: true
+      data_commit:
+        description: Full hash of the data commit
+        type: string
+        required: true
       cppmpas_commit:
         description: Full hash of the CPPMPAS commit
         type: string
@@ -31,11 +35,15 @@ on:
         type: string
         default: ''
       plant:
-        description: 'CASE:PHASE/FILE:VARIABLE:RECORD, one flipped bit that the comparison must find'
+        description: 'CASE:PHASE/FILE:VARIABLE:RECORD[:ELEMENT], one flipped bit that the comparison must find'
+        type: string
+        default: ''
+      spoil:
+        description: 'Changes that make the port or the reference wrong, for the proof that they are seen (ci/pair/README.md)'
         type: string
         default: ''
       expect:
-        description: 'A replay, both sides kept: CASE:dbl|sgl:SHA256 of the accepted manifest, ...'
+        description: 'A replay: CASE:PRECISION:SHA256 of the accepted digests:DATA_COMMIT (ci/pair/replay.py)'
         type: string
         default: ''
       max_parallel:
@@ -58,6 +66,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.data_commit }}
       - name: CPPMPAS bundle
         run: |
           mkdir .ci-work
@@ -93,31 +102,38 @@ jobs:
       ARCHIVE_NUMBER: ${{ matrix.job.number }}
       EXPECT: ${{ inputs.expect }}
       PLANT: ${{ inputs.plant }}
+      SPOIL: ${{ inputs.spoil }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.data_commit }}
       - run: mkdir .ci-work && gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name cppmpas --dir .ci-work
-      - run: bash ci/pair/host.sh run
+      - run: |
+          export GITHUB_SHA=$(git rev-parse HEAD)
+          [[ "$GITHUB_SHA" == "$DATA_COMMIT" ]]
+          bash ci/pair/host.sh run
+        env:
+          DATA_COMMIT: ${{ inputs.data_commit }}
       - name: Archives as mpasref
         if: always()
-        run: bash ci/pair/host.sh archive
+        run: GITHUB_SHA=$(git rev-parse HEAD) bash ci/pair/host.sh archive
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: pair-${{ matrix.job.id }}
           path: .ci-work/result/
           include-hidden-files: true
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 90
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && (failure() || inputs.expect != '')
         with:
           name: failed-${{ matrix.job.id }}
           path: .ci-work/failed.tar.zst
           include-hidden-files: true
-          if-no-files-found: ignore
+          if-no-files-found: error
           compression-level: 0
           retention-days: 14
   collect:
@@ -128,11 +144,14 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       JOBS: ${{ inputs.jobs }}
+      CPPMPAS_COMMIT: ${{ inputs.cppmpas_commit }}
+      DATA_COMMIT: ${{ inputs.data_commit }}
       PLANT: ${{ inputs.plant }}
       RUN_ID: ${{ github.run_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.data_commit }}
       - run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'pair-*' --dir results
       - run: python3 ci/pair/accept.py collect "$JOBS" results

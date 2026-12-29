@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# One reference of digests from two runs of the workflow pair, one on each CPU vendor (ci/pair/README.md)
+name: accept pair
+on:
+  workflow_dispatch:
+    inputs:
+      cases:
+        description: Space-separated cases with precision, such as RGREML:dbl
+        type: string
+        required: true
+      intel:
+        description: Intel run id
+        type: string
+        required: true
+      amd:
+        description: AMD run id
+        type: string
+        required: true
+permissions:
+  actions: read
+  contents: read
+jobs:
+  accept:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          CASES: ${{ inputs.cases }}
+          INTEL: ${{ inputs.intel }}
+          AMD: ${{ inputs.amd }}
+        run: |
+          set -euo pipefail
+          [[ "$INTEL" != "$AMD" ]]
+          for id in "$INTEL" "$AMD"; do
+              [[ "$id" =~ ^[0-9]+$ ]]
+              gh run download "$id" --repo "$GITHUB_REPOSITORY" --pattern 'pair-*' --dir "runs/$id"
+          done
+          python3 ci/pair/accept.py both runs accepted "$INTEL" "$AMD" "$CASES"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: accepted
+          path: accepted/
+          if-no-files-found: error
