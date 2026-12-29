@@ -8,7 +8,7 @@ Definitions: from `twelve_steps` on in `ci/cases.py`. None has run.
 | --- | --- | --- | --- |
 | RGNOSST, RGCPNOSST | RGN, RGCPN | the init file has no `sst`; MPAS warns and starts with 0 | `sst` is not 0 at the start |
 | RGCDF1, RGCDF2 | RGN | the init file in NetCDF's classic format and in the one with 64-bit offsets | the file does not begin with `CDF\001` or `CDF\002` |
-| RGSOIL5, RGSOIL6, RGSOIL7, RGSOIL8, RGCPSOIL8 | RGN, RGCPN | 5 to 8 layers in the ground | the checkpoint has another number, or a layer's temperature did not change in more than half of the land |
+| RGSOIL5, RGSOIL6, RGSOIL7, RGSOIL8, RGCPSOIL8 | RGN, RGCPN | 5 to 8 layers in the ground | the checkpoint has another number, or the temperature of one of MPAS's four layers or of the lowest one did not change in more than half of the land (the added layers between start with one temperature and may stay) |
 | RGNMPRUC, RGNMPRUCD10 | RGNMP | Noah-MP's table with `SLTYPE = "STAS_RUC"`, at 720 and 600 s | the table has no such place, or more than one |
 | RGNMTEXTRA, RGNMTORDER, RGNMTUNUSED | RGNMP | the table with a group that nothing reads, with two groups exchanged, with a changed value of the set not in use | the same |
 | RGOVSW, RGCPOVSW | RGOV, RGCPOV | the history holds `xtime` and `swdnb` only, every 4 of 20 steps | `swdnb` is 0 everywhere at a time after the start |

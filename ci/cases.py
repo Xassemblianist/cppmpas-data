@@ -2568,6 +2568,7 @@ MESH_CASES["RGL90"], TINY_CASES["RGL90"], BETWEEN_MESHES["RGL90"] = ("x1.72252",
 CASES["RGL90"], RG_PACKAGES["RGL90"] = (7, "x1.10242_static.tar.gz", "rgl90.static.nc"), ("rgl", "rgl90.graph.info")
 REGION_CASES["RGL90"] = ("x1.72252.static.nc", "Name: rgl90\nType: circle\nPoint: 40.0, 20.0\nradius: 6421000.0\n", None, None)
 REGION_DT["RGL90"], REGION_CELLS = "540.0", {"RGL90": 20018}
+LBC_CASES["RGL90"] = (21600, LBC_CASES["RGL"][1][:2])  # the boundaries at 00 and 06 UTC
 REGION_TOOL = "region_tool.tar.gz"  # in the package: MPAS-Limited-Area for the cut before the init phase
 # Two days of other weather (ci/rgdays/README.md): the case it runs like, the start, and the first-guess files in place of RG's
 WEATHER = {"STM": ("2023-09-10_12", "2023-09-10_18", ("rg-gfs-20230910T12.wps", "rg-gfs-20230910T18.wps")),
@@ -3306,8 +3307,9 @@ def scale_columns(path, top):
 
 
 def validate_change(init, history, checkpoint, case):
-    """The changed input acted: without sst the model starts with 0 everywhere, every layer of the ground is in the checkpoint and its
-    temperature has changed in more than half of the land, and swdnb is there at every time and not 0."""
+    """The changed input acted: without sst the model starts with 0 everywhere, every layer of the ground is in the checkpoint and the
+    temperature of MPAS's four and of the lowest one has changed in more than half of the land, and swdnb is there at every time and not 0.
+    The added layers between those start with one temperature: without a gradient a right run may leave them as they are."""
     import netCDF4 as nc
     import numpy as np
 
@@ -3325,8 +3327,11 @@ def validate_change(init, history, checkpoint, case):
             raise ValueError(f"{case}: the checkpoint's tslb has {last.shape[-1]} layers or is not finite")
         changed = (first != last)[0][land].mean(axis=0)  # the ground's layers in the columns of land
         print(f"{case}: the part of the land whose soil temperature has changed, by layer:", *(f"{x:.3f}" for x in changed), flush=True)
-        if not land.any() or changed.min() <= 0.5:
-            raise ValueError(f"{case}: a soil layer did not change in half of the land")
+        between = changed[4:-1]
+        if len(between):
+            print(f"{case}: added layers above the lowest that changed in more than half of the land: {(between > 0.5).sum()} of {len(between)}", flush=True)
+        if not land.any() or min(*changed[:4], changed[-1]) <= 0.5:
+            raise ValueError(f"{case}: one of MPAS's four soil layers or the lowest one did not change in half of the land")
     if change.get("top"):
         for path in history[1:]:
             layers = np.bincount(added_layers(read(path, "plrad")[0]), minlength=5)
@@ -3340,8 +3345,9 @@ def validate_change(init, history, checkpoint, case):
             raise ValueError(f"{case}: swdnb is 0 everywhere")
 
 
-def validate_weather(init, history, case):
-    """The weather the case is for: rain near both storms' centres within the run; or ground below -30 C, snow, sea ice, and cloud ice and snow in the air."""
+def validate_weather(init, history, checkpoints, case):
+    """The weather the case is for: rain near both storms' centres within the run; or ground below -30 C, snow and sea ice at the start and at the end of
+    every run (checkpoints: the last of each), and cloud ice and snow in the air at the end."""
     import netCDF4 as nc
     import numpy as np
 
@@ -3361,11 +3367,12 @@ def validate_weather(init, history, case):
                 raise ValueError(f"{case}: no rain at {storm}")
         return
     land = read_mesh(init, "landmask") == 1
-    counts = {"below 243 K": (read(init, "skintemp") < 243.15).sum(), "snow on land": (read(init, "snow")[land] > 0).sum(), "sea ice": (read(init, "xice")[~land] > 0).sum(),
-              **{name: (read(history[-1], name) > 1e-6).sum() for name in ("qi", "qs")}}
-    print(f"{case}:", *(f"{name}: {count}" for name, count in counts.items()), flush=True)
-    if not all(counts.values()):
-        raise ValueError(f"{case}: not the cold day it is for: {counts}")
+    for path in (init, *checkpoints):
+        counts = {"below 243 K": (read(path, "skintemp") < 243.15).sum(), "snow on land": (read(path, "snow")[land] > 0).sum(), "sea ice": (read(path, "xice")[~land] > 0).sum(),
+                  **{name: (read(path, name) > 1e-6).sum() for name in ("qi", "qs") if path != init}}
+        print(f"{case}: {path.parent.name}/{path.name}:", *(f"{name}: {count}" for name, count in counts.items()), flush=True)
+        if not all(counts.values()):
+            raise ValueError(f"{case}: {path.name}: not the cold day it is for: {counts}")
 
 
 def read_mesh(path, name):
@@ -4458,7 +4465,7 @@ def prepare_one(case, downloads, build, trial):
         (operators / f"{name}.grid.nc").symlink_to(Path("..") / "package" / f"{name}.grid.nc")
     if case in LBC_CASES:
         phases = ["init", LBC_PHASE] + [p for p in plan_phases(plan) if p != "init"]
-        if case in STATIC_CASES:  # the init reads the static phase's file, so the lbc phase follows it in place
+        if case in STATIC_CASES or case in TINY_CASES:  # the init reads what a phase before it makes, so the lbc phase follows it in place
             phases = [q for p in plan_phases(plan) for q in ((p, LBC_PHASE) if p == "init" else (p,))]
         plan.update(phases=phases,
                     lbc=stage_lbc(case, trial, package, init_file, atm_text, package_streams, forecast_seconds))
@@ -5288,7 +5295,8 @@ def validate(trial):
     if plan["case"] in INIT_CHANGES or plan["case"] in SWDNB_CASES:
         validate_change(trial / "init" / plan["init_file"], history, files_at(forecast, plan["restart_template"])[-1], plan["case"])
     if plan["case"] in WEATHER_CASES:
-        validate_weather(trial / "init" / plan["init_file"], history, plan["case"])
+        ends = [files_at(trial / phase, plan["restart_template"])[-1] for phase in ("forecast", RESTART_PHASE) if phase in plan_phases(plan)]
+        validate_weather(trial / "init" / plan["init_file"], history, ends, plan["case"])
     if plan["case"] in RAIN_WHOLE:
         validate_fall(history[-1], plan["layers"], plan["case"])
     if plan["case"] in CLOUD_CASES:

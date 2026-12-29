@@ -1820,6 +1820,11 @@ exec {shutil.which('mv')} "$@"
         for light, good in ([0, 5], True), ([0, 0], False):
             write(end, swdnb=[light])
             check("RGOVSW", good, "0 everywhere")
+        write(init, tslb=[[[1] * 8] * 4], landmask=[1, 1, 1, 0])  # MPAS's four layers and the lowest one must change, the three between may stay
+        for row, good in ([2, 2, 2, 2, 1, 1, 1, 2], True), ([2, 2, 2, 1, 2, 2, 2, 2], False), ([1, 2, 2, 2, 2, 2, 2, 2], False), ([2, 2, 2, 2, 2, 2, 2, 1], False):
+            write(end, tslb=[[row] * 4])
+            for case in "RGSOIL8", "RGCPSOIL8":
+                check(case, good, "four soil layers or the lowest one")
 
     def test_outside_sets(self):
         """ci/rgone: the options of &damping are in that group, once and in every run of the case; the others in &nhyd_model."""
@@ -1952,7 +1957,7 @@ exec {shutil.which('mv')} "$@"
         downloads.mkdir()
         (build / "tables").mkdir(parents=True)
         for name in {name for _, files in (*cases.LBC_CASES.values(), *cases.SFC_CASES.values()) for name, _ in files} | {
-                cases.RG_MET[0], cases.UGWP_NGW_FILE, cases.GOCART_FILE, cases.OFF_STATIC}:
+                cases.RG_MET[0], cases.UGWP_NGW_FILE, cases.GOCART_FILE, cases.OFF_STATIC, cases.make_mesh.CUT_ARCHIVES[0]}:
             (downloads / name).write_bytes(b"")
         mesh = self.path / "mesh.nc"
         with nc.Dataset(mesh, "w", format="NETCDF3_64BIT_OFFSET") as data:
@@ -1967,14 +1972,16 @@ exec {shutil.which('mv')} "$@"
 
         blocks = lambda _, sizes, zones=(): "".join(f"{rank}\n" for rank in range(len(sizes)))
         even = lambda _, ranks: "".join(f"{rank}\n" for rank in range(ranks))
+        self.assertIn("RGL90", lbc)
+        order = {}
         phases = failed = 0
         with mock.patch.multiple(cases.make_mesh, make_mesh=fine, rotate_mesh=lambda *_: None), mock.patch.multiple(
-                cases, cut_region=stand_in, graph_partition=blocks, rg_partition=even, extract_geog=lambda _: None):
+                cases, cut_region=stand_in, graph_partition=blocks, rg_partition=even, extract_geog=lambda _: None, icosahedron=lambda *_: None):
             for case in sorted(lbc):
                 archive, name = cases.CASES[case][1:]
                 base = cases.PARALLEL_CASES.get(base := cases.STREAMS_CASES.get(case, case), (base,))[0]
                 with tarfile.open(downloads / archive, "w:gz", compresslevel=1) as out:
-                    out.add(mesh, name)
+                    out.add(mesh, cases.tiny_source(case) if case in cases.TINY_CASES else name)
                     out.add(mesh, cases.RG_PACKAGES[base][1])
                 trial = self.path / "trial"
                 with self.subTest(case):
@@ -1982,6 +1989,8 @@ exec {shutil.which('mv')} "$@"
                         continue
                     cases.prepare(case, downloads, build, trial)
                     phases += 1
+                    if case in cases.TINY_CASES:
+                        order[case] = json.loads((trial / "plan.json").read_text())["phases"]
                     path = trial / cases.RESTART_PHASE / "streams.atmosphere"
                     if path.exists():  # without the reference time the check must stop a restart between two files
                         start = datetime.strptime(cases.nml_value((path.parent / "namelist.atmosphere").read_text(), "config_start_time"), "%Y-%m-%d_%H:%M:%S")
@@ -1995,6 +2004,7 @@ exec {shutil.which('mv')} "$@"
                 shutil.rmtree(trial, ignore_errors=True)
         print(f"limited areas: {phases} cases staged, {failed} restarts refused without the reference time")
         self.assertGreater(failed, 30)
+        self.assertEqual(order, {"RGL90": ["operators", "init", "lbc", "forecast"]})  # the init reads what the operators phase makes
 
     def test_double_plane(self):
         """Every element of the plane put two or six times beside itself has its neighbours at the distance they had, and the links go both ways."""
@@ -2295,15 +2305,27 @@ exec {shutil.which('mv')} "$@"
                         data.createVariable(name, "f8", ("Time", "nCells"))[0] = value
 
         write([1, 1, 0])
-        cases.validate_weather(init, [first, last], "RG60STM")
+        cases.validate_weather(init, [first, last], [], "RG60STM")
         for rain, storm in ([0, 1, 1], "Daniel"), ([1, 0, 1], "Lee"):
             write(rain)
-            self.assertRaisesRegex(ValueError, f"no rain at {storm}", cases.validate_weather, init, [first, last], "RGL60STM")
+            self.assertRaisesRegex(ValueError, f"no rain at {storm}", cases.validate_weather, init, [first, last], [], "RGL60STM")
         write([0] * 3, 240.0)
-        cases.validate_weather(init, [first, last], "RG60WIN")
+        cases.validate_weather(init, [first, last], [last], "RG60WIN")
+        end = self.path / "end.nc"  # of the restarted run: each of the five alone gone at the end
+        for name, value in ("skintemp", 280), ("snow", 0), ("xice", 0), ("qi", 0), ("qs", 0):
+            shutil.copyfile(last, end)
+            with nc.Dataset(end, "a") as data:
+                data[name][:] = value
+            for ends in [end], [last, end]:
+                self.assertRaisesRegex(ValueError, "end.nc: not the cold day", cases.validate_weather, init, [first, last], ends, "RGL60WINR")
+        for name, value in ("skintemp", 280), ("snow", 0), ("xice", 0):  # and each of the three gone at the start only
+            write([0] * 3, 240.0)
+            with nc.Dataset(init, "a") as data:
+                data[name][:] = value
+            self.assertRaisesRegex(ValueError, "init.nc: not the cold day", cases.validate_weather, init, [first, last], [last], "RG60WIN")
         for change in (250.0,), (240.0, 0.0), (240.0, 1.0, 0):
             write([0] * 3, *change)
-            self.assertRaisesRegex(ValueError, "not the cold day", cases.validate_weather, init, [first, last], "RGL60WINR")
+            self.assertRaisesRegex(ValueError, "not the cold day", cases.validate_weather, init, [first, last], [last], "RGL60WINR")
 
     def test_cut_made(self):
         """The tool of the package cuts the mesh the job made; another number of cells is refused, and the global file goes."""
