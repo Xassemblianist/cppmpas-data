@@ -27,8 +27,9 @@ memory() {  # a swap file; the container's memory is capped below the runner's: 
     sudo mkswap "$swap" > /dev/null
     sudo swapon "$swap"
     free -g
-    local kib=$(( $(awk '/^MemTotal:/ {print $2}' /proc/meminfo) - 3 * 1024 * 1024 ))
-    cap=(--memory "${kib}k" --memory-swap -1)
+    local kib=$(( $(awk '/^MemTotal:/ {print $2}' /proc/meminfo) - 5 * 1024 * 1024 ))
+    # two jobs that swapped for most of an hour lost their runner, and their logs with it: more memory and a larger share of the CPUs for its agent
+    cap=(--memory "${kib}k" --memory-swap -1 --cpu-shares 128)
 }
 
 if [[ "$group" == build || "$group" == init-* || "$group" == atm-* || "$group" == clouds ]]; then

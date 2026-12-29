@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""IO1 and A2 (ci/forced/README.md): the published atmosphere_model with one enormous field. atm.py absnxt, in the container of forced.sh.
+"""IO1 and A2 (ci/forced/README.md): the published atmosphere_model with one enormous field. atm.py absnxt[-CAMDIM1], in the container of forced.sh.
 absnxt (nVertLevels, cam_dim1, nCells) belongs to the CAM radiation, which is off; its middle dimension is the namelist's camdim1. For one step of
 the case RG a second input stream reads it from a file with pattern.h's values and a second output stream writes it after the step. Nothing in
 MPAS is changed. verify.c compares every value of the written file. Exit status 1 if a value differs, a mutant lives or a run fails."""
@@ -95,10 +95,10 @@ def free_disk(run, files, ended):
             return
 
 
-def absnxt():
+def absnxt(sizes):
     field, verify = tool("field"), tool("verify")
     base = small_model(WORK / "trials" / "absnxt")
-    for second in SIZES:
+    for second in sizes:
         run = base.with_name(f"camdim1_{second}")
         shutil.copytree(base, run, symlinks=True)
         start, at_start, written = one_step(run, second)
@@ -131,7 +131,7 @@ def absnxt():
              f"{time.monotonic() - began:.0f} s, {peak / 1048576:.1f} GiB resident at most, read: {read}")
         pattern.unlink(missing_ok=True)
         check(written, "what MPAS read and wrote")
-        if second == SIZES[0]:  # the last value moved by one bit: verify must see it
+        if second == sizes[0] and second < 1000:  # the last value moved by one bit: verify must see it
             with nc.Dataset(written, "a") as data:
                 data.set_auto_maskandscale(False)
                 last = data["absnxt"][-1, -1, -1, -1]
@@ -143,7 +143,9 @@ def absnxt():
 if __name__ == "__main__":
     os.umask(0o022)
     ref.build_preload()
-    {"absnxt": absnxt}[sys.argv[1]]()
+    what, _, only = sys.argv[1].partition("-")
+    assert what == "absnxt" and (not only or int(only) in SIZES), sys.argv[1]
+    absnxt(tuple(sorted({SIZES[0], int(only)})) if only else SIZES)  # one size, after the pilot: a lost runner takes its log with it
     (WORK / "result").mkdir(exist_ok=True)
     (WORK / "result" / "result.tsv").write_text("step\tverdict\tsaid\n" + "\n".join(rows) + "\n")
     print(f"{len(rows)} steps, {len(failed)} not as expected", *failed, sep="\n  ")
