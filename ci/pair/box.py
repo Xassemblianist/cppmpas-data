@@ -4,7 +4,7 @@
 
     box.py serve WORK KIT IMAGE [docker options]     on the runner, beside the container of pair.py, until WORK/box/stop exists
 
-pair.py runs inside a container and cannot start another one. It leaves a request in WORK/box; this program starts CPPMPAS and leaves the exit status.
+pair.py runs inside a container and cannot start another one. It leaves a request in WORK/box; this program starts CPPMPAS and leaves the exit status and the log.
 The container has no network and sees: /port/run (read only: copies of the small files, each large input mounted read only by itself), /port/out and /port/end
 (empty, writable), /cppmpas (read only) and the preload library. When it is gone, every process of the run is gone."""
 import json
@@ -38,6 +38,7 @@ def request(work, spec, wait):
     answer = json.loads(done.read_text())
     if "error" in answer:
         raise Error(answer["error"])
+    os.replace(box / f"{token}.log", spec["log"])  # here: the runner's user may not write into the directories of this container's root
     return answer["status"], answer["seconds"]
 
 
@@ -90,7 +91,6 @@ def serve(work, kit, image, options, poll=0.2):
                         subprocess.run(["docker", "kill", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                         process.wait(120)
                 answer = {"status": status, "seconds": round(time.monotonic() - began, 1)}
-                os.replace(box / f"{token}.log", work / Path(spec["log"]).relative_to(INSIDE))
             except Exception as error:  # the request must be answered
                 answer = {"error": f"{type(error).__name__}: {error}"}
             path.unlink()
