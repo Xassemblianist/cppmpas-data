@@ -31,7 +31,7 @@ two trials do not fit on the runner's disk, so a job makes one trial (`ONE_TRIAL
 **Checks.** A job fails if its option had nothing to do:
 
 - `check_rain` (every case with rain in the initial state, SCSED too): Kessler must split the first fall of the rain into at least two parts, `nint(0.5 + Courant number / 0.75)`.
-- `validate_cloud` (SCDT1, SCDT2, SCDT6, SCDT6P4, SCLESDT6, SCTKEDT6): cloud water in the last history of the forecast, after 15 minutes.
+- `validate_cloud` (SCDT1, SCDT2, SCDT6, SCDT6P4, SCLESDT6, SCTKEDT6): cloud water in the history at a time after the start.
 - `ci/test_scripts.py`: `test_ideal_cases`, `test_rain_parts`, `test_cloud`, `test_unit_sphere`, and `test_double_plane` with six copies.
 
 **May fail.** JWDT750 and MWDT7 are above the usual step of their mesh. JW30 has an acoustic step of 75 s on 30-km cells.

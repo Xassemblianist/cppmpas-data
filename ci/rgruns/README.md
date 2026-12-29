@@ -31,7 +31,7 @@ The three dates have RG's analysis under another name, as in `ci/rgaxis`: the we
 | RGTHA120P4, RGTHAD10P4 | 4 | the aerosol-aware Thompson scheme on 120-km cells, and with 600 s |
 | RGCP480P4 | 4 | convection_permitting on 2562 cells, 1800 s |
 | DT130P4 | 4 | Thompson's branch for calls above 120 s |
-| RGTHAIP4, RGTHAWP4 | 4 | only the ice-friendly, only the water-friendly aerosol in the init file, and that in the cells of rank 0 alone. MPAS asks for the maximum over all ranks: a rank that asked only itself would take the profile |
+| RGTHAIP4, RGTHAWP4 | 4 | only the ice-friendly, only the water-friendly aerosol in the init file, and that in the cells of rank 0 alone. MPAS asks for the maximum over all ranks: a rank that asked only itself would take the profile. The job looks at the first state on every rank (`check_rank0`): the aerosol of the file as it was, 0 on ranks 1 to 3, and the other one's profile everywhere |
 
 **`ci/rgpop4`'s streams.** RGPOM720P2: RGPOMP2 with 720 s. RGPOMTP4 and RGPOPTP4: RGPOMP4 and RGPOPP4 on blocks of 2558, 2559, 2562 and 2563 cells, RGPOPTP4 with the cold start only. A job fails if a
 stream lacks a time or a number of variables, or has a value that is not finite.

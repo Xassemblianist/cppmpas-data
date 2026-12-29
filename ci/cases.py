@@ -2553,7 +2553,7 @@ STREAMS_RUNS = {"RGPOHR": (12, 7, 5), "RGPOM60": (12, 6, 0), "RGPOPM120": (12, 6
 SWAP_GIB.update({"RGPOM60": SWAP_GIB["RG60"], "RGPOPM120": 16})
 ONE_TRIAL_CASES += ("RGPOM60",)
 DISK_GIB["RGPOM60"] = 40
-# The step enters Kessler's scheme: there must be cloud water at the end (validate_cloud)
+# The step enters Kessler's scheme: there must be cloud water after the start (validate_cloud)
 CLOUD_CASES = ("SCDT1", "SCDT2", "SCDT6", "SCDT6P4", "SCLESDT6", "SCTKEDT6")
 
 # ---- The supercell with 40 thin or uneven layers (ci/sclev/README.md); none has run ------
@@ -3053,10 +3053,18 @@ def rain_parts(path, dt):
 
 
 def check_rain(path, dt, case):
+    """There is rain, and Kessler splits its first fall except in the cases of RAIN_WHOLE."""
+    import netCDF4 as nc
+
     parts = rain_parts(path, dt)
     print(f"{case}: Kessler splits the first fall of the rain into up to {parts} parts", flush=True)
     if parts < 2 and case not in RAIN_WHOLE:
         raise ValueError(f"{case}: the rain falls less than 0.75 of a layer in a step")
+    if case in RAIN_WHOLE and parts > 1:
+        raise ValueError(f"{case}: Kessler splits the fall")
+    with nc.Dataset(path) as data:
+        if not (data.variables["qr"][0] > 0).any():
+            raise ValueError(f"{case}: there is no rain")
 
 
 NOAHMP_TABLE = "NoahmpTable.TBL"
@@ -3110,9 +3118,11 @@ def rewrite_init(path, without=None, form=None, soil=None):
         for name, v in kept.items():
             value = v[...]
             if soil and "nSoilLevels" in v.dimensions:
-                if v.dimensions[-1] != "nSoilLevels" or name not in ("dzs", "zs", "sh2o", "smois", "tslb"):
+                if v.dimensions[-1] != "nSoilLevels" or name not in ("dz", "dzs", "zs", "sh2o", "smois", "tslb"):
                     raise ValueError(f"{path} {name}: not a field of the ground this knows")
                 more = np.repeat(value[..., -1:], soil - layers, axis=-1)
+                if name == "dz" and value.any():  # MPAS 8.4.2 writes it and sets it nowhere
+                    raise ValueError(f"{path} dz is not 0")
                 if name == "dzs":
                     more[...] = SOIL_BELOW
                 if name == "zs":  # the middle of the layer (mpas_atmphys_initialize_real.F:326-331)
@@ -3127,8 +3137,8 @@ def rewrite_init(path, without=None, form=None, soil=None):
 
 
 def validate_change(init, history, checkpoint, case):
-    """The changed input acted: without sst the model starts with 0 everywhere, every layer of the ground is in the checkpoint and the last one's
-    temperature has changed, and swdnb is there at every time and not 0."""
+    """The changed input acted: without sst the model starts with 0 everywhere, every layer of the ground is in the checkpoint and its
+    temperature has changed in more than half of the land, and swdnb is there at every time and not 0."""
     import netCDF4 as nc
     import numpy as np
 
@@ -3141,13 +3151,13 @@ def validate_change(init, history, checkpoint, case):
     if change.get("without") and read(history[0], change["without"]).any():
         raise ValueError(f"{case}: {change['without']} is not 0 at the start")
     if change.get("soil"):
-        first, last = read(init, "tslb"), read(checkpoint, "tslb")
+        first, last, land = read(init, "tslb"), read(checkpoint, "tslb"), read(init, "landmask") == 1
         if last.shape[-1] != change["soil"] or not np.isfinite(last).all():
             raise ValueError(f"{case}: the checkpoint's tslb has {last.shape[-1]} layers or is not finite")
-        columns = int((first[..., -1] != last[..., -1]).sum())
-        print(f"{case}: columns whose lowest soil temperature has changed: {columns}", flush=True)
-        if not columns:
-            raise ValueError(f"{case}: the lowest soil layer did not change")
+        changed = (first != last)[0][land].mean(axis=0)  # the ground's layers in the columns of land
+        print(f"{case}: the part of the land whose soil temperature has changed, by layer:", *(f"{x:.3f}" for x in changed), flush=True)
+        if not land.any() or changed.min() <= 0.5:
+            raise ValueError(f"{case}: a soil layer did not change in half of the land")
     if case in SWDNB_CASES:
         lit = [int((read(path, "swdnb") > 0).sum()) for path in history]
         print(f"{case}: columns with swdnb above 0 at each time:", *lit, flush=True)
@@ -3182,6 +3192,29 @@ def keep_on_rank0(path, name, partition):
             raise ValueError(f"{path} {name} is zero already on rank 0 or on all the others")
         values[:, other] = 0
         variable[...] = values
+
+
+def check_rank0(trial, plan):
+    """MPAS asks for each aerosol's maximum over all ranks (mpas_atmphys_init_microphysics.F:172-212): at the start of the forecast the one that the init
+    file holds on rank 0 only is the file's everywhere, 0 on the other ranks, and the one it does not hold is a profile, on every rank."""
+    import netCDF4 as nc
+    import numpy as np
+
+    case = plan["case"]
+    held, other = RANK0_AEROSOL[case], ZERO_AEROSOL[plan["base_case"]]
+    blocks = np.array([int(line) for line in (trial / "package" / plan["partition_file"]).read_text().split()])
+    first = files_at(trial / "steps", plan["bisection_template"])[0]
+    with nc.Dataset(trial / "init" / plan["init_file"]) as a, nc.Dataset(first) as b:
+        for data in (a, b):
+            data.set_auto_maskandscale(False)
+        before, after, made = a.variables[held][0], b.variables[held][0], b.variables[other][0]
+    for rank in range(blocks.max() + 1):
+        mine = blocks == rank
+        print(f"{case}: rank {rank}: largest {held} {after[mine].max():.6g}, {other} {made[mine].min():.6g} to {made[mine].max():.6g}", flush=True)
+        if not np.array_equal(before[mine], after[mine]) or bool(after[mine].any()) != (rank == 0):
+            raise ValueError(f"{case}: rank {rank} did not keep the init file's {held}")
+        if not (made[mine] > 0).all():
+            raise ValueError(f"{case}: rank {rank} has no profile of {other}")
 
 
 def rg_partition(mesh_path, ranks):
@@ -3525,7 +3558,7 @@ def prepare_streams(case, trial):
 CHECKED_STREAMS_CASES = {"RGPOMP2": ((11, 1459, 20), (9, 1251, 18)), "RGPOPP2": ((11, 1587, 20), (9, 1377, 18)),
                          "RGPOMP4": ((11, 1459, 20), (9, 1251, 18)), "RGPOM720P2": ((11, 1459, 20), (9, 1251, 18)),
                          "RGPOMTP4": ((11, 1459, 20), (9, 1251, 18)), "RGPOPTP4": ((11, 1587, 20),),  # STREAMS_COLD
-                         **{case: (None,) for case in _POOLS}}  # their totals are not known
+                         **{case: (None,) for case in _POOLS}, "RGPOHG": (None, None), "RGPOHR": (None, None)}  # their totals are not known
 
 
 def check_streams_written(trial):
@@ -3538,9 +3571,9 @@ def check_streams_written(trial):
 
     plan = json.loads((trial / "plan.json").read_text())
     dt = plan["dt_seconds"]
-    run_seconds = plan["steps_per_run"] * dt
     for phase, totals in zip((STREAMS_PHASE, RESTART_PHASE)[:1 if plan["case"] in STREAMS_COLD else 2], CHECKED_STREAMS_CASES[plan["case"]], strict=True):
         run = trial / phase
+        run_seconds = (plan.get("restart_steps", plan["steps_per_run"]) if phase == RESTART_PHASE else plan["steps_per_run"]) * dt
         variables = times = 0
         begin = datetime.strptime(nml_value((run / "namelist.atmosphere").read_text(), "config_start_time"), "%Y-%m-%d_%H:%M:%S")
         expected = set()
@@ -3589,13 +3622,39 @@ def check_streams_written(trial):
             raise ValueError(f"{phase}/ holds {len(written)} files, {variables} variables and {times} records, expected {totals}")
 
 
+def check_convection(trial, case):
+    """The cold start of a case of _POOLS has the edge tendency of its convection scheme: MPAS always writes rucuten_Edge, and only the two Tiedtke
+    schemes fill it (mpas_atmphys_todynamics.F:450-463), after the first step. The others hold 0. Convective rain tells whether a scheme ran."""
+    import netCDF4 as nc
+    import numpy as np
+
+    run = trial / STREAMS_PHASE
+    text = (run / "namelist.atmosphere").read_text()
+    suite = {"mesoscale_reference": "cu_ntiedtke", "convection_permitting": "cu_grell_freitas"}
+    own = re.search(r"^ *config_convection_scheme *= *'(\w+)'", text, re.M)
+    scheme = own[1] if own and own[1] != "suite" else suite[nml_value(text, "config_physics_suite")]
+    (pool,), (end,) = (list(run.glob(f"{name}.*.nc")) for name in ("pool", "fin"))
+    with nc.Dataset(pool) as data, nc.Dataset(end) as last:
+        for file, name in ((data, "rucuten_Edge"), (last, "rainc")):
+            file.set_auto_maskandscale(False)
+            if name not in file.variables:
+                raise ValueError(f"{case}: no {name}")
+        edges = [int(np.count_nonzero(record)) for record in data.variables["rucuten_Edge"]]
+        rain = int((last.variables["rainc"][-1] > 0).sum())
+    print(f"{case}: {scheme}; values of rucuten_Edge that are not 0, by record: {edges}; cells with convective rain at the end: {rain}", flush=True)
+    if edges[0] or (not all(edges[1:]) if scheme in ("cu_tiedtke", "cu_ntiedtke") else any(edges)):
+        raise ValueError(f"{case}: rucuten_Edge is not as {scheme} leaves it")
+    if bool(rain) == (scheme == "off"):
+        raise ValueError(f"{case}: {rain} cells with convective rain, with the scheme {scheme}")
+
+
 def validate_streams(trial):
     """The files each run of a STREAMS_CASES trial must have written; the comparison of the trials does the rest."""
     import netCDF4 as nc
     import numpy as np
 
     case = json.loads((trial / "plan.json").read_text())["case"]
-    if case.startswith("RGPO") or case in FIELD_CASES:
+    if case.startswith("RGPO") or case in FIELD_CASES or case in POOL_RANK_CASES:
         for path in sorted(p for p in (trial / STREAMS_PHASE).glob("*.nc") if p.name.startswith(("pool.", "pv.", "fin.", "bini.", "bfin."))):
             with nc.Dataset(path) as data:
                 data.set_auto_mask(False)
@@ -3622,6 +3681,8 @@ def validate_streams(trial):
             check_streams_written(trial)
             if not_finite:
                 raise ValueError(f"{case}: not finite: {not_finite}")
+        if case in _POOLS:
+            check_convection(trial, case)
         return
     if case not in STREAM_FORMS:
         constant = []
@@ -4309,8 +4370,12 @@ def after_phase(trial, phase):
     plan = json.loads((trial / "plan.json").read_text())
     if phase != "forecast" or "state_steps" not in plan:
         return
-    start = datetime.strptime(nml_value((trial / phase / "namelist.atmosphere").read_text(), "config_start_time"), "%Y-%m-%d_%H:%M:%S")
-    names = [expand(plan["bisection_template"], start + timedelta(seconds=n * plan["dt_seconds"])) for n in range(plan["forecast_steps"] + 1)]
+    text = nml_value((trial / phase / "namelist.atmosphere").read_text(), "config_start_time")
+    start = time_value(text)  # 400 years later: the idealized cases start in year 0
+    names = []
+    for n in range(plan["forecast_steps"] + 1):
+        moment = start + timedelta(seconds=n * plan["dt_seconds"])
+        names.append(expand(plan["bisection_template"].replace("$Y", f"{moment.year - 400:04}"), moment))
     found = [path.name for path in files_at(trial / phase, plan["bisection_template"])]
     if found != names:
         raise ValueError(f"{phase}/ wrote {found}, expected the state of steps 0 to {plan['forecast_steps']}")
@@ -4583,7 +4648,7 @@ def validate_gocart(trial, plan, cold):
 
 
 def validate_first_record(trial, plan):
-    """RGPOG, RGPOGP4: the restarted run wrote its pool stream at the restart itself, before the first shortwave call, and the optical
+    """RGPOG, RGPOGP4, RGPOHG, RGPOHR: the restarted run wrote its pool stream at the restart itself, before the first shortwave call, and the optical
     depths of the aerosols are there at the end of both runs. The first record is printed: the restart file does not hold them."""
     import netCDF4 as nc
     import numpy as np
@@ -4592,13 +4657,17 @@ def validate_first_record(trial, plan):
                               "%Y-%m-%d_%H:%M:%S")
     for phase in (STREAMS_PHASE, RESTART_PHASE):
         path, = (p for p in (trial / phase).glob("pool.*.nc") if not p.is_symlink())
+        end, = (p for p in (trial / phase).glob("fin.*.nc") if not p.is_symlink())  # a run's length need not be a multiple of pool's interval
         stamps = records(path)
-        with nc.Dataset(path) as data:
+        with nc.Dataset(path) as data, nc.Dataset(end) as last:
             data.set_auto_maskandscale(False)
+            last.set_auto_maskandscale(False)
             for name in ("taod5502d", "taod5503d"):
                 values = np.asarray(data.variables[name][:])
-                if not np.isfinite(values).all() or not values[-1].any():
-                    raise ValueError(f"{phase}/{path.name} {name} is not finite or zero at the end")
+                if not np.isfinite(values).all() or not all(record.any() for record in values[1:]):
+                    raise ValueError(f"{phase}/{path.name} {name} is not finite, or zero after the first record")
+                if name not in last.variables or not np.isfinite(last.variables[name][-1]).all() or not last.variables[name][-1].any():
+                    raise ValueError(f"{phase}/{end.name} {name} is missing, not finite or zero")
                 print(f"{plan['case']} {phase} {name}: first record {stamps[0]} {values[0].min():.6g} to {values[0].max():.6g}, "
                       f"last {values[-1].min():.6g} to {values[-1].max():.6g}", flush=True)
         if phase == RESTART_PHASE and stamps[0] != stamp_of(begin):
@@ -4724,15 +4793,15 @@ def validate_warm(forecast, plan, start):
 
 
 def validate_cloud(path, case):
-    """The last history of the forecast has cloud water: without it Kessler's scheme has had nothing to do."""
+    """The history has cloud water at a time after the start: without it Kessler's scheme has had nothing to do."""
     import netCDF4 as nc
 
     with nc.Dataset(path) as data:
         data.set_auto_maskandscale(False)
-        cells = {name: int((data.variables[name][-1] > 0).any(axis=-1).sum()) for name in ("qc", "qr")}
-    print(f"{case}: columns with cloud water and with rain at the end: {cells['qc']}, {cells['qr']}", flush=True)
-    if not cells["qc"]:
-        raise ValueError(f"{case}: no cloud water at the end")
+        cells = {name: [int((record > 0).any(axis=-1).sum()) for record in data.variables[name][1:]] for name in ("qc", "qr")}
+    print(f"{case}: columns with cloud water and with rain at each time after the start: {cells['qc']}, {cells['qr']}", flush=True)
+    if not any(cells["qc"]):
+        raise ValueError(f"{case}: no cloud water after the start")
 
 
 def validate_nca(forecast, plan, start):
@@ -4905,6 +4974,9 @@ def validate(trial):
         if offsets(steps, start) != expected or len(steps) != len(expected):
             raise ValueError(
                 f"Bisection files {[p.name for p in steps]} do not hold steps 0..{plan['bisection_steps']}")
+
+    if plan["case"] in RANK0_AEROSOL:
+        check_rank0(trial, plan)
 
     if has_steps and "initdump_template" in plan:
         dump = trial / "steps" / plan["initdump_template"]

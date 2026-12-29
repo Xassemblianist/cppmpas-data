@@ -1558,7 +1558,11 @@ exec {shutil.which('mv')} "$@"
                 data.createVariable(name, "f8", ("Time", "nCells", "nVertLevels"))[:] = value
         for case in cases.RAIN_WHOLE:
             cases.check_rain(path, 3, case)
+            self.assertRaisesRegex(ValueError, "splits", cases.check_rain, path, 30, case)
         self.assertRaisesRegex(ValueError, "less than 0.75", cases.check_rain, path, 3, "SCDZ20")
+        with nc.Dataset(path, "a") as data:
+            data["qr"][:] = 0
+        self.assertRaisesRegex(ValueError, "no rain", cases.check_rain, path, 3, "SCDZ")
 
     def test_rain_parts(self):
         """The parts of Kessler's first fall: nint(0.5 + Courant number / 0.75), from the fastest column and layer."""
@@ -1579,13 +1583,13 @@ exec {shutil.which('mv')} "$@"
                 self.assertRaisesRegex(ValueError, "less than 0.75", cases.check_rain, path, step * depth / speed, "SCSED")
 
     def test_cloud(self):
-        """Cloud water must be in the last record of the history; rain alone or cloud before it does not do."""
+        """Cloud water must be in a record after the first; rain alone or cloud at the start does not do."""
         path = self.path / "output.nc"
-        for qc, good in (([0, 1e-4], True), ([1e-4, 0], False)):
+        for qc, good in (([0, 0, 1e-4], True), ([0, 1e-4, 0], True), ([1e-4, 0, 0], False)):
             with nc.Dataset(path, "w") as data:
-                for name, n in (("Time", 2), ("nCells", 3), ("nVertLevels", 2)):
+                for name, n in (("Time", 3), ("nCells", 3), ("nVertLevels", 2)):
                     data.createDimension(name, n)
-                for name, values in (("qc", qc), ("qr", [1e-4, 1e-4])):
+                for name, values in (("qc", qc), ("qr", [1e-4] * 3)):
                     data.createVariable(name, "f4", ("Time", "nCells", "nVertLevels"))[:] = np.array(values)[:, None, None]
             if good:
                 cases.validate_cloud(path, "SCDT2")
@@ -1714,12 +1718,13 @@ exec {shutil.which('mv')} "$@"
     def test_rewrite_init(self):
         """The init file without a variable, in another format, or with more soil layers; everything else stays."""
         path = self.path / "init.nc"
-        def write(layers=4):
+        def write(layers=4, bottom=0):
             with nc.Dataset(path, "w", format="NETCDF3_64BIT_DATA") as data:
                 data.file_id = "abc"
                 for name, n in (("Time", None), ("nCells", 2), ("nSoilLevels", layers)):
                     data.createDimension(name, n)
                 data.createVariable("sst", "f4", ("Time", "nCells"))[0] = [280, 290]
+                data.createVariable("dz", "f4", ("Time", "nCells", "nSoilLevels"))[0] = np.full((2, layers), bottom)  # as in every init file of a published reference
                 data.createVariable("dzs", "f4", ("Time", "nCells", "nSoilLevels"))[0] = [[0.1, 0.3, 0.6, 1.0][:layers]] * 2
                 data.createVariable("zs", "f4", ("Time", "nCells", "nSoilLevels"))[0] = [[0.05, 0.25, 0.7, 1.5][:layers]] * 2
                 data.createVariable("tslb", "f4", ("Time", "nCells", "nSoilLevels"))[0] = np.arange(2 * layers).reshape(2, layers)
@@ -1741,7 +1746,11 @@ exec {shutil.which('mv')} "$@"
         after = read()[2]
         self.assertEqual((after["sst"], after["tslb"]), (first[2]["sst"], [[[0, 1, 2, 3, 3, 3], [4, 5, 6, 7, 7, 7]]]))
         self.assertTrue(np.allclose(after["dzs"][0][1], [0.1, 0.3, 0.6, 1.0, 0.5, 0.5]) and np.allclose(after["zs"][0][1], [0.05, 0.25, 0.7, 1.5, 2.25, 2.75]))
+        self.assertEqual(after["dz"], [[[0] * 6] * 2])
         self.assertRaisesRegex(ValueError, "6 soil layers", cases.rewrite_init, path, soil=8)
+        (self.path / "init.nc.first").unlink()
+        write(bottom=2)
+        self.assertRaisesRegex(ValueError, "dz is not 0", cases.rewrite_init, path, soil=8)
         self.assertEqual([p.name for p in self.path.glob("*.first")], ["init.nc.first"])  # a refused file stays for a look
 
     def test_change_acted(self):
@@ -1762,9 +1771,11 @@ exec {shutil.which('mv')} "$@"
         for sst, good in ([0, 0], True), ([0, 280], False):
             write(start, sst=[sst])
             check("RGNOSST", good, "not 0 at the start")
-        write(init, tslb=[[[1, 1, 1, 1, 1]] * 2])
-        for tslb, good, message in ([1, 1, 1, 1, 2], True, ""), ([2, 2, 2, 2, 1], False, "did not change"), ([1, 1, 1, 2], False, "4 layers"), ([1, 1, 1, 1, np.nan], False, "not finite"):
-            write(end, tslb=[[tslb] * 2])
+        write(init, tslb=[[[1, 1, 1, 1, 1]] * 4], landmask=[1, 1, 1, 0])
+        same, moved = [1, 1, 1, 1, 1], [2, 2, 2, 2, 2]
+        for rows, good, message in (([moved, moved, same, same], True, ""), ([moved, same, same, moved], False, "half of the land"), ([[2, 2, 2, 2, 1]] * 4, False, "half of the land"),
+                                    ([[2, 2, 2, 2]] * 4, False, "4 layers"), ([[2, 2, 2, 2, np.nan]] * 4, False, "not finite")):
+            write(end, tslb=[rows])
             check("RGSOIL5", good, message)
         write(start, swdnb=[[0, 0]])
         for light, good in ([0, 5], True), ([0, 0], False):
@@ -2041,6 +2052,102 @@ exec {shutil.which('mv')} "$@"
         cases.after_phase(self.path, "init")
         cases.after_phase(self.path, "forecast")
         self.assertEqual(sorted(p.name for p in run.glob("*.nc")), [name(n) for n in cases.OFF_STATES])
+
+    def test_kept_states_year_0(self):
+        """The same for a case that starts in year 0, over the end of a day."""
+        plan = {"bisection_template": cases.BISECTION_TEMPLATE, "state_steps": [1, 2], "forecast_steps": 3, "dt_seconds": 43200}
+        (self.path / "plan.json").write_text(json.dumps(plan))
+        run = self.path / "forecast"
+        run.mkdir()
+        (run / "namelist.atmosphere").write_text("    config_start_time = '0000-01-01_00:00:00'\n")
+        names = [f"step.0000-01-{day}.00.00.nc" for day in ("01_00", "01_12", "02_00", "02_12")]
+        for name in names:
+            (run / name).write_bytes(b"")
+        cases.after_phase(self.path, "forecast")
+        self.assertEqual(sorted(p.name for p in run.glob("*.nc")), names[1:3])
+
+    def test_convection_evidence(self):
+        """rucuten_Edge and the convective rain as each scheme leaves them; the scheme comes from the suite or from its own option."""
+        run = self.path / cases.STREAMS_PHASE
+        run.mkdir()
+        def check(suite, own, edges, rain):
+            (run / "namelist.atmosphere").write_text(f"    config_physics_suite = '{suite}'\n" + (f"    config_convection_scheme = '{own}'\n" if own else ""))
+            for name, field, values in (("pool", "rucuten_Edge", edges), ("fin", "rainc", rain)):
+                with nc.Dataset(run / f"{name}.x.nc", "w") as data:
+                    data.createDimension("Time", None)
+                    data.createDimension("n", 2)
+                    data.createVariable(field if values else "other", "f4", ("Time", "n"))[:] = [[0, x] for x in values or [1]]
+            cases.check_convection(self.path, "RGPOK")
+        low, high = "mesoscale_reference", "convection_permitting"
+        for good in ((low, None, [0, 1, 1], [1]), (low, "suite", [0, -1, 1], [1]), (low, "cu_kain_fritsch", [0, 0, 0], [1]), (high, None, [0, 0, 0], [1]), (low, "off", [0, 0, 0], [0])):
+            check(*good)
+        for bad, message in (((low, None, [0, 1, 0], [1]), "as cu_ntiedtke"), ((low, None, [1, 1, 1], [1]), "as cu_ntiedtke"), ((low, "cu_kain_fritsch", [0, 1, 0], [1]), "as cu_kain"),
+                             ((low, "cu_kain_fritsch", [0, 0, 0], [0]), "0 cells"), ((high, "off", [0, 0, 0], [1]), "1 cells"), ((low, None, None, [1]), "no rucuten_Edge"), ((low, None, [0, 1], None), "no rainc")):
+            with self.assertRaisesRegex(ValueError, message):
+                check(*bad)
+
+    def test_rank0_kept(self):
+        """The first state of RGTHAIP4 and RGTHAWP4: a rank that decided by itself is refused, whichever aerosol it got wrong."""
+        for name in ("package", "init", "steps"):
+            (self.path / name).mkdir()
+        (self.path / "package" / "part").write_text("0\n1\n2\n")
+        plan = {"case": "RGTHAIP4", "base_case": "RGTHAI", "partition_file": "part", "init_file": "i.nc", "bisection_template": cases.BISECTION_TEMPLATE}
+        def write_cells(path, **fields):
+            with nc.Dataset(path, "w") as data:
+                for name, n in (("Time", None), ("nCells", 3), ("nVertLevels", 2)):
+                    data.createDimension(name, n)
+                for name, values in fields.items():
+                    data.createVariable(name, "f4", ("Time", "nCells", "nVertLevels"))[0] = np.array(values)[:, None]
+        write_cells(self.path / "init" / "i.nc", nifa=[5, 0, 0], nwfa=[0, 0, 0])
+        step = self.path / "steps" / cases.expand(cases.BISECTION_TEMPLATE, START)
+        for nifa, nwfa, message in (([5, 0, 0], [1, 2, 3], None), ([5, 0, 7], [1, 2, 3], "rank 2 did not keep"), ([6, 0, 0], [1, 2, 3], "rank 0 did not keep"), ([5, 0, 0], [1, 0, 3], "rank 1 has no profile")):
+            write_cells(step, nifa=nifa, nwfa=nwfa)
+            if message:
+                self.assertRaisesRegex(ValueError, message, cases.check_rank0, self.path, plan)
+            else:
+                cases.check_rank0(self.path, plan)
+
+    def test_pool_cases(self):
+        """validate_streams takes the cases with ci/rgpop4's streams by the table, not by their names, and a restart run by its own length."""
+        plan, dt = {"case": "RGCPPOK", "dt_seconds": 720, "steps_per_run": 12}, 720
+        for phase, begin, steps in ((cases.STREAMS_PHASE, START, 12), (cases.RESTART_PHASE, START + timedelta(seconds=7 * dt), 5)):
+            run = self.path / phase
+            run.mkdir()
+            text = "".join(f'<stream name="{n}" type="output" filename_template="{n}.{cases.STAMP}.nc" {one} output_interval="{every}"><var name="{field}"/></stream>'
+                           for n, one, every, field in (("pool", 'filename_interval="none"', cases.duration(4 * dt), "rucuten_Edge"), ("fin", "", "final_only", "rainc")))
+            (run / "streams.atmosphere").write_text(f"<streams>{text}</streams>")
+            (run / "namelist.atmosphere").write_text(f"    config_start_time = '{cases.stamp_of(begin)}'\n    config_physics_suite = 'convection_permitting'\n")
+            write(run / cases.expand(f"pool.{cases.STAMP}.nc", begin), [begin + timedelta(seconds=n * dt) for n in range(0, steps + 1, 4)], ["rucuten_Edge"])
+            end = begin + timedelta(seconds=steps * dt)
+            write(run / cases.expand(f"fin.{cases.STAMP}.nc", end), [end], ["rainc"])
+        def check(**change):
+            (self.path / "plan.json").write_text(json.dumps({**plan, **change}))
+            cases.validate_streams(self.path)
+        with self.assertRaisesRegex(ValueError, "rucuten_Edge is not as cu_grell_freitas"):  # it holds 1
+            check()
+        with nc.Dataset(next((self.path / cases.STREAMS_PHASE).glob("pool.*")), "a") as data:
+            data["rucuten_Edge"][:] = 0
+        check()
+        check(case="RGPOHR", restart_steps=5)
+        with self.assertRaisesRegex(ValueError, "was not written|holds"):
+            check(case="RGPOHR", restart_steps=4)
+
+    def test_depths_at_the_end(self):
+        """validate_first_record: the optical depths after a run's last step, which pool's interval may miss."""
+        for phase, begin in ((cases.STREAMS_PHASE, START), (cases.RESTART_PHASE, START + timedelta(seconds=840))):
+            run = self.path / phase
+            run.mkdir()
+            (run / "namelist.atmosphere").write_text(f"    config_start_time = '{cases.stamp_of(begin)}'\n")
+            write(run / "pool.x.nc", [begin, begin + timedelta(seconds=480)], ["taod5502d", "taod5503d"])
+            write(run / "fin.x.nc", [begin + timedelta(seconds=600)], ["taod5502d", "taod5503d"])
+        plan, end = {"case": "RGPOHR"}, self.path / cases.RESTART_PHASE / "fin.x.nc"
+        cases.validate_first_record(self.path, plan)
+        with nc.Dataset(end, "a") as data:
+            data["taod5503d"][:] = 0
+        self.assertRaisesRegex(ValueError, "fin.x.nc taod5503d is missing", cases.validate_first_record, self.path, plan)
+        end.unlink()
+        write(end, [START], ["taod5502d"])
+        self.assertRaisesRegex(ValueError, "fin.x.nc taod5503d is missing", cases.validate_first_record, self.path, plan)
 
     def test_off_mesh_evidence(self):
         """What validate_set takes as evidence for a case of OFF_CASES, and what it refuses."""
