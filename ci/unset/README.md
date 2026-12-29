@@ -1,7 +1,7 @@
 # Does MPAS read memory that it never set?
 
-Workflow `unset`, modes `malloc`, `dirty`, `memcheck` and `set`, each in double and single precision. `malloc` and `memcheck` ran on
-2026-12-28 (run 52217434371); `dirty` and `set` have not run. Nothing is published; the
+Workflow `unset`, modes `malloc`, `dirty`, `memcheck`, `set` and `heap`, each in double and single precision. `malloc` and `memcheck` ran on
+2026-12-28 (run 52217434371); `dirty` and `set` ran on 2026-12-28 (run 52342771566); `heap` has not run. Nothing is published; the
 results are the artifacts `unset-MODE-FLAVOUR`, with everything in `result.txt`.
 
 **malloc.** The published `atmosphere_model` runs the phases `steps`, `forecast` and `restart` of RG480 and RGCP480 (2,562 cells) and of RG252
@@ -28,6 +28,9 @@ Expected: only `heap-nan` changes something, and only in RGCP480 and RGCP252 (`m
 
 **set.** `memcheck` on a build whose only change is `qco=0.` in `CUP_gf_sh`. If that element is the only origin, what stays is the message of the
 MPI library and the two places in `bl_ysu.F90`; the files must be the published ones. Its machine code differs from the published one on purpose.
+
+**heap.** RGCP480 and RGCP252, the three phases, with `heap-nan` and without any setting, on the build of `set`. The 12 runs that `heap-nan` stopped in
+`dirty` must give the published files if `qco` was the only cause. Control: the published executable must still fail (RGCP252, `steps`).
 
 **Controls.** Before the runs, `planted.f90` reads an element that it never set. `malloc` must show three values for it with `fresh` and with
 `reuse`, and `heap.c` whether the blocks are mapped; `memcheck` must name its branch and its output with their lines.

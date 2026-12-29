@@ -4,6 +4,7 @@
 
 run.py malloc:   the published atmosphere_model, each case and phase under every malloc setting, every NetCDF file against the published one.
 run.py dirty:    the same with dirty.c preloaded, which gives the unset stack or heap a chosen content.
+run.py heap:     NaN in every new block of the heap again, for the build with the one array set that memcheck named; the published one must still fail.
 run.py memcheck: the same source built with -g, under valgrind memcheck; run.py set: with the one array set that memcheck named.
 /work/source/CASE holds the published reference, /work/build the published build, /work/debug/build the one with -g.
 """
@@ -166,12 +167,12 @@ def dirty_controls():
             assert key not in extra or line[place].lower() == extra[key], line
 
 
-def malloc_runs(selected, settings=SETTINGS, preload=()):
+def malloc_runs(selected, settings=SETTINGS, preload=(), binary=WORK / "build" / "bin" / "atmosphere_model", kept="runs"):
     def one(job):
         case, phase, name = job
-        directory = WORK / "runs" / case / phase / name
+        directory = WORK / kept / case / phase / name
         stage(case, phase, directory)
-        status, seconds = model(directory, WORK / "build" / "bin" / "atmosphere_model", environment(settings[name]),
+        status, seconds = model(directory, binary, environment(settings[name]),
                                 preload=preload if settings[name] else ())
         same, lines = against_published(case, phase, directory)
         errors = [p.name for p in directory.glob("log.*.err")]
@@ -180,7 +181,7 @@ def malloc_runs(selected, settings=SETTINGS, preload=()):
             lines.insert(0, f"NO ANSWER: the preload did not act: {filled}")
         if status != 0 or errors:
             lines.insert(0, f"the run failed: exit status {status}, {errors}")
-            keep = OUT / "failed" / f"{case}-{phase}-{name}"
+            keep = OUT / ("failed" if kept == "runs" else f"failed-{kept}") / f"{case}-{phase}-{name}"
             keep.mkdir(parents=True)
             for path in [directory / "mpiexec.log", *directory.glob("log.*")]:
                 (keep / path.name).write_bytes(path.read_bytes())
@@ -202,6 +203,23 @@ def malloc_runs(selected, settings=SETTINGS, preload=()):
         return 1
     print(f"RESULT: {len(jobs)} runs, {len(changed)} changed by the content of unset memory", *changed, sep="\n    ")
     return 0
+
+
+def heap_runs(selected):
+    """With qco set, NaN on the heap must change nothing; the published executable is the control and must fail as it did."""
+    settings = {name: DIRTY[name] for name in ("none", "heap-nan")}
+    case, phase = "RGCP252", "steps"
+    directory = WORK / "published" / case / phase
+    stage(case, phase, directory)
+    status, seconds = model(directory, WORK / "build" / "bin" / "atmosphere_model", environment(settings["heap-nan"]), preload=(DIRTY_PRELOAD,))
+    logs = "".join(p.read_text(errors="replace") for p in directory.glob("log.*.out"))
+    nan = bool(re.search(r"\bnan\b", logs, re.I))
+    seen = status not in (0, None) and nan
+    print(f"control: the published executable, {case} {phase}, heap-nan: exit status {status}, NaN in its log: {nan}, {seconds:.0f} s", flush=True)
+    failed = malloc_runs(selected, settings, (DIRTY_PRELOAD,), WORK / "debug" / "build" / "bin" / "atmosphere_model", "qco-set")
+    if not seen:
+        print("NO ANSWER: the published executable did not fail with NaN on the heap")
+    return 1 if failed or not seen else 0
 
 
 FRAME = re.compile(r"^==\d+==\s+(?:at|by) 0x[0-9A-F]+: (\S.*?) \((.*)\)$")
@@ -226,6 +244,8 @@ def errors_of(text):
             else:
                 parts.append((content, []))
         block = []
+        while parts and not parts[0][1]:
+            del parts[0]  # "Thread 1:" and "More than 100 errors detected" stand above an error without an empty line between
         if parts and parts[0][1]:
             origin = next((part for part in parts if "ninitialised value was created" in part[0]), ("", []))
             found.append((*parts[0], *origin))
@@ -287,8 +307,10 @@ def main():
     mode, selected = sys.argv[1], sys.argv[2:]
     OUT.mkdir(exist_ok=True)
     ref.build_preload()
-    if mode == "dirty":
+    if mode in ("dirty", "heap"):
         dirty_controls()
+        if mode == "heap":
+            return heap_runs(selected)
         return malloc_runs(selected, DIRTY, (DIRTY_PRELOAD,))
     controls(mode != "malloc")
     return {"malloc": malloc_runs, "memcheck": memcheck_runs, "set": memcheck_runs}[mode](selected)
