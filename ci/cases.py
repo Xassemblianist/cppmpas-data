@@ -2366,6 +2366,43 @@ STEP_LENGTH_KF = 21
 LONG_CASES["RGKFDT3"], FORECAST_RESTART_SECONDS["RGKFDT3"] = (STEP_LENGTH_KF * 180,) * 2, STEP_LENGTH_KF * 180
 NCA_CASES["RGKFDT3"] = 1800
 
+# ---- The idealized cases with other steps, levels, meshes, ranks and split rain (ci/rgideal/README.md); none has run ------
+IDEAL_CASES = {  # case: the case whose set-up it takes, (forecast, history) in s or None for the base's own
+    "JWDT3": ("JW", (2160, 1080)), "JWDT750": ("JW", (9000, 4500)), "JW30": ("JW", (4500, 4500)), "JW30S180": ("JW", (1800, 1800)),
+    "JW642L4": ("JW642", None), "JW642L256": ("JW642", None), "MWDT2": ("MW", (1200, 600)), "MWDT7": ("MW", (1400, 700)),
+    "MWNL4": ("MW", (360, 180)), "MWNL25": ("MW", (360, 180)), "MWNL256": ("MW", (360, 180)),
+    "SCDT1": ("SC", (900, 300)), "SCDT2": ("SC", (900, 300)), "SCDT6": ("SC", (900, 300)), "SCLESDT6": ("SCLES", (900, 300)), "SCTKEDT6": ("SCTKE", (900, 300)),
+    "SCY6": ("SC", (36, 18)), "SCSED90": ("SCSED", (1080, 540)), "SCLESSED": ("SCLES", (900, 300)), "SCTKESED": ("SCTKE", (900, 300))}
+for _case, (_base, _lengths) in IDEAL_CASES.items():
+    if _case in CASES:
+        raise ValueError(f"{_case} is already a case")
+    same_set_up(_case, _base)
+    if _base in LES_CASES:
+        LES_CASES[_case] = LES_CASES[_base]
+    if _lengths:
+        LONG_CASES[_case] = _lengths
+TIME_STEP_CASES.update({"JWDT3": "180.0", "JWDT750": "750.0", "JW30S180": "180.0", "MWDT2": "2.0", "MWDT7": "7.0", "SCDT1": "1.0", "SCDT2": "2.0",
+                        "SCDT6": "6.0", "SCLESDT6": "6.0", "SCTKEDT6": "6.0"})
+SC_LEVEL_CASES.update({"JW642L4": 4, "JW642L256": 256, "MWNL4": 4, "MWNL25": 25, "MWNL256": 256})
+JW_GRIDS.update({"JW642L4": 642, "JW642L256": 642})
+# twice SC's spacing and diffusion length with twice its step; SCY6: SC's plane six times beside itself, 168,480 cells
+PLANE_CASES.update({"SCDT6": ("SC", 2), "SCLESDT6": ("SCLES", 2), "SCTKEDT6": ("SCTKE", 2), "SCY6": ("SC", 1)})
+PLANE_COPIES = {"SCY6": 6}
+# make_rain on a mesh RAIN_SCALE times SC's, 60 s, with the LES models; SCSED90: 30 times, 90 s, 12 steps (MPAS ends in NaN after half an hour)
+RAIN_CASES.update({"SCLESSED": None, "SCTKESED": None})
+RAIN_SCALES["SCSED90"] = 30
+# JW on NCAR's 30-km mesh: the static file's mesh brought back to the unit sphere that init_atmosphere's case 2 reads (unit_sphere)
+JW_SPHERES = {case: ("x1.655362_static.tar.gz", "x1.655362.static.nc", "30000.0") for case in ("JW30", "JW30S180")}
+CASES.update({case: (*CASES["JW"][:2], "x1.655362.grid.nc") for case in JW_SPHERES})
+ONE_TRIAL_CASES += tuple(JW_SPHERES)  # ten steps in one phase that keeps the state after steps 1, 2 and 10: the files of two trials do not fit
+SWAP_GIB.update({**{case: 60 for case in JW_SPHERES}, "SCY6": 16})  # estimates
+DISK_GIB.update({case: 40 for case in JW_SPHERES})
+IDEAL_PARALLEL = {"JWDTP2": ("JWDT", 2), "JWDTP8": ("JWDT", 8), "MWDT3P4": ("MWDT3", 4), "SCDT6P4": ("SCDT6", 4), "SCSEDP4": ("SCSED", 4)}  # NCAR's own partitions
+PARALLEL_CASES.update(IDEAL_PARALLEL)
+CASES.update({case: CASES[base] for case, (base, _) in IDEAL_PARALLEL.items()})
+# The step enters Kessler's scheme: there must be cloud water at the end (validate_cloud)
+CLOUD_CASES = ("SCDT1", "SCDT2", "SCDT6", "SCDT6P4", "SCLESDT6", "SCTKEDT6")
+
 
 def stage_rg(case, downloads, package):
     """RG cases: the static (or grid) file and its graph partition file from NCAR's archive, the met file, and the
@@ -2646,6 +2683,18 @@ def stage_package(case, downloads, package):
         icosahedron("grid", package / TINY_SOURCE[1], package / mesh, JW_GRIDS[case])
         for path in sorted([*package.glob("namelist.*"), *package.glob("streams.*")]):
             path.write_text(path.read_text().replace("x1.40962", mesh.removesuffix(".grid.nc")))
+    if case in JW_SPHERES:
+        source_archive, name, length = JW_SPHERES[case]
+        with tarfile.open(downloads / source_archive, "r:gz") as source:
+            member = next(m for m in source.getmembers() if m.isfile() and Path(m.name).name == name)
+            with source.extractfile(member) as data, (package / name).open("xb") as out:
+                shutil.copyfileobj(data, out)
+        unit_sphere(package / name, package / mesh)
+        (package / name).unlink()
+        for path in sorted([*package.glob("namelist.*"), *package.glob("streams.*")]):
+            path.write_text(path.read_text().replace("x1.40962", mesh.removesuffix(".grid.nc")))
+        path = package / "namelist.atmosphere"
+        path.write_text(set_nml(path.read_text(), "config_len_disp", length))
     if not (package / mesh).is_file():
         raise ValueError(f"{archive} lacks the mesh {mesh}")
     if case in LES_CASES:
@@ -2674,7 +2723,7 @@ def stage_package(case, downloads, package):
     if case in PLANE_CASES:
         scale = PLANE_CASES[case][1]
         if scale == 1:
-            double_plane(package / mesh)
+            double_plane(package / mesh, PLANE_COPIES.get(case, 2))
         else:
             scale_plane(package / mesh, scale)
             path = package / "namelist.atmosphere"
@@ -2708,8 +2757,39 @@ def scale_plane(path, factor):
             data.variables[name][...] = data.variables[name][...] * factor**2
 
 
-def double_plane(path):
-    """Put a planar periodic mesh beside itself in y: twice the cells and the period, the same cells in each half."""
+def unit_sphere(source, target):
+    """The mesh of a static file as a grid file on the unit sphere, with the variables of JW's own grid file: distances divided by the
+    sphere's radius, areas by its square."""
+    import netCDF4 as nc
+    import numpy as np
+
+    names = [a + b for b in ("Cell", "Edge", "Vertex") for a in ("lat", "lon", "x", "y", "z")] + [
+        "meshDensity", "indexToCellID", "indexToEdgeID", "indexToVertexID", "cellsOnEdge", "nEdgesOnCell", "nEdgesOnEdge", "edgesOnCell", "edgesOnEdge", "weightsOnEdge",
+        "dvEdge", "dcEdge", "angleEdge", "areaCell", "areaTriangle", "cellsOnCell", "verticesOnCell", "verticesOnEdge", "edgesOnVertex", "cellsOnVertex", "kiteAreasOnVertex"]
+    with nc.Dataset(source) as old, nc.Dataset(target, "w", format="NETCDF3_64BIT_OFFSET") as new:
+        old.set_auto_maskandscale(False)
+        radius = float(old.sphere_radius)
+        if old.on_a_sphere.strip() != "YES" or not radius > 1.0e6:
+            raise ValueError(f"{source} is not a mesh of the Earth's size")
+        new.setncatts({"on_a_sphere": "YES", "sphere_radius": 1.0})
+        for name in ("nCells", "nEdges", "nVertices", "maxEdges", "maxEdges2", "TWO", "vertexDegree"):
+            new.createDimension(name, len(old.dimensions[name]))
+        new.createDimension("Time", None)
+        for name in names:
+            value = old.variables[name][...]
+            if value.dtype.kind == "f":
+                value = value.astype("f8")
+                if name.startswith(("area", "kite")):
+                    value /= radius ** 2
+                elif name in ("dvEdge", "dcEdge") or name[0] in "xyz":
+                    value /= radius
+            new.createVariable(name, "i4" if value.dtype.kind == "i" else "f8", old.variables[name].dimensions)[...] = value
+        if not np.isclose(new.variables["areaCell"][:].sum(), 4 * np.pi, rtol=1e-4):
+            raise ValueError(f"the cells of {source} do not cover the sphere")
+
+
+def double_plane(path, copies=2):
+    """Put a planar periodic mesh beside itself in y: `copies` times the cells and the period, the same cells in each part."""
     import netCDF4 as nc
     import numpy as np
 
@@ -2727,9 +2807,9 @@ def double_plane(path):
         y = {name: one.variables[f"y{name}"][:] for name in places.values()}
         rows = np.unique(np.round(y["Cell"], 3))
         period = len(rows) * (rows[-1] - rows[0]) / (len(rows) - 1)
-        two.setncatts({k: one.getncattr(k) * (2 if k == "y_period" else 1) for k in one.ncattrs()})
+        two.setncatts({k: one.getncattr(k) * (copies if k == "y_period" else 1) for k in one.ncattrs()})
         for name, size in one.dimensions.items():
-            two.createDimension(name, None if size.isunlimited() else len(size) * (2 if name in places else 1))
+            two.createDimension(name, None if size.isunlimited() else len(size) * (copies if name in places else 1))
         for name, source in one.variables.items():
             target = two.createVariable(name, source.dtype, source.dimensions)
             target.setncatts({k: source.getncattr(k) for k in source.ncattrs()})
@@ -2738,18 +2818,18 @@ def double_plane(path):
             if not axis:
                 target[...] = value
                 continue
-            both = [value, value]
+            both = [value] * copies
             if name in links:
                 to, owner = links[name]
                 to = element[to]
                 count = len(y[to])
                 step = y[to][np.maximum(value, 1) - 1] - y[owner][:, None]  # more than half a period away: across the seam
                 across = np.where(step > period / 2, -1, np.where(step < -period / 2, 1, 0))
-                both = [np.where(value > 0, value + (half + across) % 2 * count, value) for half in (0, 1)]
+                both = [np.where(value > 0, value + (part + across) % copies * count, value) for part in range(copies)]
             elif name.startswith("indexTo"):
-                both = [value, value + len(value)]
+                both = [value + part * len(value) for part in range(copies)]
             elif name in ("yCell", "yEdge", "yVertex"):
-                both = [value, value + period]
+                both = [value + part * period for part in range(copies)]
             target[...] = np.concatenate(both, axis=axis[0])
     old.unlink()
 
@@ -2771,6 +2851,26 @@ def make_rain(path):
         if qr[:].any():
             raise ValueError(f"{path} has rain already")
         qr[0] = rain.astype(qr.dtype)
+
+
+def rain_parts(path, dt):
+    """The most parts into which Kessler splits the fall of the initial rain in a step (module_mp_kessler.F:97-125)."""
+    import netCDF4 as nc
+    import numpy as np
+
+    with nc.Dataset(path) as data:
+        data.set_auto_maskandscale(False)
+        rain, rho = (np.asarray(data.variables[name][0], "f8") for name in ("qr", "rho"))
+        depth = np.diff(np.asarray(data.variables["zgrid"][:], "f8"), axis=1)
+    speed = 36.34 * (0.001 * rho * np.maximum(rain, 0.0)) ** 0.1364 * np.sqrt(rho[:, :1] / rho)
+    return max(1, int(np.floor((speed * dt / depth).max() / 0.75 + 1.0)))
+
+
+def check_rain(path, dt, case):
+    parts = rain_parts(path, dt)
+    print(f"{case}: Kessler splits the first fall of the rain into up to {parts} parts", flush=True)
+    if parts < 2:
+        raise ValueError(f"{case}: the rain falls less than 0.75 of a layer in a step")
 
 
 def zero_field(path, name):
@@ -3676,7 +3776,7 @@ def prepare_one(case, downloads, build, trial):
         plan.update(phases=sorted(plan_phases(plan), key=("tables", "static", "init", LBC_PHASE, SFC_PHASE, IAU_PHASE, "steps", "forecast",
                                                           RESTART_PHASE).index))
         del plan["initdump_template"], plan["initdump_fields"]  # the mesh's own case has it: it is written before the first step
-    one_phase = case in SET_FORMS or case in NEW_STEPS or (case in OFF_CASES and case not in (*OFF_ALL_PHASES, *YE_DAY))
+    one_phase = case in SET_FORMS or case in NEW_STEPS or case in JW_SPHERES or (case in OFF_CASES and case not in (*OFF_ALL_PHASES, *YE_DAY))
     if case in NO_STEPS_CASES or one_phase:
         plan.update(phases=[phase for phase in plan_phases(plan) if phase != "steps"])
         for key in ("bisection_steps", "bisection_template", "bisection_fields", "initdump_template",
@@ -4014,8 +4114,9 @@ def before_phase(trial, phase):
         make_increments(trial)  # after the iau phase's init, before the first model run
     if plan["case"] in FORM_CASES and phase in ("forecast", RESTART_PHASE):
         stage_forms(trial, phase)
-    if plan["case"] in RAIN_CASES and phases.index(phase) == phases.index("init") + 1:
+    if plan.get("base_case", plan["case"]) in RAIN_CASES and phases.index(phase) == phases.index("init") + 1:
         make_rain(trial / "init" / plan["init_file"])
+        check_rain(trial / "init" / plan["init_file"], plan["dt_seconds"], plan["case"])
     if plan["case"] in ZERO_AEROSOL and phases.index(phase) == phases.index("init") + 1:
         zero_field(trial / "init" / plan["init_file"], ZERO_AEROSOL[plan["case"]])
     if phase == RESTART_PHASE and plan["case"] in STREAM_FORMS and plan["case"] != "RGSTRP48":
@@ -4238,6 +4339,18 @@ def validate_warm(forecast, plan, start):
         raise ValueError(f"{plan['case']}: no cell had cloud water with snow or graupel above 0 C")
 
 
+def validate_cloud(path, case):
+    """The last history of the forecast has cloud water: without it Kessler's scheme has had nothing to do."""
+    import netCDF4 as nc
+
+    with nc.Dataset(path) as data:
+        data.set_auto_maskandscale(False)
+        cells = {name: int((data.variables[name][-1] > 0).any(axis=-1).sum()) for name in ("qc", "qr")}
+    print(f"{case}: columns with cloud water and with rain at the end: {cells['qc']}, {cells['qr']}", flush=True)
+    if not cells["qc"]:
+        raise ValueError(f"{case}: no cloud water at the end")
+
+
 def validate_nca(forecast, plan, start):
     """Kain-Fritsch must have triggered: a run without convection is no evidence for the scheme. The time steps its tendencies still
     last are printed (columns by number of steps); right after a trigger that is the closure time itself."""
@@ -4426,6 +4539,8 @@ def validate(trial):
     every = plan["history_interval_seconds"]
     if offsets(history, start) != [timedelta(seconds=s) for s in range(0, plan["forecast_seconds"] + 1, every)]:
         raise ValueError(f"History {[p.name for p in history]} does not hold every {every} s")
+    if plan["case"] in CLOUD_CASES:
+        validate_cloud(history[-1], plan["case"])
     # one checkpoint every restart interval (the cases other than RGSST have one: their interval is more than half
     # the forecast); restart_timestamp names the last
     restarts = files_at(forecast, plan["restart_template"])

@@ -771,6 +771,101 @@ class Scripts(unittest.TestCase):
         self.assertEqual(calls, {90: 1, 120: 1, 135: 2, 300: 3, 315: 4, 585: 7, 900: 10})
         self.assertEqual(cases.NCA_CASES["RGKFDT3"], 1800)
 
+    def test_ideal_cases(self):
+        """ci/rgideal: what each case changes, its lengths, its inputs and its ranks."""
+        inputs = (CI / "inputs.sh").read_text()
+        steps = {"JW": 450, "JW642": 450, "MW": 6, "SC": 3, "SCLES": 3, "SCTKE": 3, "SCSED": 3}
+        levels = {"JW642L4": 4, "JW642L256": 256, "MWNL4": 4, "MWNL25": 25, "MWNL256": 256}
+        rain = {"SCSED90": 30, "SCLESSED": 20, "SCTKESED": 20}
+        plane = {"SCDT6": 2, "SCLESDT6": 2, "SCTKEDT6": 2, "SCY6": 1}
+        for case, (base, lengths) in cases.IDEAL_CASES.items():
+            dt = float(cases.TIME_STEP_CASES.get(case, steps[base])) * rain.get(case, 1)
+            if lengths:
+                self.assertEqual(cases.LONG_CASES[case], lengths, case)
+                self.assertEqual((lengths[0] % lengths[1], lengths[1] % dt), (0, 0), case)
+                self.assertGreaterEqual(lengths[0] // dt, 10, case)
+            self.assertEqual(cases.CASES[case][:2], cases.CASES[base][:2], case)
+            self.assertEqual(cases.SC_LEVEL_CASES.get(case), levels.get(case), case)
+            self.assertEqual(cases.LES_CASES.get(case), cases.LES_CASES.get(base), case)
+            self.assertEqual(cases.RAIN_SCALES.get(case, cases.RAIN_SCALE) if case in cases.RAIN_CASES else 1, rain.get(case, 1), case)
+            self.assertEqual(cases.PLANE_CASES.get(case, (base, None))[1], plane.get(case), case)
+            self.assertEqual(case in cases.SUPERCELL_CASES, base in cases.SUPERCELL_CASES, case)
+            self.assertRegex(inputs, rf"[ |]{case}[|)]")
+        self.assertEqual({case: float(cases.TIME_STEP_CASES[case]) for case in cases.IDEAL_CASES if case in cases.TIME_STEP_CASES}, {
+            "JWDT3": 180, "JWDT750": 750, "JW30S180": 180, "MWDT2": 2, "MWDT7": 7, "SCDT1": 1, "SCDT2": 2, "SCDT6": 6, "SCLESDT6": 6, "SCTKEDT6": 6})
+        for case, (base, ranks) in cases.IDEAL_PARALLEL.items():
+            self.assertEqual((cases.PARALLEL_CASES[case], cases.CASES[case]), ((base, ranks), cases.CASES[base]), case)
+            self.assertFalse(case in cases.SIZED_PARTITIONS or case in cases.METIS_PARTITIONS or case in cases.RANGE_PARTITIONS, case)
+            self.assertRegex(inputs, rf"[ |]{case}[|)]")
+        self.assertEqual(cases.PLANE_COPIES, {"SCY6": 6})
+        self.assertLessEqual(set(cases.JW_SPHERES), set(cases.ONE_TRIAL_CASES) & set(cases.SWAP_GIB) & set(cases.DISK_GIB))
+
+    def test_rain_parts(self):
+        """The parts of Kessler's first fall: nint(0.5 + Courant number / 0.75), from the fastest column and layer."""
+        path = self.path / "init.nc"
+        rain, rho, depth = 0.015, 0.9, 500.0
+        speed = 36.34 * (0.001 * rho * rain) ** 0.1364 * (1.0 / rho) ** 0.5
+        for step, parts in ((0.74, 1), (0.76, 2), (1.49, 2), (1.51, 3)):
+            with nc.Dataset(path, "w") as data:
+                for name, n in (("Time", 1), ("nCells", 2), ("nVertLevels", 2), ("nVertLevelsP1", 3)):
+                    data.createDimension(name, n)
+                data.createVariable("zgrid", "f8", ("nCells", "nVertLevelsP1"))[:] = [[0, 2000, 2000 + depth]] * 2
+                data.createVariable("rho", "f8", ("Time", "nCells", "nVertLevels"))[:] = [[[1.0, rho]] * 2]
+                data.createVariable("qr", "f8", ("Time", "nCells", "nVertLevels"))[:] = [[[0, 0], [0, rain]]]
+            self.assertEqual(cases.rain_parts(path, step * depth / speed), parts, step)
+            if parts > 1:
+                cases.check_rain(path, step * depth / speed, "SCSED")
+            else:
+                self.assertRaisesRegex(ValueError, "less than 0.75", cases.check_rain, path, step * depth / speed, "SCSED")
+
+    def test_cloud(self):
+        """Cloud water must be in the last record of the history; rain alone or cloud before it does not do."""
+        path = self.path / "output.nc"
+        for qc, good in (([0, 1e-4], True), ([1e-4, 0], False)):
+            with nc.Dataset(path, "w") as data:
+                for name, n in (("Time", 2), ("nCells", 3), ("nVertLevels", 2)):
+                    data.createDimension(name, n)
+                for name, values in (("qc", qc), ("qr", [1e-4, 1e-4])):
+                    data.createVariable(name, "f4", ("Time", "nCells", "nVertLevels"))[:] = np.array(values)[:, None, None]
+            if good:
+                cases.validate_cloud(path, "SCDT2")
+            else:
+                self.assertRaisesRegex(ValueError, "no cloud water", cases.validate_cloud, path, "SCDT2")
+
+    def test_unit_sphere(self):
+        """A mesh of the Earth's size comes back to the unit sphere: lengths by the radius, areas by its square, the rest as it was."""
+        source, target = self.path / "static.nc", self.path / "grid.nc"
+        radius, places = 6371229.0, {"Cell": "nCells", "Edge": "nEdges", "Vertex": "nVertices"}
+        sizes = {"nCells": 4, "nEdges": 6, "nVertices": 4, "maxEdges": 3, "maxEdges2": 6, "TWO": 2, "vertexDegree": 3}
+        lengths = [a + b for b in places for a in "xyz"] + ["dvEdge", "dcEdge"]
+        shapes = {**{a + b: (d,) for b, d in places.items() for a in ("lat", "lon", "x", "y", "z")}, "dvEdge": ("nEdges",), "dcEdge": ("nEdges",),
+                  "angleEdge": ("nEdges",), "meshDensity": ("nCells",), "areaCell": ("nCells",), "areaTriangle": ("nVertices",),
+                  "kiteAreasOnVertex": ("nVertices", "vertexDegree"), "weightsOnEdge": ("nEdges", "maxEdges2")}
+        whole = {**{f"indexTo{b}ID": (d,) for b, d in places.items()}, "cellsOnEdge": ("nEdges", "TWO"), "verticesOnEdge": ("nEdges", "TWO"),
+                 "nEdgesOnCell": ("nCells",), "nEdgesOnEdge": ("nEdges",), "edgesOnEdge": ("nEdges", "maxEdges2"), "edgesOnCell": ("nCells", "maxEdges"),
+                 "cellsOnCell": ("nCells", "maxEdges"), "verticesOnCell": ("nCells", "maxEdges"), "edgesOnVertex": ("nVertices", "vertexDegree"),
+                 "cellsOnVertex": ("nVertices", "vertexDegree")}
+        for good in (True, False):
+            target.unlink(missing_ok=True)
+            with nc.Dataset(source, "w") as data:
+                data.on_a_sphere, data.sphere_radius = "YES", radius if good else 1.0
+                for name, n in sizes.items():
+                    data.createDimension(name, n)
+                for kind, table in (("f8", shapes), ("i4", whole)):
+                    for name, dims in table.items():
+                        unit = np.pi if name == "areaCell" else 0.5
+                        scale = radius ** 2 if name.startswith(("area", "kite")) else radius if name in lengths else 1
+                        data.createVariable(name, kind, dims)[:] = 3 if kind == "i4" else unit * scale
+            if not good:
+                self.assertRaisesRegex(ValueError, "Earth's size", cases.unit_sphere, source, target)
+                continue
+            cases.unit_sphere(source, target)
+            with nc.Dataset(target) as data:
+                self.assertEqual((data.sphere_radius, set(data.variables)), (1.0, set(shapes) | set(whole)))
+                for name in data.variables:
+                    want = 3 if name in whole else np.pi if name == "areaCell" else 0.5
+                    self.assertTrue(np.allclose(data[name][:], want, rtol=1e-12), name)
+
     def test_outside_sets(self):
         """ci/rgone: the options of &damping are in that group, once and in every run of the case; the others in &nhyd_model."""
         inputs = (CI / "inputs.sh").read_text()
@@ -945,7 +1040,12 @@ class Scripts(unittest.TestCase):
         self.assertGreater(failed, 30)
 
     def test_double_plane(self):
-        """Every element of the doubled plane has its neighbours at the distance they had, and the links go both ways."""
+        """Every element of the plane put two or six times beside itself has its neighbours at the distance they had, and the links go both ways."""
+        for copies in (2, 6):
+            with self.subTest(copies):
+                self.check_plane(copies)
+
+    def check_plane(self, copies):
         rows, columns, dc = 6, 4, 10.0  # cells on lines dc / 2 apart in y
         cells = np.array([(c * dc * 3**0.5 / 2, (r + (c % 2) / 2) * dc) for c in range(columns) for r in range(rows)])
         size = np.array([columns * dc * 3**0.5 / 2, rows * dc])
@@ -961,14 +1061,14 @@ class Scripts(unittest.TestCase):
                     data.createVariable("xy"[axis] + place, "f8", (dimension,))[:] = cells[:, axis] if place == "Cell" else 0
             data.createVariable("indexToCellID", "i4", ("nCells",))[:] = np.arange(len(cells)) + 1
             data.createVariable("cellsOnCell", "i4", ("nCells", "maxEdges"))[:] = np.pad(near + 1, ((0, 0), (0, 1)))
-        cases.double_plane(path)
+        cases.double_plane(path, *([copies] if copies != 2 else []))
         with nc.Dataset(path) as data:
             data.set_auto_maskandscale(False)
             both = np.stack([data["xCell"][:], data["yCell"][:]], axis=-1)
             links = data["cellsOnCell"][:]
-            self.assertEqual((len(both), data.y_period, data["indexToCellID"][:].tolist()), (48, 120.0, list(range(1, 49))))
+            self.assertEqual((len(both), data.y_period, data["indexToCellID"][:].tolist()), (24 * copies, 60.0 * copies, list(range(1, 24 * copies + 1))))
         self.assertTrue((links[:, 6] == 0).all() and (links[:, :6] > 0).all())
-        distance = apart(both[:, None], both[links[:, :6] - 1], size * (1, 2))
+        distance = apart(both[:, None], both[links[:, :6] - 1], size * (1, copies))
         self.assertLess(np.abs(distance - dc).max(), 1e-6)
         pairs = {(i + 1, int(j)) for i, line in enumerate(links[:, :6]) for j in line}
         self.assertEqual(pairs, {(j, i) for i, j in pairs})
