@@ -518,7 +518,7 @@ LIBM = "/lib/x86_64-linux-gnu/libm.so.6"  # a library that the loader does take,
 STAND_IN = """#!{python}
 import os, sys
 if sys.argv[1:] == ["device"]:  # outside docker: the normal build
-    print("precision float64\\npending runs " + os.environ.get("RUNS", "closed")); sys.exit(0)
+    print("precision " + os.environ.get("PRECISION", "float64") + "\\npending runs " + os.environ.get("RUNS", "closed")); sys.exit(0)
 sys.path[:0] = [{here!r}, {ci!r}]
 import test_pair
 test_pair.stand_in(sys.argv)
@@ -1134,7 +1134,7 @@ class Pair(unittest.TestCase):
         listing = {p: sorted(x.name for x in (trial / p).iterdir()) for p in ("init", "forecast", "restart")}
         self.start_file(trial)
         runner = lambda **k: {"exe_dir": self.kit / "double", "rrtmg": self.kit / "rrtmg", "launcher": lambda n: [], "env": lambda n: {**os.environ, "LD_PRELOAD": LIBM}, "deadline": time.time() + 60,
-                              "precision": "dbl", "preload_sha256": record["preload_sha256"], **k}
+                              "preload_sha256": record["preload_sha256"], **k}
 
         def verdict(mode="", held=manifest, **k):
             shutil.rmtree(self.work / "r", ignore_errors=True)
@@ -1153,11 +1153,9 @@ class Pair(unittest.TestCase):
         with self.assertRaisesRegex(digest.Bad, "pinned"):
             port.pinned(target)
         self.assertEqual(verdict(preload_sha256="0" * 64)[0], "INPUTS_DIFFER")
-        with self.assertRaises(digest.Bad):
-            verdict(precision="sgl")
         self.assertEqual(verdict("beside"), ("DIFFERENT", ["forecast/run/more.nc: written or changed outside the output directory"]))
         self.assertEqual(verdict(), ("SAME", []))
-        for change in ({"RUNS": "open"}, {"LD_PRELOAD": "/none.so"}):  # the build for pending comparisons; no preload
+        for change in ({"RUNS": "open"}, {"LD_PRELOAD": "/none.so"}, {"PRECISION": "float32"}):  # the build for pending comparisons; no preload; another precision
             with self.assertRaises(port.Failed) as held_back:
                 verdict(env=lambda n: {**os.environ, "LD_PRELOAD": LIBM, **change})
             self.assertEqual(held_back.exception.verdict, "INCOMPLETE")

@@ -415,21 +415,14 @@ def pinned(reference):
     return record, manifest
 
 
-def precision_of(exe_dir, env, ranks=1):
-    """dbl or sgl, as the executable says it"""
-    exe = "cppmpas" if ranks == 1 else "cppmpas_mpi"
-    text = subprocess.run([str(exe_dir / exe), "device"], env=env, capture_output=True, text=True, timeout=60, check=True).stdout
-    return {"float64": "dbl", "float32": "sgl"}[re.search(r"^precision (\w+)$", text, re.M)[1]]
-
-
 def regress(trial, record, manifest, port, work, listing):
     """(verdict, lines). record, manifest: pinned(); listing: {phase: names in its run directory before the model}"""
     plan = json.loads((trial / "plan.json").read_text())
     inputs, models = phases_of(plan)
     digest.check(manifest)
     precision, ranks = manifest["precision"], manifest["ranks"]
-    if (plan["case"], port["precision"], plan.get("mpi_ranks", 1)) != (manifest["case"], precision, ranks):
-        raise digest.Bad(f"the manifest is that of {manifest['case']}, {precision}, {ranks} ranks")
+    if (plan["case"], plan.get("mpi_ranks", 1)) != (manifest["case"], ranks):
+        raise digest.Bad(f"the manifest is that of {manifest['case']}, {ranks} ranks")
     if {f["phase"] for f in manifest["files"]} != {*inputs, *models}:
         raise digest.Bad("the manifest has other phases than the case")
     if port["preload_sha256"] != record["preload_sha256"]:
@@ -483,8 +476,7 @@ def main(argv=None):
     record, manifest = pinned(args.reference)
     mpi = lambda ranks: [] if ranks == 1 else ["mpiexec", "--allow-run-as-root", "--oversubscribe", "-n", str(ranks)]
     env = lambda ranks: {**os.environ, "LD_PRELOAD": str(args.preload), "OMPI_MCA_pml": "ob1", "OMPI_MCA_btl": "self,sm" if ranks > 1 else "self"}
-    port = {"exe_dir": args.exe_dir, "rrtmg": args.rrtmg, "launcher": mpi, "deadline": time.time() + args.timeout, "precision": precision_of(args.exe_dir, env(manifest["ranks"]), manifest["ranks"]),
-            "env": env, "preload_sha256": digest.plain(args.preload)["content_sha256"]}
+    port = {"exe_dir": args.exe_dir, "rrtmg": args.rrtmg, "launcher": mpi, "deadline": time.time() + args.timeout, "env": env, "preload_sha256": digest.plain(args.preload)["content_sha256"]}
     if args.work.exists():
         raise digest.Bad(f"{args.work} exists: a result must be this run's")
     args.work.mkdir(parents=True)
