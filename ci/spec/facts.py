@@ -3,9 +3,9 @@ from dataclasses import dataclass
 from decimal import Decimal
 from functools import lru_cache
 import json
-import numpy as np
 from pathlib import Path
 import re
+import struct
 import xml.etree.ElementTree as ET
 
 HERE = Path(__file__).resolve().parent
@@ -72,7 +72,7 @@ ALARMS = {"config_conv_interval": "config_convection_scheme", "config_pbl_interv
 
 @lru_cache(None)
 def rounded(value, precision):
-    return float(np.float32(str(value))) if precision == "single" else float(value)
+    return struct.unpack("f", struct.pack("f", float(str(value))))[0] if precision == "single" else float(value)
 
 
 def reading(k, values, precision):

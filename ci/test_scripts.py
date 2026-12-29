@@ -135,6 +135,14 @@ class Scripts(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name)
 
+    def test_host_python(self):
+        """The runner's own Python lists the cases before any container is there: it has neither numpy nor netCDF4."""
+        code = ("import sys, runpy\nfor m in ('numpy', 'netCDF4', 'scipy'): sys.modules[m] = None\n"
+                "sys.argv = ['cases.py', *sys.argv[1:]]\nsys.path.insert(0, %r)\nrunpy.run_path(%r, run_name='__main__')" % (str(CI), str(CI / "cases.py")))
+        for mode in ("list", "one-trial", "swap", "disk"):
+            subprocess.run([sys.executable, "-c", code, mode, "SCM2DZ450"], check=True, capture_output=True, text=True)
+        subprocess.run([sys.executable, "-c", code, "inputs", "RGDS9", "RG"], check=True, capture_output=True, text=True)
+
     def test_acceptance(self):
         sides = [receipt("t-001", "11", "GenuineIntel"), receipt("t-002", "12", "AuthenticAMD")]
         sums, run = ("a" * 64, "b" * 64), {"GITHUB_RUN_ID": "13"}
