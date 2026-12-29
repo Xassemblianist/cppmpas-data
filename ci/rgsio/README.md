@@ -14,6 +14,7 @@ CPPMPAS's side, by mutants against these references. References are to MPAS 8.4.
 | `RGLONE` | RGL: all boundary records in one file, `filename_interval="none"` | the latest record at or before the start, then the earliest after the time (`mpas_atm_boundaries.F:146-155`) |
 | `RGLREF` | RGL: `reference_time` of `lbc_in` 6 h before a cold start | names and alarm from that time: the same ones as without it, since the shift is one interval. It shows only that MPAS takes the attribute so |
 | `RGIAUN` | RGIAU: records an hour before and after the start, the second with half the increments; restart at 03:10 | the nearest record (`mpas_atm_core.F:227`), the first of two equally near |
+| `RGIAUA` | RGIAUN with the first record two hours before the start; no restart | the nearest record where it lies after the start: the latest record before it is another one, with twice the increments |
 | `RGRREC` | RGR: one restart file a day; the restart run starts from its second record | the exact record; no checkpoint from the restart run, which would write into the file it has open |
 | `RGRSGL` | RGR: `precision="single"` for the restart stream (double precision build only) | real(4) values widened (`mpas_io.F:1933-1964`) |
 | `RGFLT` | RGR's cold start from an init file in single precision (double precision build only) | the same |

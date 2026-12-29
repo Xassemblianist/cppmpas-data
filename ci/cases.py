@@ -1517,7 +1517,7 @@ PARALLEL_CASES["JWDTP4"] = ("JWDT", 4)
 # the input files those streams read
 FORM_CASES = {
     "RGSSTI": ("RGSST", 66, None), "RGSSTT": ("RGSST", 126, None), "RGSSTF": ("RGSST", 54, None),
-    "RGLONE": ("RGL", 66, None), "RGLREF": ("RGL", 66, None), "RGIAUN": ("RGIAU", 24, (19, 12)),
+    "RGLONE": ("RGL", 66, None), "RGLREF": ("RGL", 66, None), "RGIAUN": ("RGIAU", 24, (19, 12)), "RGIAUA": ("RGIAU", 12, None),
     "RGRREC": ("RGR", 18, (12, 12)), "RGRSGL": ("RGR", 12, (6, 12)), "RGFLT": ("RGR", 12, None), "RGDIR": ("RGR", 12, (6, 12)),
     "RGREC30": ("RGR", 12, None), "RGTSN": ("RGR", 6, (6, 12)), "RGAPX": ("RGR", 12, (6, 12)), "RGRATT": ("RGR", 12, (6, 12)),
     "RGPIOP4": ("RGR24P4", 12, (6, 12)), "RGPIOSP4": ("RGR24P4", 12, (6, 12)), "RGPIODP4": ("RGR24P4", 12, (6, 12)),
@@ -3881,14 +3881,14 @@ def stage_forms(trial, phase):
         for name in plan["lbc"]["files"]:
             (run / name).unlink()
         copy_records(run / "lbc.nc", [(trial / LBC_PHASE / name, 0) for name in plan["lbc"]["files"]])
-    if case == "RGIAUN":
-        # an hour before and an hour after the start, the second with half the increments: a cold start takes the first of
-        # two equally near records, the restart at 03:10 the second
+    if case in ("RGIAUN", "RGIAUA"):
+        # RGIAUN: an hour before and an hour after the start, the second with half the increments: a cold start takes the first of
+        # two equally near records, the restart at 03:10 the second. RGIAUA: two hours before and one after: the nearest is not the latest before
         source = trial / IAU_PHASE / plan["iau"]["file"]
         start = datetime.strptime(records(source)[0], "%Y-%m-%d_%H:%M:%S")
 
         def change(o):
-            for n, hours in enumerate((-1, 1)):
+            for n, hours in enumerate((-1, 1) if case == "RGIAUN" else (-2, 1)):
                 o.variables["xtime"][n] = letters(stamp_of(start + timedelta(hours=hours)))
             for name in plan["iau"]["fields"]:
                 o.variables[name][1] = o.variables[name][1] * 0.5

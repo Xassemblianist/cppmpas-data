@@ -277,16 +277,17 @@ class Scripts(unittest.TestCase):
             self.assertEqual([s for p in made for s in cases.records(p)], stamps)
             with nc.Dataset(trial / "sfc" / "s.nc") as whole, nc.Dataset(made[-1]) as last:
                 self.assertEqual(whole["sst"][-1].tobytes(), last["sst"][-1].tobytes())
-        trial = self.path / "RGIAUN"
-        for phase in ("iau", "forecast"):
-            (trial / phase).mkdir(parents=True)
-        write(trial / "iau" / "i.nc", [datetime(2026, 10, 12)], fields)
-        (trial / "forecast" / "a.nc").symlink_to("../iau/i.nc")
-        (trial / "plan.json").write_text(json.dumps({"case": "RGIAUN", "iau": {"file": "i.nc", "name": "a.nc", "restart_name": "b.nc", "fields": ["sst"]}}))
-        cases.stage_forms(trial, "forecast")
-        self.assertEqual(cases.records(trial / "forecast" / "a.nc"), ["2026-10-11_23:00:00", "2026-10-12_01:00:00"])
-        with nc.Dataset(trial / "forecast" / "a.nc") as data:
-            self.assertEqual((data["sst"][0] * 0.5).tobytes(), data["sst"][1].tobytes())
+        for case, first in (("RGIAUN", "2026-10-11_23:00:00"), ("RGIAUA", "2026-10-11_22:00:00")):
+            trial = self.path / case
+            for phase in ("iau", "forecast"):
+                (trial / phase).mkdir(parents=True)
+            write(trial / "iau" / "i.nc", [datetime(2026, 10, 12)], fields)
+            (trial / "forecast" / "a.nc").symlink_to("../iau/i.nc")
+            (trial / "plan.json").write_text(json.dumps({"case": case, "iau": {"file": "i.nc", "name": "a.nc", "restart_name": "b.nc", "fields": ["sst"]}}))
+            cases.stage_forms(trial, "forecast")
+            self.assertEqual(cases.records(trial / "forecast" / "a.nc"), [first, "2026-10-12_01:00:00"])
+            with nc.Dataset(trial / "forecast" / "a.nc") as data:
+                self.assertEqual((data["sst"][0] * 0.5).tobytes(), data["sst"][1].tobytes())
         trial = self.path / "RGFLT1"
         for phase in ("init", "forecast"):
             (trial / phase).mkdir(parents=True)
