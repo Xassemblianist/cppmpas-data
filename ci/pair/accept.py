@@ -272,7 +272,7 @@ def collect(jobs, directory, plant="", differed=None, run_id=None, commits=None)
                 new.append(f"{r['case']}\t{r['precision']}\t{r['cpu']['vendor_id']}\t{r['workflow']['GITHUB_RUN_ID']}")
             if "planted" in r:
                 planted += 1
-                if r["planted"] != plant or r["verdict"] != "PLANTED":
+                if r["verdict"] != "PLANTED":
                     good = False
             elif r["verdict"] != "SAME":
                 good = False

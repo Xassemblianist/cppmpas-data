@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Tests of what an outside check of the pair route asked for (test_pair.py has the stand-ins)."""
+import hashlib
+import io
 import json
 from pathlib import Path
 import shutil
+import tarfile
 import unittest
 from unittest import mock
 
@@ -122,6 +125,12 @@ class Fixes(unittest.TestCase):
         self.assertTrue((self.work / "archive/RG/SHA256SUMS").exists())
         self.assertEqual(result["change"]["index"], [3, 4, 4])
         self.assertEqual(result["change"]["phase"], "forecast")
+        manifest = digest.load(self.work / "result/RG/mpas.json.gz")
+        accept.plant_at(result, manifest, PLANT)
+        left = result["change"]["bits"][0]
+        for change in ({"bits": [left, f"{int(left, 16) ^ 3:0{len(left)}x}"]}, {"index": [3, 4, 3]}, {"count": 2}):
+            with self.subTest(change=change), self.assertRaisesRegex(accept.Refused, "location or bits"):
+                accept.plant_at({**result, "change": {**result["change"], **change}}, manifest, PLANT)
 
     def test_dead(self):
         def die(case, env, log):
@@ -165,6 +174,19 @@ class Fixes(unittest.TestCase):
         made["environment"]["container_image_id"] = "sha256:" + "9" * 64
         digest.save(sides[1] / "provenance.json", made)
         accept.judge(sides)
+        for text, name, both, new in (("another texts", "mpas/init/namelist.init_atmosphere", False, b"&a\n b = 1\n/\n"),
+                                      ("package list", "build/packages.tsv", True, b"a\t1\n"),
+                                      ("not the text MPAS ran with", "cppmpas/forecast/run/namelist.atmosphere", True, b"&a\n/\n")):
+            with self.subTest(text=text):
+                changed = [shutil.copytree(s, self.work / "changed" / s.name, dirs_exist_ok=True) for s in sides]
+                for side in changed if both else changed[1:]:
+                    replace_member(side / "recipe.tar.gz", name, new)
+                    result = json.loads((side / "result.json").read_text())
+                    if name.startswith("mpas/init/"):
+                        result["preparation"]["init"]["namelist.init_atmosphere"] = hashlib.sha256(new).hexdigest()
+                        digest.save(side / "result.json", result)
+                with self.assertRaisesRegex(accept.Refused, text):
+                    accept.judge(changed)
         for filename, keys in [
                 ("provenance", "build executables_sha256"), ("provenance", "environment apt"),
                 ("provenance", "environment container_base"), ("result", "inputs forecast x.init.nc"),
@@ -309,6 +331,19 @@ class Replay(unittest.TestCase):
         self.assertEqual(self.run_one(env={"EXPECT": token})["verdict"], "SAME")
 
 
+def replace_member(path, name, new):
+    """The tar file with other bytes in one member"""
+    with tarfile.open(path) as tar:
+        held = {m.name: tar.extractfile(m).read() for m in tar if m.isfile()}
+    if name not in held:
+        raise KeyError(name)
+    with tarfile.open(path, "w:gz") as tar:
+        for key, data in {**held, name: new}.items():
+            info = tarfile.TarInfo(key)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+
 class Independent(unittest.TestCase):
     def test_records(self):
         with t.tempfile.TemporaryDirectory() as d:
@@ -347,6 +382,13 @@ class Independent(unittest.TestCase):
             data[at:at + 8] = (2 ** 32 - 1).to_bytes(8, "big")
             path.write_bytes(data)
             self.assertEqual(list(audit.file_values(path, entry, {})), [])
+            import netCDF4 as nc
+            with nc.Dataset(path, "w", format="NETCDF3_CLASSIC") as data:  # records of 3 and 5 bytes, each filled up to 4
+                for name, size in (("Time", None), ("three", 3), ("five", 5)):
+                    data.createDimension(name, size)
+                for name in ("three", "five"):
+                    data.createVariable(name, "i1", ("Time", name))[:] = [[i + k for k in range(data.dimensions[name].size)] for i in range(4)]
+            self.assertEqual(list(audit.file_values(path, digest.entry(path), {})), [])
 
 
 class Spoiled(unittest.TestCase):
@@ -412,6 +454,9 @@ class Spoiled(unittest.TestCase):
                 pair.spoils_of(bad)
         result = self.run_one(env={"SPOIL": "value@RG:forecast/none.nc:qv:3"})
         self.assertEqual(result["verdict"], "INCOMPLETE")
+        result = self.run_one(env={"SPOIL": "value@RG:nowhere/diag.nc:qv:3"})
+        self.assertEqual(result["verdict"], "INCOMPLETE")
+        self.assertIn("SPOIL: only None happened", result["reason"])
 
 
 if __name__ == "__main__":

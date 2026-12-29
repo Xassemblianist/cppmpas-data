@@ -348,7 +348,7 @@ class Registry(unittest.TestCase):
                 last = sorted(wanted)[-1]
                 self.assertEqual(len(check(self.header(data), {k: v for k, v in wanted.items() if k != last})) >= 1, True)
                 self.assertIn(f"{last}2: missing, the stream holds it", check(self.header(data), {**wanted, last + "2": wanted[last]}))
-                self.assertTrue(check(self.header(data), real=11 - item["real"]))
+                self.assertTrue(any(": type " in x for x in check(self.header(data), real=11 - item["real"])))
                 self.assertTrue(any("units" in x or "attributes" in x for x in check(self.header(data, lambda b: b.replace(b"units", b"unitz", 1)))))
                 self.assertTrue(any("global attributes missing" in x for x in check(self.header(data, lambda b: b.replace(b"config_dt", b"config_dx", 1)))))
                 for change, text in ((lambda size: size + 1, "dimension nCells = "), (None, "dimension nCells is neither")):
