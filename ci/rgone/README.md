@@ -1,4 +1,4 @@
-# RGNM, RGCPNM, SCNM, SCMIX, RGLUS, RGLOG, RGSTP, RGDUR, RGMPTH, RGNL127, RGCPNL127, RGDAC, RGCPDAC, RGUGWPP4,
+# RGNM, RGCPNM, SCNM, SCMIX, RGLUS, RGLUSC, RGLOG, RGSTP, RGDUR, RGMPTH, RGNL127, RGCPNL127, RGDAC, RGCPDAC, RGUGWPP4,
 RGRAY, RGRAY2, RGCAMD, RGCAMD8, RGPDF, MWRK3, SCRK3, RGLRK3, SCMPT, SCBUK
 
 One change each to a case that has been run. Not run yet.
@@ -9,6 +9,7 @@ One change each to a case that has been run. Not run yet.
 | SCNM | SC | `config_monotonic = false` | the same with Kessler's three scalars |
 | SCMIX | SC | `config_mix_scalars = true` | the horizontal mixing of the scalars without an LES model (`mpas_atm_dissipation_models.F:1334-1409`) |
 | RGLUS | RGL | `config_split_dynamics_transport = false` and `config_relax_zone_divdamp_coef = 2.0` for 6.0; also `config_dt = 180` for 720, 6 h for 24 h, the restart run from 03:03, one record in it | the scalars' lateral boundaries in every Runge-Kutta step (`mpas_atm_time_integration.F:2509-2537`) |
+| RGLUSC | RGLTC | `config_split_dynamics_transport = false` with the default `config_relax_zone_divdamp_coef = 6.0`; also `config_dt = 360` for 720 | the same without the split where the default filter is stable (below); 568 cells of 169 to 269 km |
 | RGLOG | RGN | `config_print_global_minmax_vel = false`, `config_print_global_minmax_sca = true` | the log's lines of the scalars alone (`mpas_atm_time_integration.F:8907-8927`) |
 | RGSTP, RGDUR | RGN, 2 h | the end at 01:55:00, by `config_stop_time` and by `config_run_duration` | 12 steps of 600 s, the last one past the end; a stream with `output_interval="final_only"` |
 | RGMPTH | RGN | `config_microp_scheme = 'mp_thompson'` | the Thompson scheme with New Tiedtke, YSU and the MM5 surface layer |
@@ -25,13 +26,30 @@ One change each to a case that has been run. Not run yet.
 | SCMPT | SC | `config_microphysics_top = 8000.0` | Kessler's `qc`, `qr` and `rt_diabatic_tend` set to 0 above it (`mpas_atmphys_interface.F:938-946`) |
 | SCBUK | SC | `config_bucket_update = '00:05:00'`, `config_bucket_rainnc = 0.1` | nothing: without a convection scheme `l_acrain` stays false (`mpas_atmphys_manager.F:344`, 709), so `rainnc` passes 0.1 mm and `i_rainnc` stays 0 |
 
-RGLUS needs `config_relax_zone_divdamp_coef = 2.0`: with the default 6.0 MPAS 8.4.2 itself fails without the split, at 360 s (runs 52366004973, 52366023255)
-and at 180 s (runs 52384621093, 52384597344): the largest wind passes 140 m/s in the 8th and in the 9th step. The filter of the relaxation zone
-(`mpas_atm_time_integration.F:8108-8198`) has the factor `dcEdge**2 * (mask - 1) / 5 / (10 * dt)` with `dt` = `config_dt` (2337), not the dynamics' step. Split
-in three, a dynamics step applies a third of it; without the split all of it, and `config_dt` cancels. On this mesh (11,067 edges, 97 to 127 km) the largest
-eigenvalue times the dynamics' step is -2.53; the three stages of `config_time_integration_order = 2` are stable to -2.0, and that mode grows 2.38 times per
-step (1.03 with order 3, whose limit is -2.51; 0.36 per dynamics step with the split in three). With 2.0 it is -1.75, a factor of 0.56. MPAS confirms it: the
-same run at 180 s with 2.0 alone changed keeps its largest wind between 74 and 79 m/s for all 6 h (run 52392652108). The global runs without the split (MW, SC) have no such zone.
+**RGLUS has `config_relax_zone_divdamp_coef = 2.0`.** What was seen: with the default 6.0 MPAS 8.4.2 itself fails without the split on RGL's mesh, at 360 s (runs 52366004973,
+52366023255) and at 180 s (runs 52384621093, 52384597344); the largest wind passes 140 m/s in the 8th and in the 9th step. With 2.0 alone changed the run at 180 s keeps
+its largest wind between 74 and 79 m/s for all 6 h (run 52392652108).
+
+What the source says: the filter of the relaxation zone (`mpas_atm_time_integration.F:8108-8198`) has the factor
+`dcEdge**2 * (mask - 1) / 5 / (10 * dt * meshScalingRegionalEdge)` with `dt` = `config_dt` (2337), not the dynamics' step. Split in three, a dynamics step applies a third of it;
+without the split all of it, and `config_dt` cancels.
+
+What was calculated, not measured: the largest eigenvalue `z` (times the dynamics' step) of this filter alone, as a linear operator on each limited area at hand, and the factor
+by which its mode grows in one step without the split. The stages of `config_time_integration_order = 2` are stable to -2.0, those of order 3 to -2.51. The other tendencies
+are left out, so a factor above 1 does not prove that MPAS fails on that mesh, nor one below 1 that it runs.
+
+| Limited area | `meshDensity` in the zone, fourth root | `z` with 6.0 | order 2 | order 3 | `z` with 2.0 | order 2 |
+| --- | --- | --- | --- | --- | --- | --- |
+| RGL (120 km), a region of 521 cells of x1.40962 | 1 | -2.53, -2.51 | 2.38, 2.31 | 1.03, 0.99 | -1.75, -1.73 | 0.56, 0.53 |
+| two regions of x1.10242 (240 km), 3,322 and 515 cells | 1 | -2.54, -2.53 | 2.41, 2.37 | 1.05, 1.03 | -1.77, -1.76 | 0.59, 0.57 |
+| RGCPF0276 to RGCPF30, 10 meshes; RGCPT03, RGCPT06, RGLT05, RGLT15 | 0.99 to 1 | -2.53 | 2.36 to 2.37 | 1.02 to 1.03 | -1.65 | 0.41 |
+| four regions of finer icosahedral meshes at 15 and 30 km | 1 | -2.50 | 2.28 to 2.29 | 0.98 | -1.74, -1.75 | 0.54, 0.55 |
+| RGCPVL | 0.20 to 1.00 | -2.55 | 2.46 | 1.07 | -1.92 | 0.85 |
+| a region of 1,465 cells of x5.30210 | 0.31 to 0.96 | -2.37 | 1.90 | 0.78 | -1.66 | 0.43 |
+| RGLTW | 0.20 to 0.81 | -2.08 | 1.17 | 0.42 | -1.93 | 0.86 |
+| **RGLTC**, and three more regions where x5.30210 is coarse | 0.20 to 0.25 | **-0.60**, -0.52 to -0.50 | **0.53**, 0.58 to 0.60 | 0.54, 0.59 to 0.61 | -0.47, -0.43 to -0.35 | 0.61, 0.64 to 0.70 |
+
+So with 6.0 the filter alone is unstable at order 2 on 25 of these 29 meshes and stable on the 4 last: RGLUSC runs there with the default. The global runs without the split (MW, SC) have no such zone.
 
 RGLOG changes two switches: it shows the scalars' lines and that the winds' are absent. The winds' lines are in every case with the defaults.
 RGSTP and RGDUR also differ from RGN in their length and in the added stream `end`.

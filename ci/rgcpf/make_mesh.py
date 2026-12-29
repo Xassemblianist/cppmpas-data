@@ -41,6 +41,7 @@ for _suite in ("RGLT", "RGCPT"):
     for _case in (f"{_suite}C", f"{_suite}CS15"):
         CUT_POINTS[_case] = "Name: rgcpf\nType: circle\nPoint: 10.0, 90.0\nradius: 1300000.0\n"
     CUT_POINTS[f"{_suite}W"] = "Name: rgcpf\nType: circle\nPoint: 10.0, 40.0\nradius: 9000000.0\n"
+CUT_POINTS["RGLUSC"] = CUT_POINTS["RGLTC"]  # ci/rgone/README.md
 # RGCPF0276: the spacing of RGCPT03's smallest cells on a uniform mesh, at 15 s
 SPACING["RGCPF0276"] = 2756
 # RGKFR48 (ci/rgkf/README.md): x5.30210 turned by MPAS-Tools' grid_rotate, its refinement from 0 N, 0 E to 45 S, 115 W

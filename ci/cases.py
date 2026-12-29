@@ -2296,10 +2296,15 @@ for _case, _base in {"RGNM": "RGN", "RGCPNM": "RGCPN", "RGLOG": "RGN", "RGLUS": 
     same_set_up(_case, _base)
 DYN_CASES.update({case: (("config_monotonic", "false"),) for case in ("RGNM", "RGCPNM")})
 # RGLUS: RGL's region and options without the split, with 180 s for the whole step. MPAS divides the relaxation zone's filter by config_dt whatever the
-# split, so without it the default config_relax_zone_divdamp_coef of 6.0 makes the winds grow 2.4 times per step (ci/rgone/README.md); 2.0 is stable
+# split; on RGL's mesh MPAS fails without the split and with the default config_relax_zone_divdamp_coef of 6.0, and runs with 2.0 (ci/rgone/README.md)
 DYN_CASES["RGLUS"] = (("config_dt", "180.0"), ("config_split_dynamics_transport", "false"), ("config_relax_zone_divdamp_coef", "2.0"))
 LBC_CASES["RGLUS"] = LBC_CASES["RGDYL"]
 RESTART_CASES["RGLUS"] = (10620, 10620, 10620)  # 03:03 to 06:00, 59 steps of 180 s
+# RGLUSC: without the split too, but with the default coefficient, on RGLTC's region: there meshDensity weakens the filter to a fifth, which is stable. 360 s
+same_set_up("RGLUSC", "RGLTC")
+FINE_CASES["RGLUSC"], LBC_CASES["RGLUSC"] = (360, *FINE_CASES["RGLTC"][1:]), LBC_CASES["RGLTC"]
+STATIC_CASES += ("RGLUSC",)
+DYN_CASES["RGLUSC"] = (("config_split_dynamics_transport", "false"),)
 # options of &printout, each with the option its line follows
 PRINT_CASES = {"RGLOG": (("config_print_global_minmax_vel", "false", None), ("config_print_global_minmax_sca", "true", "config_print_global_minmax_vel"))}
 IDEAL_OPTIONS = {"SCNM": ("config_monotonic", "false"), "SCMIX": ("config_mix_scalars", "true")}

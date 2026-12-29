@@ -744,6 +744,13 @@ class Scripts(unittest.TestCase):
                 self.assertIn(case, cases.SHORT_ENDS)
                 self.assertTrue(0 < cases.SHORT_ENDS[case] < dt)
         self.assertEqual(dict(cases.DYN_CASES["RGLUS"]), {"config_dt": "180.0", "config_split_dynamics_transport": "false", "config_relax_zone_divdamp_coef": "2.0"})
+        # RGLUSC: RGLTC's mesh and phases at half its step, the coefficient left at its default
+        self.assertEqual(cases.DYN_CASES["RGLUSC"], (("config_split_dynamics_transport", "false"),))
+        self.assertEqual(cases.FINE_CASES["RGLUSC"], (360, 6 * 3600, 3 * 3600, 3600))
+        self.assertRegex(inputs, r"[ |]RGLUSC[|)]")
+        for table in (cases.CASES, cases.LONG_CASES, cases.FORECAST_RESTART_SECONDS, cases.RESTART_CASES, cases.RG_PACKAGES, cases.LBC_CASES, cases.SWAP_GIB, cases.make_mesh.CUT_POINTS):
+            self.assertEqual(table["RGLUSC"], table["RGLTC"])
+        self.assertTrue("RGLUSC" in cases.RG_CASES and "RGLUSC" in cases.STATIC_CASES and "RGLUSC" not in cases.CP_CASES)
         text = base
         for key, value, after in cases.PRINT_CASES["RGLOG"]:
             text = cases.add_nml(text, after, key, value) if after else cases.set_nml(text, key, value)
