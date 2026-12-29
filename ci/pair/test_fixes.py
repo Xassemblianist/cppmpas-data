@@ -10,6 +10,8 @@ import tarfile
 import unittest
 from unittest import mock
 
+import history
+import receipt
 import test_pair as t
 from test_pair import accept, digest, inventory, pair, port, registry
 
@@ -187,6 +189,17 @@ class Fixes(unittest.TestCase):
                         digest.save(side / "result.json", result)
                 with self.assertRaisesRegex(accept.Refused, text):
                     accept.judge(changed)
+        for new in (None, "trial:forecast/restart.2026-10-12_00.24.00.nc"):  # the init file is in no ledger of either side, or another file stands for it
+            changed = [shutil.copytree(s, self.work / "ledger" / s.name, dirs_exist_ok=True) for s in sides]
+            for side in changed:
+                result = json.loads((side / "result.json").read_text())
+                result["inputs"]["restart"].pop("x.init.nc")
+                if new:
+                    result["inputs"]["restart"]["x.init.nc"] = new
+                digest.save(side / "result.json", result)
+                replace_member(side / "recipe.tar.gz", "mpas/inputs.json", json.dumps(result["inputs"]).encode())
+            with self.subTest(new=new), self.assertRaisesRegex(accept.Refused, "restart/x.init.nc: missing"):
+                accept.judge(changed)
         for filename, keys in [
                 ("provenance", "build executables_sha256"), ("provenance", "environment apt"),
                 ("provenance", "environment container_base"), ("result", "inputs forecast x.init.nc"),
@@ -456,7 +469,98 @@ class Spoiled(unittest.TestCase):
         self.assertEqual(result["verdict"], "INCOMPLETE")
         result = self.run_one(env={"SPOIL": "value@RG:nowhere/diag.nc:qv:3"})
         self.assertEqual(result["verdict"], "INCOMPLETE")
-        self.assertIn("SPOIL: only None happened", result["reason"])
+        self.assertIn("SPOIL: only [] happened", result["reason"])
+        for bad in ("lose@RG:forecast/diag.nc:qv", "short@RG:forecast/diag.nc", "extra@RG:forecast"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "SPOIL"):
+                pair.spoils_of(bad)
+        with self.assertRaisesRegex(ValueError, "twice"):
+            pair.spoils_of("value@RG:forecast/diag.nc:qv:3 value@RG:forecast/diag.nc:qv:3")
+
+    def test_file_sets(self):
+        """A file less, a file more, a run of one step less"""
+        result = self.spoiled("lose@RG:forecast/diag.nc")
+        self.assertEqual(result["verdict"], "DIFFERENT")
+        self.assertIn("forecast/diag.nc: missing", result["reason"])
+        result = self.spoiled("extra@RG:forecast/more.nc")
+        self.assertEqual(result["verdict"], "DIFFERENT")
+        self.assertIn("forecast/more.nc: not in the reference", result["reason"])
+        self.assertEqual(self.spoiled("extra@RG:forecast/diag.nc")["verdict"], "INCOMPLETE")
+        result = self.spoiled("short@RG:forecast")
+        self.assertEqual(result["verdict"], "CRASH")
+        self.assertIn("complete steps 3 end 2026-10-12_00:36:00', expected 4 steps", result["reason"])
+        self.assertEqual(result["spoiled"], ["short forecast"])
+
+    def test_dead(self):
+        """The process dies after it has noted the difference of a spoiled run: still a test, no receipt, no archive"""
+        def die(case, env, log):
+            for name in ("trials", "port", "reference"):
+                (self.work / name).mkdir()
+            (self.work / "reference/SHA256SUMS").write_text("x")
+            digest.save(self.work / "result/RG/difference.json", {"reason": "theta", "attempt": env["ATTEMPT"]})
+            return 9
+        for text, uploads in (("", 1), ("value@RG:forecast/diag.nc:qv:3", 0)):
+            with self.subTest(spoil=text):
+                result = self.run_one(start=die, env={"SPOIL": text})
+                self.assertEqual((result["verdict"], "spoiled" in result), ("DIFFERENT", bool(text)))
+                self.assertEqual((self.work / "archive").exists(), not text)
+                with mock.patch.object(history, "gh") as gh, mock.patch.dict(t.os.environ, {"GITHUB_RUN_ID": "1"}):
+                    history.record(self.work, "o/r")
+                self.assertEqual(gh.call_count, uploads)
+
+    def test_unseen(self):
+        """A batch with SPOIL has no good end, not even for a case that it does not name"""
+        with mock.patch.dict(t.cases.CASES, {"OTHER": t.cases.CASES["RG"]}):
+            result = self.spoiled("value@OTHER:forecast/diag.nc:qv:3")
+        self.assertEqual((result["verdict"], result["spoiled"]), ("INCOMPLETE", []))
+
+    def test_planned(self):
+        def plan(spoil, *more):
+            with mock.patch.dict(t.os.environ, {"SPOIL": spoil}), t.contextlib.redirect_stdout(t.io.StringIO()) as out:
+                t.planner.main(["--vendor", "GenuineIntel", *more])
+            return json.loads(out.getvalue())
+        self.assertEqual(len(plan("value@RGREML:forecast/x.nc:qv:3", "RGREML")), 2)
+        for spoil, more in (("value@RG:forecast/x.nc:qv:3", ("RGREML",)), ("value@RGREML:forecast/x.nc:qv:3", ("RGREML", "RGOMLML")),
+                            ("value@RGREML:forecast/x.nc:qv:3", ("--done", ".", "--commits", "a" * 40, "b" * 40, "RGREML"))):
+            with self.subTest(more=more), mock.patch.dict(t.os.environ, {"CPPMPAS_COMMIT": "a" * 40, "DATA_COMMIT": "b" * 40}), self.assertRaisesRegex(ValueError, "SPOIL"):
+                plan(spoil, *more)
+        with mock.patch.object(t.cases, "SINGLE_ONLY", ("RGREML",)), self.assertRaisesRegex(ValueError, "no job"):
+            plan("value@RGREML:forecast/x.nc:qv:3", "RGREML")
+
+
+class Handover(unittest.TestCase):
+    def test_log(self):
+        """The runner's user cannot write where the root of pair.py's container made a directory: the server leaves the log in the box, the request takes it"""
+        with t.tempfile.TemporaryDirectory() as held:
+            work = Path(held)
+            for name in ("box", "run", "out", "end", "kit", "logs"):
+                (work / name).mkdir()
+            (work / "lib.so").write_text("x")
+            spec = {"run": "/work/run", "out": "/work/out", "end": "/work/end", "preload": "/work/lib.so", "inputs": {}, "env": {}, "command": ["c"],
+                    "log": "/work/logs/log", "timeout": 9}
+            (work / "box/a.request").write_text(json.dumps(spec))
+            (work / "box/stop").touch()
+            with mock.patch.object(t.box, "command", lambda *a: ["echo", "said"]):
+                t.box.serve(work, work / "kit", "image", [])
+            self.assertEqual(json.loads((work / "box/a.done").read_text())["status"], 0)
+            self.assertEqual(((work / "box/a.log").read_text(), list((work / "logs").iterdir())), ("said\n", []))
+            with mock.patch.object(t.box.secrets, "token_hex", lambda n: "a"):
+                self.assertEqual(t.box.request(work, {**spec, "log": str(work / "logs/log")}, 1)[0], 0)
+            self.assertEqual((work / "logs/log").read_text(), "said\n")
+
+    def test_order(self):
+        """The receipt of a difference is made before the packing"""
+        text = (HERE / "host.sh").read_text()
+        self.assertLess(text.index("history.py record"), text.index("-cf - failed"))
+
+
+class Needed(unittest.TestCase):
+    def test_inputs(self):
+        plan = {"init_file": "i.nc", "lbc": {"files": ["l.nc"]}, "sfc": {"file": "s.nc"}, "iau": {"file": "a.nc", "name": "b.nc", "restart_name": "c.nc"},
+                "ugwp": {"oro_file": "o.nc"}, "thompson_tables": ["T.DBL"], "partition_file": "p.4", "restart_run": {"input_restart": "r.nc"}}
+        case = {"thompson_tables_sha256": {"T.DBL": "1"}, "partition": {"sha256": "2"}}
+        both = {"i.nc": "trial:init/i.nc", "l.nc": "trial:lbc/l.nc", "s.nc": "trial:sfc/s.nc", "o.nc": "trial:init/o.nc", "T.DBL": "1", "p.4": "2"}
+        self.assertEqual(receipt.needed(plan, "forecast", case), {**both, "b.nc": "trial:iau/a.nc"})
+        self.assertEqual(receipt.needed(plan, "restart", case), {**both, "c.nc": "trial:iau/a.nc", "r.nc": "trial:forecast/r.nc"})
 
 
 if __name__ == "__main__":
