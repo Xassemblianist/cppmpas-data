@@ -1011,6 +1011,7 @@ class Pair(unittest.TestCase):
                          ("package_files_sha256 is missing", both("provenance.json", lambda r: r["cases"]["RG"].update(package_files_sha256={}))),
                          ("container is missing", both("provenance.json", lambda r: r["environment"].pop("container_image_id"))),
                          ("should not have", both("provenance.json", lambda r: r["cases"]["RG"].update(gocart_sha256={"a": "3" * 64}))),
+                         ("level_init, which the case should not have", both("provenance.json", lambda r: r["cases"]["RG"].update(level_init={"phase": "init"}))),
                          ("another preload", both("result.json", lambda r: r.update(preload_sha256="3" * 64))),
                          ("container of its own", both("result.json", lambda r: r["cppmpas"].update(isolated=False))),
                          ("pending", both("result.json", lambda r: r["cppmpas"]["said"].update(pending_runs=False))),

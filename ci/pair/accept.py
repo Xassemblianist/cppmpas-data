@@ -42,7 +42,8 @@ INPUTS = {
     "grid_source_sha256": lambda case, plan: base_of(case) in cases.JW_GRIDS, "sfc_first_guess_sha256": lambda case, plan: base_of(case) in cases.SFC_CASES,
     "iau_first_guess_sha256": lambda case, plan: base_of(case) in cases.IAU_CASES, "geog_sha256": lambda case, plan: bool(plan.get("geog_datasets")),
     "ugwp_inputs_sha256": lambda case, plan: bool(plan.get("ugwp")), "gocart_sha256": lambda case, plan: bool(plan.get("gocart")),
-    "thompson_tables_sha256": lambda case, plan: bool(plan.get("thompson_tables"))}
+    "thompson_tables_sha256": lambda case, plan: bool(plan.get("thompson_tables")),
+    "level_init": lambda case, plan: "layers" in plan}
 
 
 def sha(path):
