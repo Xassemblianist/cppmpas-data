@@ -2504,6 +2504,53 @@ for _case, _base in {"RGPOM720P2": "RGNE2", "RGPOMTP4": "RGNT4", "RGPOPTP4": "RG
     CASES[_case] = CASES[_base]
 STREAMS_DT["RGPOM720P2"] = 720
 STREAMS_COLD += ("RGPOPTP4",)
+# ---- Changed input files, the aerosols' climatology, and streams (ci/rginputs/README.md); none has run ---------------------
+def twelve_steps(case, base, dt, forecast=None, history=None):
+    """`case` runs as `base` does, but once, without a restart, 12 steps unless given; the state after steps 1, 2 and 10 stays (TWELVE_STEPS)."""
+    global TWELVE_STEPS
+    if case in CASES:
+        raise ValueError(f"{case} is already a case")
+    same_set_up(case, base)
+    TWELVE_STEPS += (case,)
+    LONG_CASES[case] = (forecast or 12 * dt, history or 12 * dt)
+    FORECAST_RESTART_SECONDS[case] = LONG_CASES[case][0]
+    RESTART_CASES.pop(case, None)
+    INTERVAL_CASES[case] = (*INTERVAL_CASES.get(base, ()), ("config_dt", f"{dt}.0"))
+
+
+TWELVE_STEPS = ()
+# What rewrite_init changes in init_atmosphere's file before the first model run
+INIT_CHANGES = {"RGNOSST": {"without": "sst"}, "RGCPNOSST": {"without": "sst"}, "RGCDF1": {"form": "NETCDF3_CLASSIC"}, "RGCDF2": {"form": "NETCDF3_64BIT_OFFSET"},
+                **{f"RGSOIL{n}": {"soil": n} for n in (5, 6, 7, 8)}, "RGCPSOIL8": {"soil": 8}}
+for _case in INIT_CHANGES:
+    twelve_steps(_case, "RGCPN" if _case.startswith("RGCP") else "RGN", 600)
+SOIL_BELOW = 0.5  # m, the thickness of each soil layer below MPAS's four
+# What table_text changes in MPAS's NoahmpTable.TBL
+NOAHMP_TABLES = {"RGNMPRUC": "ruc", "RGNMPRUCD10": "ruc", "RGNMTEXTRA": "extra", "RGNMTORDER": "order", "RGNMTUNUSED": "unused"}
+for _case in NOAHMP_TABLES:
+    twelve_steps(_case, "RGNMP", 600 if _case == "RGNMPRUCD10" else 720)
+# The history holds xtime and swdnb only, every 4 steps of 720 s: between the calls of the shortwave radiation, which RGOV has every 20 minutes
+SWDNB_CASES = {"RGOVSW": "RGOV", "RGCPOVSW": "RGCPOV"}
+for _case, _base in SWDNB_CASES.items():
+    twelve_steps(_case, _base, 720, 20 * 720, 4 * 720)
+# RGTHAW's and RGTHAI's init with convection_permitting and 600 s
+for _case, _zero in {"RGCPTHAW": "nifa", "RGCPTHAI": "nwfa"}.items():
+    same_set_up(_case, "RGCPTHAG")
+    ZERO_AEROSOL[_case] = _zero
+    LONG_CASES[_case], FORECAST_RESTART_SECONDS[_case], RESTART_CASES[_case] = (6 * 3600, 3 * 3600), 11400, (10200,) * 3
+GOCART_CASES += ("RGCPTHAW", "RGCPTHAI")
+# ci/rgpo's streams: RGPOHG with both climatologies in mesoscale_reference; RGPOHR with the profiles, 12 steps, the restart run of 5 from step 7
+STREAMS_CASES.update({"RGPOHG": "RGTHAG", "RGPOHR": "RGTHA"})
+# ci/rgpop4's: the convection's edge tendency with the scheme off or Kain-Fritsch, and the two suites on finer meshes for 12 steps; the cold start only
+_POOLS = {"RGPOK": "RGKF", "RGPOCU": "RGOSCU", "RGCPPOK": "RGCPKF", "RGCPPOCU": "RGCPOSCU", "RGPOM60": "RG60", "RGPOPM120": "RGCP120"}
+POOL_RANK_CASES.update(_POOLS)
+STREAMS_CASES.update(_POOLS)
+STREAMS_COLD += tuple(_POOLS)
+CASES.update({case: CASES[STREAMS_CASES[case]] for case in ("RGPOHG", "RGPOHR", *_POOLS)})
+STREAMS_RUNS = {"RGPOHR": (12, 7, 5), "RGPOM60": (12, 6, 0), "RGPOPM120": (12, 6, 0)}  # steps, steps to the checkpoint, steps of the restart run; the others: 24, 12, 24
+SWAP_GIB.update({"RGPOM60": SWAP_GIB["RG60"], "RGPOPM120": 16})
+ONE_TRIAL_CASES += ("RGPOM60",)
+DISK_GIB["RGPOM60"] = 40
 # The step enters Kessler's scheme: there must be cloud water at the end (validate_cloud)
 CLOUD_CASES = ("SCDT1", "SCDT2", "SCDT6", "SCDT6P4", "SCLESDT6", "SCTKEDT6")
 
@@ -2977,6 +3024,102 @@ def check_rain(path, dt, case):
         raise ValueError(f"{case}: the rain falls less than 0.75 of a layer in a step")
 
 
+NOAHMP_TABLE = "NoahmpTable.TBL"
+
+
+def table_text(text, change):
+    """MPAS's Noah-MP table with one change: the soil parameters of STAS_RUC in use ("ruc"), one of them changed that is not in use ("unused"),
+    a group that no read asks for ("extra"), or two groups in the other order ("order")."""
+    def once(pattern, new, text):
+        text, count = re.subn(pattern, new, text, flags=re.S | re.M)
+        if count != 1:
+            raise ValueError(f"{NOAHMP_TABLE}: {count} places for the change {change}")
+        return text
+
+    if change == "ruc":
+        return once(r'^( *SLTYPE *= *)"STAS"', r'\1"STAS_RUC"', text)
+    if change == "unused":
+        return once(r"^(&noahmp_soil_stas_ruc_parameters\n(?:(?!^/).)*?^ *BB *= *)4\.050,", r"\g<1>4.125,", text)
+    if change == "extra":
+        return text.rstrip("\n") + "\n\n&unused\n X = 1\n/\n"
+    if change == "order":
+        group = r"(^&{}\n.*?^/\n)"
+        return once(group.format("noahmp_rad_parameters") + r"(\s*)" + group.format("noahmp_global_parameters"), r"\3\2\1", text)
+    raise ValueError(f"{NOAHMP_TABLE}: no change {change}")
+
+
+def rewrite_init(path, without=None, form=None, soil=None):
+    """The file again without the variable `without`, in the format `form`, or with `soil` layers in the ground: those below the fourth are
+    SOIL_BELOW thick and hold what the fourth does."""
+    import netCDF4 as nc
+    import numpy as np
+
+    old = path.with_name(path.name + ".first")
+    path.rename(old)
+    with nc.Dataset(old) as a, nc.Dataset(path, "w", format=form or a.data_model) as b:
+        for data in (a, b):
+            data.set_auto_maskandscale(False)
+            data.set_auto_chartostring(False)
+        b.set_fill_off()
+        if without and without not in a.variables:
+            raise ValueError(f"{path} has no {without}")
+        layers = len(a.dimensions["nSoilLevels"]) if soil else 0
+        if soil and (layers != 4 or soil <= layers):
+            raise ValueError(f"{path} has {layers} soil layers")
+        b.setncatts({name: a.getncattr(name) for name in a.ncattrs()})
+        for name, dim in a.dimensions.items():
+            b.createDimension(name, None if dim.isunlimited() else soil if soil and name == "nSoilLevels" else len(dim))
+        kept = {name: v for name, v in a.variables.items() if name != without}
+        for name, v in kept.items():
+            b.createVariable(name, v.dtype, v.dimensions).setncatts({x: v.getncattr(x) for x in v.ncattrs()})
+        for name, v in kept.items():
+            value = v[...]
+            if soil and "nSoilLevels" in v.dimensions:
+                if v.dimensions[-1] != "nSoilLevels" or name not in ("dzs", "zs", "sh2o", "smois", "tslb"):
+                    raise ValueError(f"{path} {name}: not a field of the ground this knows")
+                more = np.repeat(value[..., -1:], soil - layers, axis=-1)
+                if name == "dzs":
+                    more[...] = SOIL_BELOW
+                if name == "zs":  # the middle of the layer (mpas_atmphys_initialize_real.F:326-331)
+                    more = value[..., -1:] + a.variables["dzs"][...][..., -1:] / 2 + SOIL_BELOW * (np.arange(soil - layers) + 0.5)
+                value = np.concatenate([value, more.astype(value.dtype)], axis=-1)
+            b.variables[name][...] = value
+    if form:
+        with path.open("rb") as data:
+            if (magic := data.read(4)) != {"NETCDF3_CLASSIC": b"CDF\x01", "NETCDF3_64BIT_OFFSET": b"CDF\x02"}[form]:
+                raise ValueError(f"{path} begins with {magic}, not as {form}")
+    old.unlink()
+
+
+def validate_change(init, history, checkpoint, case):
+    """The changed input acted: without sst the model starts with 0 everywhere, every layer of the ground is in the checkpoint and the last one's
+    temperature has changed, and swdnb is there at every time and not 0."""
+    import netCDF4 as nc
+    import numpy as np
+
+    def read(path, name):
+        with nc.Dataset(path) as data:
+            data.set_auto_maskandscale(False)
+            return np.asarray(data.variables[name][...])
+
+    change = INIT_CHANGES.get(case, {})
+    if change.get("without") and read(history[0], change["without"]).any():
+        raise ValueError(f"{case}: {change['without']} is not 0 at the start")
+    if change.get("soil"):
+        first, last = read(init, "tslb"), read(checkpoint, "tslb")
+        if last.shape[-1] != change["soil"] or not np.isfinite(last).all():
+            raise ValueError(f"{case}: the checkpoint's tslb has {last.shape[-1]} layers or is not finite")
+        columns = int((first[..., -1] != last[..., -1]).sum())
+        print(f"{case}: columns whose lowest soil temperature has changed: {columns}", flush=True)
+        if not columns:
+            raise ValueError(f"{case}: the lowest soil layer did not change")
+    if case in SWDNB_CASES:
+        lit = [int((read(path, "swdnb") > 0).sum()) for path in history]
+        print(f"{case}: columns with swdnb above 0 at each time:", *lit, flush=True)
+        if not all(lit[1:]):
+            raise ValueError(f"{case}: swdnb is 0 everywhere")
+
+
 def zero_field(path, name):
     """Set the variable `name` of a file to zero everywhere; it must have held something."""
     import netCDF4 as nc
@@ -3290,7 +3433,8 @@ def prepare_streams(case, trial):
             path = directory / "namelist.atmosphere"
             path.write_text(set_nml(path.read_text(), "config_dt", f"{STREAMS_DT[case]}.0"))
     dt = int(plan["dt_seconds"])
-    run_seconds, checkpoint_seconds = STREAMS_STEPS * dt, STREAMS_STEPS // 2 * dt
+    cold, first, again = STREAMS_RUNS.get(case, (STREAMS_STEPS, STREAMS_STEPS // 2, STREAMS_STEPS))
+    checkpoint_seconds = first * dt
     checkpoint = start + timedelta(seconds=checkpoint_seconds)
     for path in (trial / RESTART_PHASE).glob("restart.*"):
         path.unlink()
@@ -3315,7 +3459,7 @@ def prepare_streams(case, trial):
         for directory in (package, trial / STREAMS_PHASE, trial / RESTART_PHASE):
             path = directory / "streams.atmosphere"
             text = path.read_text().replace("@INPUT@", plan["init_file"])
-            for key, seconds in (("@EVERY@", 4 * dt), ("@BUDGET@", (7 if case in FIELD_CASES else 8) * dt), ("@CHECKPOINT@", checkpoint_seconds)):
+            for key, seconds in (("@EVERY@", 4 * dt), ("@BUDGET@", (7 if case in FIELD_CASES else 8) * dt), ("@CHECKPOINT@", min(first, again) * dt if directory.name == RESTART_PHASE else checkpoint_seconds)):
                 text = text.replace(key, duration(seconds))
             if case == "RGCPDYAF":  # the budget at the start and at the end only
                 text, removed = re.subn(r'<stream name="pv".*?</stream>\n\n', "", text, flags=re.S)
@@ -3324,7 +3468,7 @@ def prepare_streams(case, trial):
             path.write_text(text)
     for phase in (STREAMS_PHASE, RESTART_PHASE):
         nml = trial / phase / "namelist.atmosphere"
-        text = set_nml(nml.read_text(), "config_run_duration", f"'{duration(run_seconds)}'")
+        text = set_nml(nml.read_text(), "config_run_duration", f"'{duration((again if phase == RESTART_PHASE else cold) * dt)}'")
         if phase == RESTART_PHASE:
             text = set_nml(text, "config_start_time", f"'{stamp_of(checkpoint)}'")
         nml.write_text(text)
@@ -3332,7 +3476,7 @@ def prepare_streams(case, trial):
                 phases=(["tables"] if plan.get("thompson_tables") else []) + ["init"] + ([LBC_PHASE] if boundaries else []) + [STREAMS_PHASE] + (
                     [RESTART_PHASE] if case not in STREAMS_COLD else []),
                 allow_errors=[STREAMS_PHASE, RESTART_PHASE] if forms else [], input_restart=name,
-                steps_per_run=STREAMS_STEPS)
+                steps_per_run=cold, **({"restart_steps": again} if again and again != cold else {}))
     for key in ("restart_run", "bisection_steps", "bisection_template", "bisection_fields", "initdump_template",
                 "initdump_fields"):
         plan.pop(key, None)
@@ -3345,7 +3489,8 @@ def prepare_streams(case, trial):
 # (files, variables and records of each run, as the published 4-rank cases with the same active packages: RGPODP4 and RGPOFP4, RGPOPP4)
 CHECKED_STREAMS_CASES = {"RGPOMP2": ((11, 1459, 20), (9, 1251, 18)), "RGPOPP2": ((11, 1587, 20), (9, 1377, 18)),
                          "RGPOMP4": ((11, 1459, 20), (9, 1251, 18)), "RGPOM720P2": ((11, 1459, 20), (9, 1251, 18)),
-                         "RGPOMTP4": ((11, 1459, 20), (9, 1251, 18)), "RGPOPTP4": ((11, 1587, 20),)}  # the last: STREAMS_COLD
+                         "RGPOMTP4": ((11, 1459, 20), (9, 1251, 18)), "RGPOPTP4": ((11, 1587, 20),),  # STREAMS_COLD
+                         **{case: (None,) for case in _POOLS}}  # their totals are not known
 
 
 def check_streams_written(trial):
@@ -3405,7 +3550,7 @@ def check_streams_written(trial):
         written = {p.name for p in run.glob("*.nc") if not p.is_symlink()}
         if written != expected:
             raise ValueError(f"{phase}/ holds {sorted(written ^ expected)}, more or less than its streams write")
-        if (len(written), variables, times) != totals:
+        if totals and (len(written), variables, times) != totals:
             raise ValueError(f"{phase}/ holds {len(written)} files, {variables} variables and {times} records, expected {totals}")
 
 
@@ -3963,7 +4108,11 @@ def prepare_one(case, downloads, build, trial):
         plan.update(phases=sorted(plan_phases(plan), key=("tables", "static", "init", LBC_PHASE, SFC_PHASE, IAU_PHASE, "steps", "forecast",
                                                           RESTART_PHASE).index))
         del plan["initdump_template"], plan["initdump_fields"]  # the mesh's own case has it: it is written before the first step
-    one_phase = case in SET_FORMS or case in NEW_STEPS or case in ONE_RUNS or case in JW_SPHERES or (case in OFF_CASES and case not in (*OFF_ALL_PHASES, *YE_DAY))
+    if case in NOAHMP_TABLES:
+        (package / NOAHMP_TABLE).write_text(table_text((build / "tables" / NOAHMP_TABLE).read_text(), NOAHMP_TABLES[case]))
+    if case in SWDNB_CASES:
+        (package / "stream_list.atmosphere.output").write_text("xtime\nswdnb\n")
+    one_phase = case in SET_FORMS or case in NEW_STEPS or case in ONE_RUNS or case in TWELVE_STEPS or case in JW_SPHERES or (case in OFF_CASES and case not in (*OFF_ALL_PHASES, *YE_DAY))
     if case in NO_STEPS_CASES or one_phase:
         plan.update(phases=[phase for phase in plan_phases(plan) if phase != "steps"])
         for key in ("bisection_steps", "bisection_template", "bisection_fields", "initdump_template",
@@ -4305,6 +4454,8 @@ def before_phase(trial, phase):
         make_increments(trial)  # after the iau phase's init, before the first model run
     if plan["case"] in FORM_CASES and phase in ("forecast", RESTART_PHASE):
         stage_forms(trial, phase)
+    if plan["case"] in INIT_CHANGES and phases.index(phase) == phases.index("init") + 1:
+        rewrite_init(trial / "init" / plan["init_file"], **INIT_CHANGES[plan["case"]])
     if plan.get("base_case", plan["case"]) in RAIN_CASES and phases.index(phase) == phases.index("init") + 1:
         make_rain(trial / "init" / plan["init_file"])
         check_rain(trial / "init" / plan["init_file"], plan["dt_seconds"], plan["case"])
@@ -4577,8 +4728,9 @@ def validate(trial):
         return
     if plan["case"] in STREAMS_CASES:
         validate_streams(trial)
-        if plan["case"] in ("RGPOG", "RGPOGP4"):
-            validate_gocart(trial, plan, (STREAMS_PHASE,))
+        if plan["case"] in ("RGPOG", "RGPOGP4", "RGPOHG", "RGPOHR"):
+            if plan["case"] != "RGPOHR":  # the profiles
+                validate_gocart(trial, plan, (STREAMS_PHASE,))
             validate_first_record(trial, plan)
         return
     dt = plan["dt_seconds"]
@@ -4732,6 +4884,8 @@ def validate(trial):
     every = plan["history_interval_seconds"]
     if offsets(history, start) != [timedelta(seconds=s) for s in range(0, plan["forecast_seconds"] + 1, every)]:
         raise ValueError(f"History {[p.name for p in history]} does not hold every {every} s")
+    if plan["case"] in INIT_CHANGES or plan["case"] in SWDNB_CASES:
+        validate_change(trial / "init" / plan["init_file"], history, files_at(forecast, plan["restart_template"])[-1], plan["case"])
     if plan["case"] in CLOUD_CASES:
         validate_cloud(history[-1], plan["case"])
     # one checkpoint every restart interval (the cases other than RGSST have one: their interval is more than half

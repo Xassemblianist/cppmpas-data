@@ -1545,6 +1545,101 @@ exec {shutil.which('mv')} "$@"
             with nc.Dataset(path) as data:
                 self.assertEqual(data["nifa"][0].tolist(), [[1, 1], [0, 0], [3, 3], [0, 0]])
 
+    def test_input_cases(self):
+        """ci/rginputs: what each case changes, its lengths and its inputs."""
+        inputs = (CI / "inputs.sh").read_text()
+        for case in cases.TWELVE_STEPS:
+            dt = 720 if case in (*cases.SWDNB_CASES, "RGNMPRUC", "RGNMTEXTRA", "RGNMTORDER", "RGNMTUNUSED") else 600
+            want = (14400, 2880) if case in cases.SWDNB_CASES else (12 * dt, 12 * dt)
+            self.assertEqual((cases.LONG_CASES[case], cases.FORECAST_RESTART_SECONDS[case], dict(cases.INTERVAL_CASES[case])["config_dt"]), (want, want[0], f"{dt}.0"), case)
+            self.assertNotIn(case, cases.RESTART_CASES)
+            self.assertEqual(sum(case in table for table in (cases.INIT_CHANGES, cases.NOAHMP_TABLES, cases.SWDNB_CASES)), 1, case)
+            self.assertEqual(case in cases.CP_CASES, case.startswith("RGCP"), case)
+        self.assertEqual({case: cases.ZERO_AEROSOL[case] for case in ("RGCPTHAW", "RGCPTHAI")}, {"RGCPTHAW": cases.ZERO_AEROSOL["RGTHAW"], "RGCPTHAI": cases.ZERO_AEROSOL["RGTHAI"]})
+        self.assertLessEqual({"RGCPTHAW", "RGCPTHAI"}, set(cases.GOCART_CASES))
+        for case, (cold, first, again) in cases.STREAMS_RUNS.items():
+            self.assertEqual((first < cold, bool(again)), (True, case not in cases.STREAMS_COLD), case)
+        plan = {"steps_per_run": 12, "restart_steps": 5}
+        self.assertEqual([ref.phase_steps(plan, phase) for phase in (cases.STREAMS_PHASE, cases.RESTART_PHASE)], [12, 5])
+        for case in (*cases.TWELVE_STEPS, "RGCPTHAW", "RGCPTHAI", "RGPOHG", "RGPOHR", "RGPOK", "RGPOCU", "RGCPPOK", "RGCPPOCU", "RGPOM60", "RGPOPM120"):
+            self.assertRegex(inputs, rf"[ |]{case}[|)]")
+
+    def test_noahmp_table(self):
+        """Each change of Noah-MP's table is what its name says; a table without the place, or with two, is refused."""
+        group = lambda name, body: f"&{name}\n{body}\n/\n"
+        rad, glob = group("noahmp_rad_parameters", " A = 1 / 2"), group("noahmp_global_parameters", " B = 2")
+        soil = group("noahmp_stas_soil_categories", ' SLTYPE  = "STAS"  ! or "STAS_RUC"\n SLCATS = 19')
+        stas, ruc = group("noahmp_soil_stas_parameters", " BB      =    2.790,    4.050,"), group("noahmp_soil_stas_ruc_parameters", " ! x\n BB      =    4.050,    4.050,")
+        text = rad + "\n" + glob + soil + stas + ruc
+        change = cases.table_text
+        self.assertEqual(change(text, "ruc"), text.replace('= "STAS" ', '= "STAS_RUC" '))
+        self.assertEqual(change(text, "unused"), text.replace("! x\n BB      =    4.050", "! x\n BB      =    4.125"))
+        self.assertEqual(change(text, "order"), glob + "\n" + rad + soil + stas + ruc)
+        self.assertEqual(change(text, "extra"), text + "\n&unused\n X = 1\n/\n")
+        for name in ("ruc", "unused", "order"):
+            self.assertRaisesRegex(ValueError, "0 places", change, stas, name)
+        self.assertRaisesRegex(ValueError, "2 places", change, text + soil, "ruc")
+
+    def test_rewrite_init(self):
+        """The init file without a variable, in another format, or with more soil layers; everything else stays."""
+        path = self.path / "init.nc"
+        def write(layers=4):
+            with nc.Dataset(path, "w", format="NETCDF3_64BIT_DATA") as data:
+                data.file_id = "abc"
+                for name, n in (("Time", None), ("nCells", 2), ("nSoilLevels", layers)):
+                    data.createDimension(name, n)
+                data.createVariable("sst", "f4", ("Time", "nCells"))[0] = [280, 290]
+                data.createVariable("dzs", "f4", ("Time", "nCells", "nSoilLevels"))[0] = [[0.1, 0.3, 0.6, 1.0][:layers]] * 2
+                data.createVariable("zs", "f4", ("Time", "nCells", "nSoilLevels"))[0] = [[0.05, 0.25, 0.7, 1.5][:layers]] * 2
+                data.createVariable("tslb", "f4", ("Time", "nCells", "nSoilLevels"))[0] = np.arange(2 * layers).reshape(2, layers)
+        def read():
+            with nc.Dataset(path) as data:
+                return data.data_model, data.file_id, {name: v[:].tolist() for name, v in data.variables.items()}
+        write()
+        first = read()
+        cases.rewrite_init(path, without="sst")
+        self.assertEqual(read(), (*first[:2], {name: v for name, v in first[2].items() if name != "sst"}))
+        self.assertRaisesRegex(ValueError, "has no sst", cases.rewrite_init, path, without="sst")
+        for form, magic in (("NETCDF3_CLASSIC", b"CDF\x01"), ("NETCDF3_64BIT_OFFSET", b"CDF\x02")):
+            (self.path / "init.nc.first").unlink(missing_ok=True)
+            write()
+            cases.rewrite_init(path, form=form)
+            self.assertEqual((path.read_bytes()[:4], read()), (magic, (form, *first[1:])))
+        write()
+        cases.rewrite_init(path, soil=6)
+        after = read()[2]
+        self.assertEqual((after["sst"], after["tslb"]), (first[2]["sst"], [[[0, 1, 2, 3, 3, 3], [4, 5, 6, 7, 7, 7]]]))
+        self.assertTrue(np.allclose(after["dzs"][0][1], [0.1, 0.3, 0.6, 1.0, 0.5, 0.5]) and np.allclose(after["zs"][0][1], [0.05, 0.25, 0.7, 1.5, 2.25, 2.75]))
+        self.assertRaisesRegex(ValueError, "6 soil layers", cases.rewrite_init, path, soil=8)
+        self.assertEqual([p.name for p in self.path.glob("*.first")], ["init.nc.first"])  # a refused file stays for a look
+
+    def test_change_acted(self):
+        """An sst that is there, a lowest soil layer that did not change or is not there, and a dark swdnb are refused."""
+        init, start, end = (self.path / f"{name}.nc" for name in ("init", "start", "end"))
+        def write(path, **fields):
+            with nc.Dataset(path, "w") as data:
+                for name, values in fields.items():
+                    values = np.asarray(values, "f4")
+                    for axis, n in enumerate(values.shape):
+                        data.createDimension(f"{name}{axis}", n)
+                    data.createVariable(name, "f4", [f"{name}{axis}" for axis in range(values.ndim)])[:] = values
+        def check(case, good, message):
+            if good:
+                cases.validate_change(init, [start, end], end, case)
+            else:
+                self.assertRaisesRegex(ValueError, message, cases.validate_change, init, [start, end], end, case)
+        for sst, good in ([0, 0], True), ([0, 280], False):
+            write(start, sst=[sst])
+            check("RGNOSST", good, "not 0 at the start")
+        write(init, tslb=[[[1, 1, 1, 1, 1]] * 2])
+        for tslb, good, message in ([1, 1, 1, 1, 2], True, ""), ([2, 2, 2, 2, 1], False, "did not change"), ([1, 1, 1, 2], False, "4 layers"), ([1, 1, 1, 1, np.nan], False, "not finite"):
+            write(end, tslb=[[tslb] * 2])
+            check("RGSOIL5", good, message)
+        write(start, swdnb=[[0, 0]])
+        for light, good in ([0, 5], True), ([0, 0], False):
+            write(end, swdnb=[light])
+            check("RGOVSW", good, "0 everywhere")
+
     def test_outside_sets(self):
         """ci/rgone: the options of &damping are in that group, once and in every run of the case; the others in &nhyd_model."""
         inputs = (CI / "inputs.sh").read_text()

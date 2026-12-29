@@ -144,6 +144,8 @@ def phase_steps(plan, phase):
         return plan.get("bisection_steps", cases.STEPS)
     if phase == "forecast":
         return plan["forecast_steps"]
+    if phase == cases.RESTART_PHASE and "restart_steps" in plan:
+        return plan["restart_steps"]
     if "steps_per_run" in plan:
         return plan["steps_per_run"]
     return plan["restart_run"]["run_seconds"] // plan["dt_seconds"] if plan.get("restart_run") else 0
