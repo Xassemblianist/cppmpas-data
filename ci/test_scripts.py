@@ -219,7 +219,7 @@ class Scripts(unittest.TestCase):
             self.assertEqual(cases.MESH_CASES[case][0], "x1.2562" if cells == 480 else f"x1.{cells}", case)
             self.assertRegex(inputs, rf"[ |]{case}[|)]")
         for case in cases.WARM_CASES:
-            dt = float(cases.INTERVAL_CASES[case][0][1])
+            dt = float(cases.MESH_CASES[case][1] if case in cases.MESH_CASES else cases.INTERVAL_CASES[case][0][1])
             self.assertEqual((dt > 120, round(dt / 90)), (True, 1), case)
             self.assertRegex(inputs, rf"[ |]{case}[|)]")
 
@@ -1372,9 +1372,30 @@ exec {shutil.which('mv')} "$@"
             self.assertRegex(inputs, rf"[ |]{case}[|)]")
             if base == "RGCPTHA":
                 calls[dt] = max(1, int(dt / 90 + 0.5))
-        self.assertEqual(calls, {90: 1, 120: 1, 135: 2, 300: 3, 315: 4, 585: 7, 900: 10})
+        self.assertEqual(calls, {30: 1, 90: 1, 120: 1, 135: 2, 300: 3, 315: 4, 585: 7, 900: 10})
         self.assertEqual([cases.LONG_CASES[c][0] // cases.NEW_STEPS[c][1] for c in ("RGCPTHADT2", "RGCPTHAS135")], [18, 18])
-        self.assertEqual(cases.NCA_CASES["RGKFDT3"], 1800)
+        self.assertEqual((cases.NCA_CASES["RGKFDT3"], cases.NCA_CASES["RGKFD15"]), (1800, 1800))
+        every, files = cases.SFC_CASES["RGSSTD11"]
+        self.assertEqual((every, files), (cases.SFC_CASES["RGSST"][0], cases.SFC_CASES["RGSST"][1][:2]))
+        self.assertGreaterEqual(cases.LONG_CASES["RGSSTD11"][0] // 660, -(-every // 660) + 2)  # the second surface read has a step after it
+
+    def test_between_ranks(self):
+        """ci/rgbetween: blocks between the references', of the mesh's number of cells, with the remainders by 4; inputs are known"""
+        inputs = (CI / "inputs.sh").read_text()
+        cells = {"RGD12": 10242, "RGCPD12": 10242, "RGN": 10242, "RGCPN": 10242, "RGIV": 10242, "RGCPIV": 10242, "RGV48R": 30210, "RGCPV48": 30210, "RGL": 3621,
+                 "RGCPL": 3621, "RGCPF03": 4375, "RGCPF06": 4375, "RGLT15": 4375, "RGCPVL": 5743}
+        for case, (base, sizes) in cases.BETWEEN_RANKS.items():
+            ranks = len(sizes) if sizes else 4
+            self.assertEqual((cases.PARALLEL_CASES[case], cases.CASES[case]), ((base, ranks), cases.CASES[base]), case)
+            self.assertEqual(int(re.search(r"\d+$", case)[0]), ranks, case)
+            self.assertRegex(inputs, rf"[ |]{case}[|)]")
+            self.assertNotIn(case, cases.METIS_PARTITIONS)
+            if sizes:
+                self.assertEqual((sum(sizes), cases.SIZED_PARTITIONS[case]), (cells[base], sizes), case)
+        for case in ("RGD12P4", "RGCPD12P4", "RGNP6", "RGCPNP6", "RGNP12", "RGIVP12", "RGCPIVP12", "RGV48RP6", "RGCPV48P6"):
+            self.assertEqual({n % 4 for n in cases.SIZED_PARTITIONS[case]}, {0, 1, 2, 3}, case)
+        for case in ("RGLT15B4", "RGLT15P10"):
+            self.assertIn(0, {n % 4 for n in cases.SIZED_PARTITIONS[case]}, case)
 
     def test_ideal_cases(self):
         """ci/rgideal: what each case changes, its lengths, its inputs and its ranks."""

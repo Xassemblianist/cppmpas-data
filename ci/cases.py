@@ -2356,7 +2356,10 @@ NEW_STEPS = {
     "RGKFDT3": ("RGKF", 180), "RGTHADT6": ("RGTHA", 360), "RGTHADT10": ("RGTHA", 600),
     # NINT(config_dt / 90 s) calls of the aerosol-aware Thompson scheme a step: 1, 1, 2, 3, 4, 7 and 10
     "RGCPTHAS90": ("RGCPTHA", 90), "RGCPTHADT2": ("RGCPTHA", 120), "RGCPTHAS135": ("RGCPTHA", 135), "RGCPTHADT5": ("RGCPTHA", 300), "RGCPTHAD315": ("RGCPTHA", 315),
-    "RGCPTHAD585": ("RGCPTHA", 585), "RGCPTHADT15": ("RGCPTHA", 900)}
+    "RGCPTHAD585": ("RGCPTHA", 585), "RGCPTHADT15": ("RGCPTHA", 900),
+    # between two references of the same set-up (ci/rgbetween/README.md)
+    "RGD12": ("RGN", 720), "RGCPD12": ("RGCPN", 720), "RGCPD15": ("RGCPN", 900), "RGKFD15": ("RGKF", 900), "RGSSTD11": ("RGSST", 660), "RGCPTHAD30": ("RGCPTHA", 30),
+    "RG120D10": ("RG120", 600), "RG480S600": ("RG480", 600), "RGCP480S600": ("RGCP480", 600), "RGCP480S130": ("RGCP480", 130)}
 STEP_LENGTH = {_dt: max(12, -(-1800 // _dt) + 2) for _, _dt in NEW_STEPS.values()}
 STEP_LENGTH.update({120: 18, 135: 18})  # RGCPTHADT2, RGCPTHAS135
 for _case, (_base, _dt) in NEW_STEPS.items():
@@ -2375,7 +2378,39 @@ SWAP_GIB.update({"RG120DT20": 16, "RGCP120DT20": 16})
 # Kain-Fritsch must have started somewhere within 63 minutes (validate_nca)
 STEP_LENGTH_KF = 21
 LONG_CASES["RGKFDT3"], FORECAST_RESTART_SECONDS["RGKFDT3"] = (STEP_LENGTH_KF * 180,) * 2, STEP_LENGTH_KF * 180
-NCA_CASES["RGKFDT3"] = 1800
+NCA_CASES.update({"RGKFDT3": 1800, "RGKFD15": 1800})
+SWAP_GIB["RG120D10"] = 16
+# RGSSTD11: past the surface stream's second read, in the first step that starts at or after 06:00 (the 34th)
+SFC_CASES["RGSSTD11"] = (21600, SFC_CASES["RGSST"][1][:2])  # 00 and 06 UTC
+LONG_CASES["RGSSTD11"], FORECAST_RESTART_SECONDS["RGSSTD11"] = (36 * 660,) * 2, 36 * 660
+# RGCP480S130: one Thompson call of 130 s, whose branch `dt > 120` must have work (WARM_CASES), in DT130's number of steps
+LONG_CASES["RGCP480S130"], FORECAST_RESTART_SECONDS["RGCP480S130"] = (60 * 130,) * 2, 60 * 130
+WARM_CASES += ("RGCP480S130",)
+
+# ---- Rank counts and blocks between the references' (ci/rgbetween/README.md); none has run ---------------------------------
+# <case>: the one-rank case whose runs it repeats, and the owned cells of each rank. Smallest and largest block lie within those of the references on
+# both sides, and the owned counts have the remainders by 4 that these have. RGLT15B4 is on 4 ranks, as RGLT15P4 and RGLT15M4 are
+_BETWEEN_12 = (41, 617, 617, 618, 618, 619, 619, 620, 621, 622, 623, 4007)
+_BETWEEN_V48 = {3: (7552, 7553, 15105), 6: (3762, 4720, 4721, 4723, 4731, 7553)}
+BETWEEN_RANKS = {
+    **{f"{base}P4": (base, (41, 2190, 4003, 4008)) for base in ("RGD12", "RGCPD12")},
+    **{f"{base}P{len(sizes)}": (base, sizes) for base in ("RGN", "RGCPN")
+       for sizes in ((41, 1546, 1547, 1549, 1551, 4008), _BETWEEN_12, (1, *(208,) * 24, *(207,) * 6, 4007))},
+    **{f"{base}P12": (base, _BETWEEN_12) for base in ("RGIV", "RGCPIV")},
+    **{f"{base}P{ranks}": (base, sizes) for base in ("RGV48R", "RGCPV48") for ranks, sizes in _BETWEEN_V48.items()},
+    **{f"{base}P3": (base, (905, 905, 1811)) for base in ("RGL", "RGCPL")},
+    "RGLP6": ("RGL", (5, 598, 599, 599, 599, 1221)), "RGCPLP6": ("RGCPL", (1, 466, 466, 466, 467, 1755)),
+    "RGCPF03P6": ("RGCPF03", (1, 598, 598, 599, 599, 1980)), "RGCPF06P10": ("RGCPF06", (265, 373, 373, *(374,) * 6, 1120)),
+    "RGLT15B4": ("RGLT15", (419, 1147, 1148, 1661)), "RGLT15P10": ("RGLT15", (1, 336, *(339,) * 6, 343, 1661)),
+    "RGCPVLP6": ("RGCPVL", (1, 737, 737, 738, 738, 2792)),
+    "RG60LP4": ("RG60L", None)}  # rg_partition's longitude sectors, as RG60LP2
+for _case, (_base, _sizes) in BETWEEN_RANKS.items():
+    if _case in CASES or _case in PARALLEL_CASES:
+        raise ValueError(f"{_case} is already a case")
+    CASES[_case], PARALLEL_CASES[_case] = CASES[_base], (_base, len(_sizes) if _sizes else 4)
+    if _sizes:
+        SIZED_PARTITIONS[_case] = _sizes
+    SWAP_GIB[_case] = max(16, SWAP_GIB.get(_base, 0))
 
 # ---- The idealized cases with other steps, levels, meshes, ranks and split rain (ci/rgideal/README.md); none has run ------
 IDEAL_CASES = {  # case: the case whose set-up it takes, (forecast, history) in s or None for the base's own
@@ -2552,7 +2587,7 @@ def stage_rg(case, downloads, package):
             if text.count(SURFACE_INPUT[0]) != 1:
                 raise ValueError(f"{case}: expected the 'surface' stream's {SURFACE_INPUT[0]} once")
             path.write_text(text.replace(*SURFACE_INPUT))
-    if case in OFF_CASES or (case in SET_FORMS and case in SFC_CASES):
+    if case in OFF_CASES or (case in (*SET_FORMS, *NEW_STEPS) and case in SFC_CASES):
         stage_off_mesh(case, package)
     if case in SWITCH_CASES:
         path = package / "namelist.atmosphere"
