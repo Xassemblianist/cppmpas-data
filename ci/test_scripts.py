@@ -1423,7 +1423,7 @@ exec {shutil.which('mv')} "$@"
             self.assertEqual(case in cases.SUPERCELL_CASES, base in cases.SUPERCELL_CASES, case)
             self.assertRegex(inputs, rf"[ |]{case}[|)]")
         self.assertEqual({case: float(cases.TIME_STEP_CASES[case]) for case in cases.IDEAL_CASES if case in cases.TIME_STEP_CASES}, {
-            "JWDT3": 180, "JWDT750": 750, "JW30S180": 180, "MWDT2": 2, "MWDT7": 7, "SCDT1": 1, "SCDT2": 2, "SCDT6": 6, "SCLESDT6": 6, "SCTKEDT6": 6})
+            "JWDT3": 180, "JWDT750": 750, "JW30S180": 180, "MWDT1": 1, "MWDT2": 2, "MWDT7": 7, "SCDT1": 1, "SCDT2": 2, "SCDT6": 6, "SCLESDT6": 6, "SCTKEDT6": 6})
         for case, (base, ranks) in cases.IDEAL_PARALLEL.items():
             self.assertEqual((cases.PARALLEL_CASES[case], cases.CASES[case]), ((base, ranks), cases.CASES[base]), case)
             self.assertFalse(case in cases.SIZED_PARTITIONS or case in cases.METIS_PARTITIONS or case in cases.RANGE_PARTITIONS, case)
@@ -1705,7 +1705,7 @@ exec {shutil.which('mv')} "$@"
         inputs = (CI / "inputs.sh").read_text()
         for case in cases.TWELVE_STEPS:
             dt = 720 if case in (*cases.SWDNB_CASES, "RGNMPRUC", "RGNMTEXTRA", "RGNMTORDER", "RGNMTUNUSED") else 600
-            want = (14400, 2880) if case in cases.SWDNB_CASES else (12 * dt, 12 * dt)
+            want = (14400, 2880) if case in cases.SWDNB_CASES else (7200, 3600) if case == "RGLW14" else (12 * dt, 12 * dt)
             self.assertEqual((cases.LONG_CASES[case], cases.FORECAST_RESTART_SECONDS[case], dict(cases.INTERVAL_CASES[case])["config_dt"]), (want, want[0], f"{dt}.0"), case)
             self.assertNotIn(case, cases.RESTART_CASES)
             self.assertEqual(sum(case in table for table in (cases.INIT_CHANGES, cases.NOAHMP_TABLES, cases.SWDNB_CASES)), 1, case)
@@ -2127,6 +2127,125 @@ exec {shutil.which('mv')} "$@"
             else:
                 cases.check_rank0(self.path, plan)
 
+    def test_restart_blocks(self):
+        """ci/rgranks: ranks and blocks of each run; a run with the blocks or the ranks of another is refused."""
+        inputs = (CI / "inputs.sh").read_text()
+        for case, (base, before, after, file) in cases.RESTART_BLOCKS.items():
+            self.assertRegex(inputs, rf"[ |]{case}[|)]")
+            (_, dt, first), (long, _) = cases.RESTART_STEPS[base], cases.LONG_CASES[base]
+            self.assertEqual((long, cases.FORECAST_RESTART_SECONDS[base] + cases.RESTART_CASES[base][0]), (12 * dt, 12 * dt), case)
+            self.assertEqual(cases.PARALLEL_CASES[case], (base, 4))
+            self.assertEqual(first, 5 if "R5P" in case else 6)
+            self.assertTrue(before != after or file, case)
+            if file:
+                blocks = (CI / "rgranks" / file).read_text().split()
+                self.assertEqual((len(blocks), sorted(set(blocks))), (10242, ["0", "1", "2", "3"]))
+        for phase in ("package", "forecast", cases.RESTART_PHASE):
+            (self.path / phase).mkdir()
+        for name in ("g.graph.info.part.4", "g.graph.info.part.2"):
+            (self.path / "package" / name).write_text("0\n")
+        link, log = self.path / cases.RESTART_PHASE / "g.graph.info.part.2", self.path / cases.RESTART_PHASE / "log.atmosphere.0000.out"
+        line = "Beginning MPAS-atmosphere Output Log File for task       0 of {:7}\n"
+        (self.path / "forecast" / "log.atmosphere.0000.out").write_text(line.format(1))
+        plan = {"case": "T", "phase_ranks": {"forecast": 1, cases.RESTART_PHASE: 2}, "partition_file": "g.graph.info.part.4", "restart_partition_file": "g.graph.info.part.2"}
+        (self.path / "plan.json").write_text(json.dumps(plan))
+        self.assertEqual([ref.plan_ranks(self.path, phase) for phase in plan["phase_ranks"]], [1, 2])
+        log.write_text(line.format(2))
+        self.assertRaisesRegex(ValueError, "2 ranks, but the blocks", cases.check_blocks, self.path, plan)
+        link.symlink_to("../package/g.graph.info.part.4")
+        self.assertRaisesRegex(ValueError, "2 ranks, but the blocks", cases.check_blocks, self.path, plan)
+        link.unlink()
+        link.symlink_to("../package/g.graph.info.part.2")
+        cases.check_blocks(self.path, plan)
+        log.write_text(line.format(4))
+        self.assertRaisesRegex(ValueError, "not 2", cases.check_blocks, self.path, plan)
+        log.write_text(line.format(2))
+        (self.path / "forecast" / "g.graph.info.part.4").symlink_to("../package/g.graph.info.part.4")
+        self.assertRaisesRegex(ValueError, "forecast: 1 ranks", cases.check_blocks, self.path, plan)
+
+    def test_aux_field(self):
+        """RGRAUX: the checkpoint gets the field, and an output that has it is refused. RGSTRSTAMP: the output counts as NetCDF, a text file of its name does not."""
+        for phase in ("forecast", cases.RESTART_PHASE):
+            (self.path / phase).mkdir()
+        moments = [START + timedelta(seconds=600 * n) for n in range(0, 19, 6)]
+        names = [f"{{}}.{cases.expand(cases.STAMP, m)}.nc" for m in moments]
+        plan = {"case": "RGRAUX", "dt_seconds": 600, "input_restart": names[1].format("restart")}
+        (self.path / "plan.json").write_text(json.dumps(plan))
+        (self.path / "package").mkdir()
+        (self.path / "package" / "namelist.atmosphere").write_text(f"    config_start_time = '{cases.stamp_of(START)}'\n")
+        write(self.path / "forecast" / plan["input_restart"], [moments[1]], ["theta"])
+        for n in (0, 1, 2):
+            write(self.path / "forecast" / names[n].format("history"), [moments[n]], ["theta"])
+        cases.stage_forms(self.path, cases.RESTART_PHASE)
+        run = self.path / cases.RESTART_PHASE
+        for n in (2, 3):
+            write(run / names[n].format("history"), [moments[n]], ["theta"])
+        self.assertRaisesRegex(ValueError, "wrote no checkpoint", cases.validate_forms, self.path)
+        write(run / names[2].format("restart"), [moments[2]], ["theta"])
+        cases.validate_forms(self.path)
+        write(run / names[3].format("restart"), [moments[3]], ["theta", "soilcomp"])
+        self.assertRaisesRegex(ValueError, "has soilcomp", cases.validate_forms, self.path)
+        stamp = self.path / "restart_timestamp"
+        stamp.write_text("2026-10-12_01:00:00\n")
+        self.assertEqual(ref.nc_same.is_netcdf(stamp), False)
+        self.assertNotIn("restart_timestamp", ref.outputs(self.path))
+        stamp.unlink()
+        write(stamp, [START], ["theta"])
+        self.assertTrue(ref.nc_same.is_netcdf(stamp))
+        self.assertIn("restart_timestamp", ref.outputs(self.path))
+
+    def test_scale_columns(self):
+        """RGLW14: columns in balance stay so, the two ends get 1 and 4 added layers, and a target out of reach is refused."""
+        self.assertEqual(cases.added_layers([1, 599, 601, 999, 1001, 1399, 1401, 1799, 1801]).tolist(), [1, 1, 2, 2, 3, 3, 4, 4, 5])
+        path, cells, levels = self.path / "init.nc", 400, 60
+        zgrid = np.linspace(0, 30000, levels + 1)
+        z = 0.5 * (zgrid[1:] + zgrid[:-1])
+        side = np.linspace(-1, 1, cells)
+        temperature = 225 + 10 * side[:, None] + 30 * np.exp(-z / 5000)
+        qv = 0.01 * np.exp(-z / 2500) * np.ones((cells, 1))
+        virtual = temperature * (1 + cases.RV / cases.RD * qv) / (1 + qv)
+        pressure = np.empty((cells, levels))
+        pressure[:, 0] = 98000
+        for k in range(1, levels):  # the discrete balance: p difference = g * dz * the mean total density
+            a, b = (0.5 * cases.GRAVITY * (z[k] - z[k - 1]) / cases.RD / virtual[:, n] for n in (k - 1, k))
+            pressure[:, k] = pressure[:, k - 1] * (1 - a) / (1 + b)
+        rho = pressure / (cases.RD * virtual) / (1 + qv)
+        theta = temperature * (1e5 / pressure) ** (cases.RD / cases.CP)
+        again, warm = cases.column_state(theta, rho, qv)
+        self.assertTrue(np.allclose(again, pressure, rtol=1e-12) and np.allclose(warm, temperature, rtol=1e-12))
+        def make():
+            path.unlink(missing_ok=True)
+            with nc.Dataset(path, "w") as data:
+                for name, n in (("Time", None), ("nCells", cells), ("nVertLevels", levels), ("nVertLevelsP1", levels + 1)):
+                    data.createDimension(name, n)
+                data.createVariable("zgrid", "f8", ("nCells", "nVertLevelsP1"))[:] = np.tile(zgrid, (cells, 1))
+                data.createVariable("latCell", "f8", ("nCells",))[:] = np.arcsin(side)
+                data.createVariable("surface_pressure", "f8", ("Time", "nCells"))[0] = 1e5
+                for name, value in (("theta", theta), ("rho", rho), ("qv", qv)):
+                    data.createVariable(name, "f8", ("Time", "nCells", "nVertLevels"))[0] = value
+        make()
+        cases.scale_columns(path, (590.0, 1410.0))
+        with nc.Dataset(path) as data:
+            held = {name: np.asarray(data[name][0]) for name in ("theta", "rho", "qv", "surface_pressure")}
+        after, warm = cases.column_state(held["theta"], held["rho"], held["qv"])
+        factor = held["surface_pressure"][:, None] / 1e5
+        self.assertTrue(np.allclose(after, factor * pressure, rtol=1e-9) and np.allclose(warm, temperature, rtol=0.01))
+        self.assertTrue(np.allclose(held["qv"] * np.maximum(factor, 1), qv, rtol=1e-12))
+        top = cases.top_pressure(after, np.tile(zgrid, (cells, 1)))
+        self.assertTrue(4 <= (top < 591).sum() <= 6 and 4 <= (top > 1409).sum() <= 6, (top.min(), top.max()))
+        make()
+        self.assertRaisesRegex(ValueError, "no factor", cases.scale_columns, path, (1.0, 14100.0))
+        self.assertRaisesRegex(ValueError, "no cell with 1", cases.scale_columns, path, (700.0, 1410.0))
+        for name, tops, good in ("a", (590, 1410), True), ("b", (610, 1410), False), ("c", (590, 1390), False):
+            with nc.Dataset(self.path / name, "w") as data:
+                data.createDimension("Time", 1)
+                data.createDimension("nCells", 2)
+                data.createVariable("plrad", "f8", ("Time", "nCells"))[:] = [tops]
+            if good:
+                cases.validate_change(path, [path, self.path / name], path, "RGLW14")
+            else:
+                self.assertRaisesRegex(ValueError, "no cell with 1", cases.validate_change, path, [path, self.path / name], path, "RGLW14")
+
     def test_pool_cases(self):
         """validate_streams takes the cases with ci/rgpop4's streams by the table, not by their names, and a restart run by its own length."""
         plan, dt = {"case": "RGCPPOK", "dt_seconds": 720, "steps_per_run": 12}, 720
@@ -2161,6 +2280,15 @@ exec {shutil.which('mv')} "$@"
             write(run / "pool.x.nc", [begin, begin + timedelta(seconds=480)], ["taod5502d", "taod5503d"])
             write(run / "fin.x.nc", [begin + timedelta(seconds=600)], ["taod5502d", "taod5503d"])
         plan, end = {"case": "RGPOHR"}, self.path / cases.RESTART_PHASE / "fin.x.nc"
+        cases.validate_first_record(self.path, plan)
+        middle = self.path / cases.STREAMS_PHASE / "pool.x.nc"
+        middle.unlink()
+        write(middle, [START + timedelta(seconds=480 * n) for n in range(3)], ["taod5502d", "taod5503d"])
+        with nc.Dataset(middle, "a") as data:
+            data["taod5502d"][1] = 0  # between two records that have it
+        self.assertRaisesRegex(ValueError, "zero after the first record", cases.validate_first_record, self.path, plan)
+        with nc.Dataset(middle, "a") as data:
+            data["taod5502d"][:2] = [[0], [1]]
         cases.validate_first_record(self.path, plan)
         with nc.Dataset(end, "a") as data:
             data["taod5503d"][:] = 0

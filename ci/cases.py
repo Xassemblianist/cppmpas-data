@@ -2417,7 +2417,7 @@ for _case, (_base, _sizes) in BETWEEN_RANKS.items():
 # ---- The idealized cases with other steps, levels, meshes, ranks and split rain (ci/rgideal/README.md); none has run ------
 IDEAL_CASES = {  # case: the case whose set-up it takes, (forecast, history) in s or None for the base's own
     "JWDT3": ("JW", (2160, 1080)), "JWDT750": ("JW", (9000, 4500)), "JW30": ("JW", (4500, 4500)), "JW30S180": ("JW", (1800, 1800)),
-    "JW642L4": ("JW642", None), "JW642L256": ("JW642", None), "MWDT2": ("MW", (1200, 600)), "MWDT7": ("MW", (1400, 700)),
+    "JW642L4": ("JW642", None), "JW642L256": ("JW642", None), "MWDT1": ("MW", (1200, 600)), "MWDT2": ("MW", (1200, 600)), "MWDT7": ("MW", (1400, 700)),
     "MWNL4": ("MW", (360, 180)), "MWNL25": ("MW", (360, 180)), "MWNL256": ("MW", (360, 180)),
     "SCDT1": ("SC", (900, 300)), "SCDT2": ("SC", (900, 300)), "SCDT6": ("SC", (900, 300)), "SCLESDT6": ("SCLES", (900, 300)), "SCTKEDT6": ("SCTKE", (900, 300)),
     "SCY6": ("SC", (36, 18)), "SCSED90": ("SCSED", (1080, 540)), "SCLESSED": ("SCLES", (900, 300)), "SCTKESED": ("SCTKE", (900, 300))}
@@ -2429,7 +2429,7 @@ for _case, (_base, _lengths) in IDEAL_CASES.items():
         LES_CASES[_case] = LES_CASES[_base]
     if _lengths:
         LONG_CASES[_case] = _lengths
-TIME_STEP_CASES.update({"JWDT3": "180.0", "JWDT750": "750.0", "JW30S180": "180.0", "MWDT2": "2.0", "MWDT7": "7.0", "SCDT1": "1.0", "SCDT2": "2.0",
+TIME_STEP_CASES.update({"JWDT3": "180.0", "JWDT750": "750.0", "JW30S180": "180.0", "MWDT1": "1.0", "MWDT2": "2.0", "MWDT7": "7.0", "SCDT1": "1.0", "SCDT2": "2.0",
                         "SCDT6": "6.0", "SCLESDT6": "6.0", "SCTKEDT6": "6.0"})
 SC_LEVEL_CASES.update({"JW642L4": 4, "JW642L256": 256, "MWNL4": 4, "MWNL25": 25, "MWNL256": 256})
 JW_GRIDS.update({"JW642L4": 642, "JW642L256": 642})
@@ -2526,6 +2526,10 @@ INIT_CHANGES = {"RGNOSST": {"without": "sst"}, "RGCPNOSST": {"without": "sst"}, 
                 **{f"RGSOIL{n}": {"soil": n} for n in (5, 6, 7, 8)}, "RGCPSOIL8": {"soil": 8}}
 for _case in INIT_CHANGES:
     twelve_steps(_case, "RGCPN" if _case.startswith("RGCP") else "RGN", 600)
+# The air of an init file made lighter towards one pole and heavier towards the other, until 1 % of the cells have a top pressure below the first
+# value, in Pa, and 1 % above the second: RRTMG's longwave then adds 1 layer in some columns and 4 in others (scale_columns)
+INIT_CHANGES["RGLW14"] = {"top": (590.0, 1410.0)}
+twelve_steps("RGLW14", "RGN", 600, history=6 * 600)
 SOIL_BELOW = 0.5  # m, the thickness of each soil layer below MPAS's four
 # What table_text changes in MPAS's NoahmpTable.TBL
 NOAHMP_TABLES = {"RGNMPRUC": "ruc", "RGNMPRUCD10": "ruc", "RGNMTEXTRA": "extra", "RGNMTORDER": "order", "RGNMTUNUSED": "unused"}
@@ -2553,6 +2557,24 @@ STREAMS_RUNS = {"RGPOHR": (12, 7, 5), "RGPOM60": (12, 6, 0), "RGPOPM120": (12, 6
 SWAP_GIB.update({"RGPOM60": SWAP_GIB["RG60"], "RGPOPM120": 16})
 ONE_TRIAL_CASES += ("RGPOM60",)
 DISK_GIB["RGPOM60"] = 40
+# ---- Restart runs on other blocks than the forecast (ci/rgranks/README.md); none has run ---------------------
+# case: the case whose set-up it takes, config_dt in s, the step of the checkpoint; 12 steps, the restart run from the checkpoint to their end
+RESTART_STEPS = {"RGR5": ("RGN", 600, 5), "RGCPR5": ("RGCPN", 600, 5), "RGR6D3": ("RGN", 180, 6), "RGCPR6D11": ("RGCPN", 660, 6)}
+for _case, (_base, _dt, _first) in RESTART_STEPS.items():
+    if _case in CASES:
+        raise ValueError(f"{_case} is already a case")
+    same_set_up(_case, _base)
+    INTERVAL_CASES[_case] = (*INTERVAL_CASES.get(_base, ()), ("config_dt", f"{_dt}.0"))
+    LONG_CASES[_case], FORECAST_RESTART_SECONDS[_case], RESTART_CASES[_case] = (12 * _dt,) * 2, _first * _dt, ((12 - _first) * _dt,) * 3
+RESTART_BLOCKS = {  # case: its one-rank case, the ranks before the checkpoint and after it, a file with the blocks of the restart run or None for rg_partition's
+    "RGR5P14": ("RGR5", 1, 4, None), "RGCPR5P42": ("RGCPR5", 4, 2, None), "RGMETP4": ("RGR6D3", 4, 4, "x1.10242.graph.info.part.4"),
+    "RGCPMETP4": ("RGCPR6D11", 4, 4, "x1.10242.graph.info.part.4")}
+for _case, (_base, _before, _after, _) in RESTART_BLOCKS.items():
+    PARALLEL_CASES[_case], CASES[_case] = (_base, max(_before, _after)), CASES[_base]
+# Two forms of ci/rgsio: a checkpoint with a field that no active package has, and an output file with the name of MPAS's restart_timestamp
+FORM_CASES.update({"RGRAUX": ("RGR", 12, (6, 12)), "RGSTRSTAMP": ("RGR", 12, None)})
+CASES.update({case: CASES["RGR"] for case in ("RGRAUX", "RGSTRSTAMP")})
+AUX_FIELD, AUX_VALUE = "soilcomp", -9999.0  # Noah-MP's, on nSoilComps = 8 (Registry_noahmp.xml:27)
 # The step enters Kessler's scheme: there must be cloud water after the start (validate_cloud)
 CLOUD_CASES = ("SCDT1", "SCDT2", "SCDT6", "SCDT6P4", "SCLESDT6", "SCTKEDT6")
 
@@ -3136,6 +3158,80 @@ def rewrite_init(path, without=None, form=None, soil=None):
     old.unlink()
 
 
+RD, RV, CP, GRAVITY = 287.0, 461.6, 7.0 * 287.0 / 2.0, 9.80616  # mpas_constants.F
+
+
+def column_state(theta, rho, qv):
+    """Pressure and temperature from the potential temperature, the density of the dry air and the water vapour, as the atmosphere makes them."""
+    pressure = 1.0e5 * (RD * rho * theta * (1.0 + RV / RD * qv) / 1.0e5) ** (CP / (CP - RD))
+    return pressure, theta * (pressure / 1.0e5) ** (RD / CP)
+
+
+def top_pressure(pressure, zgrid):
+    """At the top interface, from the two highest layers (mpas_atmphys_interface.F:494-506)."""
+    import numpy as np
+
+    z1, z2 = (0.5 * (zgrid[:, -n] + zgrid[:, -n - 1]) for n in (1, 2))
+    w = (zgrid[:, -1] - z2) / (z1 - z2)
+    return np.exp(w * np.log(pressure[:, -1]) + (1.0 - w) * np.log(pressure[:, -2]))
+
+
+def added_layers(top):
+    """RRTMG's longwave layers above the model's top: max(nint(p / 4 hPa), 1) (module_ra_rrtmg_lw.F:11822)."""
+    import numpy as np
+
+    return np.maximum(np.floor(np.asarray(top, "f8") / 400.0 + 0.5), 1).astype(int)
+
+
+def scale_columns(path, top):
+    """Multiply the pressure of each column by one factor, exp(a + b sin(latitude)), so that 1 % of the cells have less than top[0] at the model's top and
+    1 % more than top[1]. Pressure and total density times the same factor stay in hydrostatic balance at the same virtual temperature. Where the factor is
+    above 1 the water vapour is divided by it, else the air would be far above saturation. The wind stays."""
+    import netCDF4 as nc
+    import numpy as np
+
+    with nc.Dataset(path, "r+") as data:
+        data.set_auto_maskandscale(False)
+        theta, rho, qv = (np.asarray(data.variables[name][0], "f8") for name in ("theta", "rho", "qv"))
+        zgrid, side = np.asarray(data.variables["zgrid"][...], "f8"), np.sin(np.asarray(data.variables["latCell"][...], "f8"))
+        pressure, _ = column_state(theta, rho, qv)
+        first = np.log(top_pressure(pressure, zgrid))
+        few = max(1, len(first) // 100)
+
+        def ends(b):
+            values = np.sort(first + b * side)
+            return values[few], values[-few - 1]
+
+        wanted = np.log(top[1] / top[0])
+        tries = [b for b in np.linspace(-1.0, 1.0, 2001) if ends(b)[1] - ends(b)[0] >= wanted]
+        if not tries:
+            raise ValueError(f"{path}: no factor gives the top pressures {top}")
+        b = min(tries, key=abs)
+        low, high = ends(b)
+        factor = np.exp(0.5 * (np.log(top[0]) + np.log(top[1]) - low - high) + b * side)[:, None]
+        moist = qv / np.maximum(factor, 1.0)
+        dry = factor * rho * (1.0 + qv) / (1.0 + moist)
+        heat = factor * pressure / (RD * dry * (1.0 + RV / RD * moist))
+        fields = {"rho": dry, "qv": moist, "theta": heat * (1.0e5 / (factor * pressure)) ** (RD / CP)}
+
+        def unbalanced(p, density):
+            """The largest vertical force that is left, as a part of the weight."""
+            middle = 0.5 * (zgrid[:, 1:] + zgrid[:, :-1])
+            weight = 0.5 * GRAVITY * (density[:, 1:] + density[:, :-1])
+            return np.abs(np.diff(p, axis=1) / np.diff(middle, axis=1) + weight).max(axis=1) / weight.min(axis=1)
+
+        after, _ = column_state(fields["theta"], dry, moist)
+        extra = (unbalanced(after, dry * (1.0 + moist)) - unbalanced(pressure, rho * (1.0 + qv))).max()
+        layers = np.bincount(added_layers(top_pressure(after, zgrid)))
+        print(f"{path.name}: pressure times {factor.min():.4f} to {factor.max():.4f}; cells by layers added above the top:", *layers, f"; more out of balance by {extra:.2e}", flush=True)
+        if extra > 1.0e-6 or len(layers) < 5 or not layers[1] or not layers[4]:
+            raise ValueError(f"{path}: out of balance, or no cell with 1 or with 4 added layers")
+        for name, value in fields.items():
+            data.variables[name][0] = value.astype(data.variables[name].dtype)
+        held = data.variables["surface_pressure"]
+        held[0] = (held[0] * factor[:, 0]).astype(held.dtype)
+
+
 def validate_change(init, history, checkpoint, case):
     """The changed input acted: without sst the model starts with 0 everywhere, every layer of the ground is in the checkpoint and its
     temperature has changed in more than half of the land, and swdnb is there at every time and not 0."""
@@ -3158,6 +3254,12 @@ def validate_change(init, history, checkpoint, case):
         print(f"{case}: the part of the land whose soil temperature has changed, by layer:", *(f"{x:.3f}" for x in changed), flush=True)
         if not land.any() or changed.min() <= 0.5:
             raise ValueError(f"{case}: a soil layer did not change in half of the land")
+    if change.get("top"):
+        for path in history[1:]:
+            layers = np.bincount(added_layers(read(path, "plrad")[0]), minlength=5)
+            print(f"{case}: {path.name}: cells by layers added above the top:", *layers, flush=True)
+            if not layers[1] or not layers[4]:
+                raise ValueError(f"{case}: no cell with 1 or with 4 added layers")
     if case in SWDNB_CASES:
         lit = [int((read(path, "swdnb") > 0).sum()) for path in history]
         print(f"{case}: columns with swdnb above 0 at each time:", *lit, flush=True)
@@ -3215,6 +3317,19 @@ def check_rank0(trial, plan):
             raise ValueError(f"{case}: rank {rank} did not keep the init file's {held}")
         if not (made[mine] > 0).all():
             raise ValueError(f"{case}: rank {rank} has no profile of {other}")
+
+
+def check_blocks(trial, plan):
+    """Each run of a case of RESTART_BLOCKS finds the blocks of its own number of ranks and no others, and its log says so many ranks."""
+    for phase, ranks in plan["phase_ranks"].items():
+        file = plan["restart_partition_file"] if phase == RESTART_PHASE and "restart_partition_file" in plan else plan["partition_file"]
+        found = {path.name: path.resolve() for path in (trial / phase).glob("*.graph.info*")}
+        name = f"{plan['partition_file'].rpartition('.')[0]}.{ranks}"
+        if found != ({} if ranks == 1 else {name: (trial / "package" / file).resolve()}):
+            raise ValueError(f"{plan['case']} {phase}: {ranks} ranks, but the blocks {found}")
+        said = re.findall(r"Log File for task +0 of +(\d+)", (trial / phase / "log.atmosphere.0000.out").read_text(errors="replace"))
+        if said != [str(ranks)]:
+            raise ValueError(f"{plan['case']} {phase}: MPAS's log says {said} ranks, not {ranks}")
 
 
 def rg_partition(mesh_path, ranks):
@@ -3393,11 +3508,27 @@ def prepare_phases(case, downloads, build, trial):
     blocks = [int(line) for line in (package / partition).read_text().split()]
     if sorted(set(blocks)) != list(range(ranks)):
         raise ValueError(f"{partition} does not use exactly the blocks 0..{ranks - 1}")
+    _, before, after, file = RESTART_BLOCKS.get(case, (base, ranks, ranks, None))
+    if file or after != ranks:  # the restart run's own blocks
+        again = f"{partition}.{RESTART_PHASE}" if after == ranks else flat_name(f"{prefix}{after}")
+        if file:
+            shutil.copyfile(CI_DIR / "rgranks" / file, package / again)
+        else:
+            (package / again).write_text(rg_partition(package / plan["mesh"], after))
+        if sorted({int(x) for x in (package / again).read_text().split()}) != list(range(after)) or len((package / again).read_text().split()) != len(blocks):
+            raise ValueError(f"{again} is no partition of {len(blocks)} cells into {after} blocks")
+        plan["restart_partition_file"] = again
+    if case in RESTART_BLOCKS:
+        plan["phase_ranks"] = {phase: after if phase == RESTART_PHASE else before for phase in ("steps", "forecast", RESTART_PHASE) if phase in plan_phases(plan)}
     for phase in ("steps", "forecast", RESTART_PHASE):
         if phase in plan_phases(plan):
             link = trial / phase / partition
             link.parent.mkdir(exist_ok=True)
-            link.symlink_to(os.path.relpath(package / partition, link.parent))
+            if phase == RESTART_PHASE and "restart_partition_file" in plan:
+                link = link.with_name(flat_name(f"{prefix}{after}"))
+                link.symlink_to(Path("..") / "package" / plan["restart_partition_file"])
+            elif plan.get("phase_ranks", {}).get(phase) != 1:
+                link.symlink_to(os.path.relpath(package / partition, link.parent))
     plan.update(case=case, base_case=base, mpi_ranks=ranks, partition_file=partition,
                 partition_cells=len(blocks))
     if case in SET_CASES or case in SET_EVIDENCE:
@@ -3755,6 +3886,10 @@ def prepare_forms(case, trial):
             restart.set("filename_interval", "1_00:00:00")
         if case == "RGRSGL":
             restart.set("precision", "single")
+        if case == "RGSTRSTAMP":  # one output file and nothing else
+            output.set("filename_template", "restart_timestamp")
+            output.set("filename_interval", "none")
+            diagnostics.set("output_interval", "none")
         if case == "RGDIR":
             output.set("filename_template", "out/history/history.$Y-$M-$D_$h.$m.$s.nc")
             diagnostics.set("filename_template", "out/diag.$Y-$M-$D_$h.$m.$s.nc")
@@ -3803,7 +3938,7 @@ def prepare_forms(case, trial):
             for token, value in (("$Y", "%Y"), ("$M", "%m"), ("$D", "%d"), ("$h", "%H"), ("$m", "%M"), ("$s", "%S")):
                 name = name.replace(token, checkpoint.strftime(value))
             plan["input_restart"] = name
-            if case != "RGRATT":  # stage_forms makes RGRATT's
+            if case not in ("RGRATT", "RGRAUX"):  # stage_forms makes theirs
                 (run / name).parent.mkdir(exist_ok=True)
                 (run / name).symlink_to(os.path.relpath(trial / "forecast" / name, (run / name).parent))
     if case == "RGFLT":  # the init file in single precision
@@ -3909,6 +4044,13 @@ def stage_forms(trial, phase):
                 if name in o.variables:
                     o.variables[name].setncattr("long_name", f"{name} of the checkpoint")
         copy_records(run / plan["input_restart"], [(trial / "forecast" / plan["input_restart"], 0)], change)
+    if case == "RGRAUX" and phase == RESTART_PHASE:
+        def change(o):
+            if AUX_FIELD in o.variables or "nSoilComps" in o.dimensions:
+                raise ValueError(f"{case}: the checkpoint has {AUX_FIELD} already")
+            o.createDimension("nSoilComps", 8)
+            o.createVariable(AUX_FIELD, "f8" if FLAVOUR == "double" else "f4", ("nCells", "nSoilComps"))[:] = np.full((len(o.dimensions["nCells"]), 8), AUX_VALUE)
+        copy_records(run / plan["input_restart"], [(trial / "forecast" / plan["input_restart"], 0)], change)
     if case == "RGTSN" and phase == RESTART_PHASE:
         (run / FORM_TIMESTAMP).write_text((trial / "forecast" / FORM_TIMESTAMP).read_text())
 
@@ -3926,7 +4068,7 @@ def validate_forms(trial):
         first = start + timedelta(seconds=again[0] * dt) if phase == RESTART_PHASE else start
         count = again[1] if phase == RESTART_PHASE else steps
         wanted = [form_stamp(case, first + timedelta(seconds=n * dt)) for n in range(0, count + 1, 6)]
-        found = [stamp for path in sorted((trial / phase).rglob("history*.nc")) if not path.is_symlink() for stamp in records(path)]
+        found = [stamp for path in sorted((trial / phase).rglob("restart_timestamp" if case == "RGSTRSTAMP" else "history*.nc")) if not path.is_symlink() for stamp in records(path)]
         if case in ("RGAPX", "RGAPH") and phase == RESTART_PHASE:  # the forecast's records at steps 0, 6 and 12, then the run's own
             wanted = [stamp_of(start + timedelta(seconds=n * dt)) for n in range(0, again[0] + count + 1, 6)]
         if phase == RESTART_PHASE and found == wanted[1:]:
@@ -3970,6 +4112,19 @@ def validate_forms(trial):
             with nc.Dataset(path) as data:
                 if not all(np.ptp(np.ma.getdata(data[n][0])) > 0 for n in ("relhum", "refl10cm")):
                     raise ValueError(f"{case}: {path.name}: relhum or refl10cm is the same everywhere")
+    if case == "RGRAUX":  # MPAS read the checkpoint with the field, which is not in what it writes
+        with nc.Dataset(trial / RESTART_PHASE / plan["input_restart"]) as data:
+            if not (data[AUX_FIELD][:] == AUX_VALUE).all():
+                raise ValueError(f"{case}: the checkpoint has not the {AUX_FIELD} it was given")
+        written = [path for path in (trial / RESTART_PHASE).glob("*.nc") if not path.is_symlink() and path.name != plan["input_restart"]]
+        for path in written:
+            with nc.Dataset(path) as data:
+                if AUX_FIELD in data.variables or "nSoilComps" in data.dimensions:
+                    raise ValueError(f"{case}: {path.name} has {AUX_FIELD}")
+        if not any(path.name.startswith("restart.") for path in written):
+            raise ValueError(f"{case}: the restart run wrote no checkpoint")
+    if case == "RGSTRSTAMP" and any(not path.is_symlink() for path in (trial / "forecast").glob("*.nc")):
+        raise ValueError(f"{case}: more than one output file")
     if case == "RGRREC":
         times = records(trial / "forecast" / plan["input_restart"])
         if times.index(stamp_of(start + timedelta(seconds=again[0] * dt))) != 1 or len(times) < 3:
@@ -4211,6 +4366,9 @@ def prepare_one(case, downloads, build, trial):
         (package / NOAHMP_TABLE).write_text(table_text((build / "tables" / NOAHMP_TABLE).read_text(), NOAHMP_TABLES[case]))
     if case in SWDNB_CASES:
         (package / "stream_list.atmosphere.output").write_text("xtime\nswdnb\n")
+    if "top" in INIT_CHANGES.get(case, {}):
+        listed = package / "stream_list.atmosphere.output"
+        listed.write_text(listed.read_text().rstrip("\n") + "\nplrad\n")
     one_phase = case in SET_FORMS or case in NEW_STEPS or case in ONE_RUNS or case in TWELVE_STEPS or case in JW_SPHERES or (case in OFF_CASES and case not in (*OFF_ALL_PHASES, *YE_DAY))
     if case in NO_STEPS_CASES or one_phase:
         plan.update(phases=[phase for phase in plan_phases(plan) if phase != "steps"])
@@ -4558,7 +4716,8 @@ def before_phase(trial, phase):
     if plan["case"] in FORM_CASES and phase in ("forecast", RESTART_PHASE):
         stage_forms(trial, phase)
     if plan["case"] in INIT_CHANGES and phases.index(phase) == phases.index("init") + 1:
-        rewrite_init(trial / "init" / plan["init_file"], **INIT_CHANGES[plan["case"]])
+        change = INIT_CHANGES[plan["case"]]
+        (scale_columns if "top" in change else rewrite_init)(trial / "init" / plan["init_file"], **change)
     if "layers" in plan and phases.index(phase) == phases.index("init") + 1:
         levels.check_file(trial / "init" / plan["init_file"], plan["layers"])
     if plan.get("base_case", plan["case"]) in RAIN_CASES and phases.index(phase) == phases.index("init") + 1:
@@ -4971,8 +5130,10 @@ def validate(trial):
 
     if plan.get("mpi_ranks", 1) > 1:
         # the model runs read the package's partition (the init stays on one rank)
+        if "phase_ranks" in plan:
+            check_blocks(trial, plan)
         for phase in ("steps", "forecast", RESTART_PHASE):
-            if phase in plan_phases(plan) and (trial / phase / plan["partition_file"]).resolve() != (
+            if "phase_ranks" not in plan and phase in plan_phases(plan) and (trial / phase / plan["partition_file"]).resolve() != (
                     trial / "package" / plan["partition_file"]).resolve():
                 raise ValueError(f"{phase}/ does not read package/{plan['partition_file']}")
             # a partition in a directory: the run directory has no file of the bare name MPAS could have read instead

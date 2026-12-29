@@ -53,7 +53,7 @@ def compare_mapped(left_root, right_root, pairs):
                 else:
                     print(f"MISSING {name} only in {left_case if name in left else right_case}")
                     failures += 1
-            elif name.endswith(".nc"):
+            elif nc_same.is_netcdf(left[name]):
                 nc_files += 1
                 differences = list(nc_same.compare(left[name], right[name]))
                 values = [d for d in differences if " value bytes differ " in d]
@@ -108,7 +108,7 @@ def main():
             else:
                 print(f"MISSING {name} only in {side}")
                 failures += 1
-        elif name.endswith(".nc"):
+        elif nc_same.is_netcdf(left[name]):
             differences = list(nc_same.compare(left[name], right[name]))
             for difference in differences:
                 print(f"DATA-DIFF {name} {difference}")

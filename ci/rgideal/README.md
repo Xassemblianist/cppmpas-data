@@ -10,7 +10,7 @@ steps 0-10 with every state, and a forecast with two history intervals and a che
 | JW30S180 | JW | the same, 180 s | 10 | the usual step of that mesh |
 | JW642L4, JW642L256 | JW642 | 4 and 256 levels | 384 | the fewest and the most levels on a sphere |
 | JWDTP2, JWDTP8 | JWDT | 2 and 8 ranks, 720 s | 240 | the long step on other rank counts than 1 and 4 |
-| MWDT2, MWDT7 | MW | `config_dt` = 2, 7 s | 600, 200 | steps on both sides of 3 and 6 s |
+| MWDT1, MWDT2, MWDT7 | MW | `config_dt` = 1, 2, 7 s | 1200, 600, 200 | steps on both sides of 3 and 6 s |
 | MWNL4, MWNL25, MWNL256 | MW | 4, 25 and 256 levels | 60 | level counts beside 41 and 70 |
 | MWDT3P4 | MWDT3 | 4 ranks, 3 s | 1200 | the short step on several ranks |
 | SCDT1, SCDT2 | SC | `config_dt` = 1, 2 s | 900, 450 | Kessler with a step below 3 s |

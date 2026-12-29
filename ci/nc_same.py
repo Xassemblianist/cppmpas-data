@@ -23,6 +23,14 @@ RANDOM_ID = re.compile(r"[0-9a-z]{10}")
 BLOCK_BYTES = 8 * 1024 * 1024
 
 
+def is_netcdf(path):
+    """RGSTRSTAMP's NetCDF output has the name of MPAS's text file restart_timestamp."""
+    if path.name != "restart_timestamp":
+        return path.suffix == ".nc"
+    with path.open("rb") as data:
+        return data.read(3) == b"CDF"
+
+
 def signature(value):
     array = np.asarray(value)
     if array.dtype.hasobject:

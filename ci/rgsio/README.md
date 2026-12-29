@@ -23,6 +23,8 @@ CPPMPAS's side, by mutants against these references. References are to MPAS 8.4.
 | `RGTSN` | RGR: `config_restart_timestamp_name`; the restart run starts from `'file'` | that name for writing and reading |
 | `RGAPX` | RGR: `clobber_mode="append"` to a history file that has one more variable | leaves the variable alone; PnetCDF does not fill its new records |
 | `RGRATT` | RGR: other `long_name` attributes in the checkpoint | writes the attributes it read (`mpas_io_streams.F:4315-4363`) |
+| `RGRAUX` | RGR: the checkpoint has Noah-MP's `soilcomp` too, -9999 everywhere, and its dimension | does not read a field whose package is off, and does not write it. The restart run must give RGRATT's values: they start from the same state |
+| `RGSTRSTAMP` | RGR: one NetCDF output, with the name `restart_timestamp`, no checkpoint and no diagnostics | writes its text file of that name only with a checkpoint (`mpas_atm_core.F:894-903`), so the output stays |
 | `RGPIOP4` | RGR24P4: `config_pio_num_iotasks = 2`, `config_pio_stride = 1` on 4 ranks | two ranks write |
 | `RGPIOSP4` | the same with 0 and 2 | the count is 4 / 2 (`mpas_framework.F:134-141`) |
 | `RGPIODP4` | the same with the default I/O tasks | the control of the two: their files may differ from its files in the two attributes alone |

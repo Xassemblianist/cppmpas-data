@@ -200,12 +200,15 @@ def build_tables(directory, binary):
     return round(time.monotonic() - started, 3), peak_kib
 
 
-def plan_ranks(trial):
-    return json.loads((trial / "plan.json").read_text()).get("mpi_ranks", 1)
+def plan_ranks(trial, phase):
+    """The ranks of a model phase: a case of cases.RESTART_BLOCKS restarts on others than it began."""
+    plan = json.loads((trial / "plan.json").read_text())
+    return plan["phase_ranks"][phase] if "phase_ranks" in plan else plan.get("mpi_ranks", 1)
 
 
 def outputs(directory):
-    return {path.relative_to(directory).as_posix(): path for path in directory.rglob("*.nc") if path.is_file() and not path.is_symlink()}
+    return {path.relative_to(directory).as_posix(): path for path in directory.rglob("*")
+            if path.is_file() and not path.is_symlink() and nc_same.is_netcdf(path)}
 
 
 def compare_trials(first, second, receipt, phases):
@@ -229,7 +232,7 @@ def compare_trials(first, second, receipt, phases):
                 files += 1
             def texts(trial):
                 return {p.name: p.read_bytes() for p in (trial / phase).iterdir() if p.is_file()
-                        and not p.is_symlink() and not p.name.endswith(".nc") and not p.name.startswith(
+                        and not p.is_symlink() and not nc_same.is_netcdf(p) and not p.name.startswith(
                             ("log.", "mpiexec.log"))}
             left_text, right_text = texts(first), texts(second)
             for name in sorted(left_text.keys() | right_text.keys()):
@@ -377,7 +380,7 @@ def main():
                 core = "init_atmosphere" if phase in cases.INIT_CORE_PHASES else "atmosphere"
                 cases.before_phase(trial_path, phase)
                 # a multi-rank case runs its model phases on plan["mpi_ranks"] ranks, its init on one
-                ranks = 1 if core == "init_atmosphere" else plan_ranks(trial_path)
+                ranks = 1 if core == "init_atmosphere" else plan_ranks(trial_path, phase)
                 print(f"{case}/{trial}/{phase} on {ranks} MPI rank{'s' if ranks > 1 else ''}", flush=True)
                 timings[trial][phase], peaks[trial][phase] = launch(
                     trial_path / phase, LEVEL_INIT if phase == "init" and "layers" in plan else build / "bin" / f"{core}_model", ranks,
@@ -406,6 +409,9 @@ def main():
                 "file": plan["partition_file"], "sha256": sha256(case_path / "package" / plan["partition_file"]),
                 "mpi_ranks": plan["mpi_ranks"], "launcher": " ".join(mpiexec(plan["mpi_ranks"])),
                 "mpi_environment": MPI_ENV_RANKS,
+                **({"phase_ranks": plan["phase_ranks"]} if "phase_ranks" in plan else {}),
+                **({"restart_file": plan["restart_partition_file"], "restart_sha256": sha256(case_path / "package" / plan["restart_partition_file"])}
+                   if "restart_partition_file" in plan else {}),
                 "one_rank_phases": [p for p in ("static", "init") if p in cases.plan_phases(plan)]}),
             "package_files_sha256": {
                 p.relative_to(case_path / "package").as_posix(): sha256(p) for p in package_files(case_path / "package")},

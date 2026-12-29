@@ -13,6 +13,11 @@ Definitions: from `twelve_steps` on in `ci/cases.py`. None has run.
 | RGNMTEXTRA, RGNMTORDER, RGNMTUNUSED | RGNMP | the table with a group that nothing reads, with two groups exchanged, with a changed value of the set not in use | the same |
 | RGOVSW, RGCPOVSW | RGOV, RGCPOV | the history holds `xtime` and `swdnb` only, every 4 of 20 steps | `swdnb` is 0 everywhere at a time after the start |
 
+**RGLW14** (RGN, 12 steps, the history every 6 with `plrad` in it): RRTMG's longwave adds max(nint(p / 4 hPa), 1) layers above the model's top (`module_ra_rrtmg_lw.F:11822`). RG's top at 30 km has 7 to 13 hPa, so 2 or 3
+layers. `scale_columns` multiplies the pressure and the density of each column by exp(a + b sin(latitude)), which keeps the hydrostatic balance, so that some columns get 1 layer (below 6 hPa) and others 4 (from 14 hPa).
+Where the factor is above 1 the water vapour is divided by it. The surface pressure and the climate are no real place's; the wind is not adjusted to the new pressure gradient. The job fails if the change disturbs the balance, or if
+no cell has 1 or none has 4 layers in the changed file and after steps 6 and 12. MPAS may be unstable; then there is no reference.
+
 init_atmosphere makes four soil layers and stops with any other number, so `rewrite_init` adds them to its file: each 0.5 m thick, with the temperature and the water of the fourth. The atmosphere takes the
 number from the file. `dz` stays 0 in all layers: MPAS 8.4.2 writes it and sets it nowhere, and the atmosphere does not read it. This is a test of the program, not a soil of any place.
 
