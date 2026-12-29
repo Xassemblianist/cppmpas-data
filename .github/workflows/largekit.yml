@@ -12,6 +12,10 @@ on:
         type: choice
         options: [x480, x480d90, x480p, x30, x30i, x15, x442]
         default: x480
+      data_commit:
+        description: Approved cppmpas-data commit, 40 digits
+        type: string
+        required: true
       commit:
         description: CPPMPAS commit, 40 digits
         type: string
@@ -33,6 +37,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       SESSION: ${{ inputs.session }}
+      DATA_COMMIT: ${{ inputs.data_commit }}
       COMMIT: ${{ inputs.commit }}
       BUNDLE: ${{ inputs.bundle }}
       BUNDLE_SHA256: ${{ inputs.bundle_sha256 }}
@@ -49,7 +54,49 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: bash ci/large/kit.sh "$SESSION" "$COMMIT" "$PWD/.ci-work/kit" ${BUNDLE:+"$RUNNER_TEMP/cppmpas.bundle" "$BUNDLE_SHA256"}
+      - name: Check the revision and make the kit
+        run: |
+          set -euo pipefail
+          evidence=.ci-work/results/evidence
+          mkdir -p "$evidence"
+          printf 'run %s attempt %s\nheadSha %s\ncppmpas-data %s\nCPPMPAS %s\nbundle %s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$DATA_COMMIT" "$COMMIT" "$BUNDLE_SHA256" > "$evidence/workflow.txt"
+          test "$GITHUB_SHA" = "$DATA_COMMIT"
+          test "$(git rev-parse HEAD)" = "$DATA_COMMIT"
+          bash ci/large/kit.sh "$SESSION" "$COMMIT" "$PWD/.ci-work/kit" ${BUNDLE:+"$RUNNER_TEMP/cppmpas.bundle" "$BUNDLE_SHA256"} 2>&1 | tee "$evidence/build.log"
+          cp .ci-work/kit/{SOURCE,LIBRARIES} "$evidence/"
+          grep -Fx "cppmpas-data $DATA_COMMIT" "$evidence/SOURCE"
+          grep -Fx "CPPMPAS $COMMIT" "$evidence/SOURCE"
+      - name: Keep preparation logs
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p .ci-work/results/evidence
+          cd .ci-work/kit/kit-work
+          for log in *.log thompson/*/build_tables.log; do
+              if [ -f "$log" ]; then cp --parents "$log" ../../results/evidence/; fi
+          done
+      - name: Failure cases with small files
+        if: inputs.session == 'x480p'
+        run: |
+          set -euo pipefail
+          {
+              echo "cppmpas-data $GITHUB_SHA"
+              timeout -k 5 540 docker run --rm --network none -v "$PWD:/repo:ro" cppmpas-large \
+                python3 /repo/ci/test_scripts.py -v Scripts.test_large_{fetch,receipt,records,durable,deletion,combined,cut_off,evidence_lost,evidence_late} \
+                  Scripts.test_large_{run_launcher_lost,run_docker_silent,run_limit_early,save,source_copy,first10,submission}
+          } 2>&1 | tee .ci-work/results/evidence/tests.log
+          cd .ci-work/results/evidence
+          for log in build bundle cmake make preload producers thompson; do test -s "$log.log"; done
+          grep -Fx "Checked out CPPMPAS $COMMIT" bundle.log
+          for flavour in double single; do
+              test -f "thompson/$flavour/build_tables.log"
+              grep -Fx "$flavour exit 0" producers.log
+              for program in atmosphere_model init_atmosphere_model build_tables cppmpas cppmpas_mpi; do
+                  grep -F "$flavour $program: calls " preload.log
+              done
+          done
+          test "$(grep -c ': OK$' thompson.log)" = 8
       - name: Rehearsal
         if: startsWith(inputs.session, 'x480')
         run: |
@@ -59,7 +106,7 @@ jobs:
           find . -maxdepth 1 -type f -exec mv -t ../machine {} +
           cd ../machine
           docker rmi cppmpas-large
-          mkdir ../results
+          evidence=../results/evidence
           export LOCK=/run/cppmpas-large.lock
           go() { sudo env NO_STOP=1 LIMIT_SECONDS="${LIMIT:-1800}" LOCK="$LOCK" "$@"; }
           # rehearse NAME CODE SESSION [VARIABLE=VALUE...]: it must end with CODE. Whatever happens, its results are in the artifact; what a run
@@ -69,16 +116,8 @@ jobs:
               go "${@:4}" bash run.sh "$3" || code=$?
               keep "$1" "$2" "$code"
           }
-          keep() {
-              if ! sudo cp -a results "../results/$1"; then echo "$1: its results could not be copied"; return 1; fi
-              if [ "$3" != "$2" ]; then
-                  sudo rsync -a --exclude='*.nc' --exclude='*.DBL' work/ "../results/$1-work/" || true
-                  echo "$1 ended with $3, not $2: $(sudo cat results/STATUS)"; return 1
-              fi
-              if sudo test -e "$LOCK" || [ -n "$(docker ps -q)" ]; then echo "$1: a container or the lock is left"; return 1; fi
-              sudo rm -rf results results.before.* kit work LIMIT_END
-          }
-          trap 'sudo chown -R "$(id -u)" ../results; [ ! -d results ] || sudo cp -a results ../results/last || true' EXIT
+          keep() { sudo env LOCK="$LOCK" bash "$GITHUB_WORKSPACE/ci/large/save.sh" "$@"; }
+          trap 'if [ -d results ]; then sudo cp -a results ../results/last; fi; sudo chown -R "$(id -u)" ../results' EXIT
           said() { sudo grep -qE -- "$2" "../results/$1/session.log" || { echo "$1: not found: $2"; return 1; }; }
           await() {  # await FILE PATTERN: until the running session has written it, 20 minutes at most
               local end=$((SECONDS + 1200))
@@ -92,23 +131,36 @@ jobs:
               printf '#!/bin/bash\n[ ! -e /tmp/outage ] || exit 255\ncd %q && exec bash -c "$2"\n' "$(cd .. && pwd)" > /tmp/ssh_here
               chmod +x /tmp/ssh_here; ln -s machine ../kit-link; mv ../kit ../kit-made; mv ../kit-link ../kit  # as on the machine: the directory `kit`
               export SSH=/tmp/ssh_here EVERY=10 AGAIN=5
-              $fetch once machine ../mirror  # before the start
+              approved=$evidence/SOURCE
+              $fetch once machine ../mirror x480pa "$approved" | tee "$evidence/before.log"
               # 1. a limit of 20 s, shorter than the session (49 s on a fast runner), is moved; a second start is refused meanwhile; the mirror has an outage of a minute
               began=$(date +%s)
               LIMIT=20 go bash run.sh x480pa & first=$!
               await STATUS ' preparing;| running;'
               sudo bash run.sh limit 1800
               await STATUS ' running;'
-              code=0; go bash run.sh x480pb || code=$?
+              owner() {
+                  sudo cat "$LOCK/owner" "$LOCK/container" LIMIT_END results/STATUS
+                  docker inspect -f '{{.Id}} {{.State.Running}}' "$(sudo cat "$LOCK/container")"
+              }
+              owner > "$evidence/before"
+              code=0; go bash run.sh x480pb > "$evidence/refusal.log" 2>&1 || code=$?
+              echo "exit $code" >> "$evidence/refusal.log"
+              owner > "$evidence/after"
+              cmp "$evidence/before" "$evidence/after"
+              grep -q ' true$' "$evidence/after"
               [ "$code" = 3 ]
               touch /tmp/outage; (sleep 60; rm /tmp/outage) &
-              timeout 1500 $fetch mirror machine ../mirror | tee ../results/mirror.log
+              timeout 1500 $fetch mirror machine ../mirror x480pa "$approved" | tee ../results/mirror.log
               grep -q 'NOT RECEIVED' ../results/mirror.log
               code=0; wait "$first" || code=$?
               [ "$(sudo stat -c %Y results/STATUS)" -gt $((began + 20)) ]  # it ran on past its first limit
               keep x480pa 0 "$code"
               said x480pa 'ALL OF x480pa: 2 of 2 parts with every file the same, COMPLETE'
-              cmp ../mirror/results/verdicts.txt ../results/x480pa/verdicts.txt
+              mv ../mirror/results "$evidence/received"
+              (cd "$evidence/received" && sha256sum --strict -c MANIFEST) > "$evidence/checked.log"
+              python3 "$GITHUB_WORKSPACE/ci/large/inventory.py" x480pa "$evidence/received" "$approved" >> "$evidence/checked.log"
+              diff -r --exclude=MANIFEST "$evidence/received" ../results/x480pa
               rehearse x480pb 0 x480pb
               said x480pb 'ALL OF x480pb: 2 of 2 parts with every file the same, COMPLETE'
               # its verdicts ask for the library in every rank; only a kit without one has null there
@@ -124,10 +176,14 @@ jobs:
               go bash run.sh x480pa & first=$!
               await x480s/session.log 'init_single: starts'
               sudo touch results/x480s/digests
-              await x480s/session.log 'EVIDENCE digests of .*failed'
+              await x480s/session.log 'EVIDENCE comparison of single4: failed'
+              sudo find work/x480s -name 'state.*.nc' > "$evidence/before-retry"
+              test "$(wc -l < "$evidence/before-retry")" = 6
               sudo rm results/x480s/digests
               code=0; wait "$first" || code=$?
               keep x480pa-evidence 0 "$code"
+              said x480pa-evidence/x480s 'single4: evidence verified on disk, deleting 6 states'
+              said x480pa-evidence/x480s 'single4: deleted 6 states'
               said x480pa-evidence 'pieces of evidence failed at first'
               grep -q 'ended with 0; .*ALL OF x480pa: 2 of 2 parts .*COMPLETE' ../results/x480pa-evidence/STATUS
               # 4. the container is killed from outside once the first pair is there; `again` says the truth without running a program
@@ -151,10 +207,13 @@ jobs:
           with netCDF4.Dataset(sorted(Path("/work/x480s/single4").glob("state.*.nc"))[1], "a") as data:
               data["theta"][0, 7, 7] += 1'
               code=0; wait "$first" || code=$?
-              $fetch once machine ../mirror
+              $fetch once machine ../mirror x480pa "$approved" | tee "$evidence/different.log"
               grep -q 'x480s/single4/cppmpas' ../mirror/results/KEPT
-              $fetch kept machine ../mirror x480s/single4
+              sudo bash snapshot.sh kept x480s/single4 > "$evidence/kept.txt"
+              $fetch kept machine ../mirror x480s/single4 | tee "$evidence/checksums.txt"
+              test "$(grep -c 'SHA-256 right$' "$evidence/checksums.txt")" = 6
               [ "$(find ../mirror/work -name 'state.*.nc' | wc -l)" = 6 ]
+              mv ../mirror/work "$evidence/states"
               keep x480pa-different 1 "$code"
               said x480pa-different/x480s 'DIFFERENT DATA-DIFF theta value bytes differ'
               said x480pa-different 'ALL OF x480pa: 1 of 2 parts'
@@ -169,7 +228,7 @@ jobs:
           if-no-files-found: error
       - name: Files of the kit
         if: ${{ !startsWith(inputs.session, 'x480') }}
-        run: mkdir .ci-work/upload && find .ci-work/kit -maxdepth 1 -type f -exec mv -t .ci-work/upload {} + && ls -l .ci-work/upload
+        run: mv .ci-work/results .ci-work/upload && find .ci-work/kit -maxdepth 1 -type f -exec mv -t .ci-work/upload {} + && ls -l .ci-work/upload
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !startsWith(inputs.session, 'x480') }}
         with:
