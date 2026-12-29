@@ -53,9 +53,9 @@ gh release view inputs --repo Xassemblianist/cppmpas-data --json assets \
   -q '.assets[] | select(.name | test("x1.(2562|655362)_static")) | [.name, .size, .digest] | @tsv'
 ```
 
-The digests of the last command are the two SHA-256. NCAR's server is slow and stalls; the download resumes. RGL30 needs one cheap job first,
-`gh workflow run regioncut.yml -R Xassemblianist/cppmpas-data`: it cuts the region and prints the SHA-256 of its two files, which replace the two `None`
-in `REGION_CASES`, and the number of cells, which goes into CPPMPAS as `kCellsOfRgl30`.
+The digests of the last command are the two SHA-256. NCAR's server is slow and stalls; the download resumes. RGL30's region was cut
+by the workflow regioncut (run 52453239307), whose sums are in `REGION_CASES`: 287,047 cells, 862,615 edges, 575,569 vertices, `dcEdge` 22.8 to 31.8 km. The number of
+cells goes into CPPMPAS as `kCellsOfRgl30`.
 
 **Memory and disk (derived, not measured).** RG60L used 20.7 to 21.4 GiB in FP32 and RG60 36.5 to 37.7 GiB in FP64 on 163,842 cells. Four times
 the cells need 83 to 86 GiB in FP32 and about 150 GiB in FP64; RGL30 needs about 85 GiB in FP64. A runner has 13 GiB for the model and room for

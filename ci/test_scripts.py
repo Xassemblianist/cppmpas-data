@@ -2258,6 +2258,9 @@ exec {shutil.which('mv')} "$@"
         for case, dt in {"RG60STM": 360, "RG60WIN": 360, "RGL60STM": 360, "RGCPL30": 180, "RGL90": 540}.items():
             self.assertEqual((cases.LONG_CASES[case], case in cases.CP_CASES, case in cases.THOMPSON_CASES), ((12 * dt,) * 2, "CP" in case, "CP" in case), case)
             self.assertTrue(case in cases.TWELVE_STEPS and case not in cases.RESTART_CASES, case)
+        self.assertEqual(cases.REGION_CASES["RGCPL30"], cases.REGION_CASES["RGL30"])
+        for case, row in cases.REGION_CASES.items():  # every cut is pinned but the one whose global mesh the job makes
+            self.assertEqual([bool(re.fullmatch("[0-9a-f]{64}", str(digest))) for digest in row[2:]], [case != "RGL90"] * 2, case)
         init, first, last = (self.path / f"{name}.nc" for name in ("init", "first", "last"))
         places = np.radians([(32.0, 21.5), (21.75, -61.0), (0.0, 100.0)])
 

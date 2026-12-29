@@ -1450,7 +1450,8 @@ SHORT_CASES = {"RG30": 2160, "RGL30": 2160, "RGVRH": 2100, "RGCPVRH": 2100}
 FIN_FIELDS = ("rainc", "rainnc", "hfx", "qfx", "gsw", "glw")
 # RGL30: RGL60's circle cut out of the 30-km static file. The two SHA-256 are not known before the workflow `regioncut` has printed
 # them (cases.py region): None stops the case
-REGION_CASES["RGL30"] = ("x1.655362.static.nc", REGION_CASES["RGL60"][1].replace("rgl60", "rgl30"), None, None)
+REGION_CASES["RGL30"] = ("x1.655362.static.nc", REGION_CASES["RGL60"][1].replace("rgl60", "rgl30"),
+                         "fa51813a48ed4d08c18c234400d97ad9a4011dbe1d7c80f4bfc4ddf08130a326", "8cfbd821c2fdf8516306dde05df084875dc357329e4b80f65d3ea41bdaf59553")  # 287,047 cells
 REGION_DT["RGL30"] = "180.0"
 CASES["RGL30"] = (7, "x1.655362_static.tar.gz", "rgl30.static.nc")
 RG_PACKAGES["RGL30"] = ("rgl", "rgl30.graph.info")
