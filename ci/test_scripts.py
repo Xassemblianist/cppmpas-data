@@ -346,12 +346,117 @@ class Scripts(unittest.TestCase):
                             with nc.Dataset(path) as data:
                                 self.assertTrue(np.all(data["sst"][index] == i))
 
+    def test_output_cases(self):
+        """ci/rgout: the clock and the streams of every case, and that the check of a finished run finds a stream, an alarm or a field that is wrong."""
+        nml = "config_dt = 600.0\nconfig_start_time = '2026-10-12_00:00:00'\nconfig_run_duration = '1_00:00:00'\n"
+        streams = "<streams>" + "".join(f'<stream name="{n}" type="output" filename_template="{f}.$Y-$M-$D_$h.$m.$s.nc" output_interval="6:00:00"><var name="t"/></stream>'
+                                        for n, f in (("restart", "restart"), ("output", "history"), ("diagnostics", "diag"))) + "</streams>"
+        start = datetime(2026, 10, 12)
+        stamp = lambda n: cases.stamp_of(start + timedelta(seconds=600 * n))
+        ends = {"RGZERO": ("0_00:00:00", "none"), "RGEQUAL": ("none", stamp(0)), "RGEQUALR": ("none", stamp(6)), "RGLZERO": ("0_00:00:00", "none"),
+                "RGWARN": ("0_00:10:00", stamp(2)), "RGOVER": ("none", "2026-10-12_00:00:01"), "RGDOVER": ("0_00:00:01", "none")}
+        self.assertEqual(set(ends), set(cases.CLOCK_ENDS))
+        alarms = {"RGAUX": [2, 4], "RGCPAUXREV": [2, 4], "RGCPTHAAUXOFF": [2, 4], "RGAUXDIA": [2, 4], "RGCPAUXSAME": [2, 4], "RGAUXNONE": [], "RGCPAUXONCE": [2, 4],
+                  "RGCPTHAMAX": [1, 2, 3, 4]}
+        # the intervals of ci/rgout/README.md: output, diagnostics, the state stream
+        tails = {"AUX": (2, 3, "step"), "AUXREV": (3, 2, "step"), "AUXOFF": (2, 0, "step"), "AUXDIA": (0, 2, "step"), "AUXSAME": (2, 2, "step"),
+                 "AUXNONE": (0, 0, "step"), "AUXONCE": (2, 3, "final_only"), "MAX": (1, 0, "step")}
+        self.assertEqual(cases.DIAG_ALARMS, {base + tail: (base, *row) for base in ("RG", "RGCP", "RGCPTHA") for tail, row in tails.items()})
+        for case in (*ends, *alarms, *cases.DYNAMICS_FIELDS):
+            with self.subTest(case):
+                trial = self.path / case
+                base, steps, again = cases.FORM_CASES[case]
+                for name in ("package", "forecast", *(("restart",) if again else ())):
+                    (trial / name).mkdir(parents=True)
+                    (trial / name / "namelist.atmosphere").write_text(nml if name != "restart" else nml + "config_do_restart = true\n")
+                    (trial / name / "streams.atmosphere").write_text(streams)
+                (trial / "plan.json").write_text(json.dumps({"case": base, "dt_seconds": 600, "restart_template": "restart.$Y-$M-$D_$h.$m.$s.nc", "phases": ["init", "forecast"],
+                                                             "init_file": "i.nc"}))
+                cases.prepare_forms(case, trial)
+                plan = json.loads((trial / "plan.json").read_text())
+                run = trial / ("restart" if again else "forecast")
+                text, root = (run / "namelist.atmosphere").read_text(), ET.parse(run / "streams.atmosphere").getroot()
+                every = lambda name: cases.stream(root, name).get("output_interval")
+                self.assertEqual((plan["case"], plan["forecast_steps"]), (case, steps))
+                first = again[0] if again else 0
+                count = again[1] if again else steps
+                log = "Begin timestep x\n" * count
+                make = lambda name, numbers, fields=("u",): [write(run / f"{name}.{stamp(first + n).replace(':', '.')}.nc", [start + timedelta(seconds=600 * (first + n))], fields)
+                                                             for n in numbers]
+                if case in ends:
+                    self.assertEqual((cases.nml_value(text, "config_run_duration"), cases.nml_value(text, "config_stop_time")), ends[case])
+                    self.assertEqual((every("first"), every("last"), every("output")), ("initial_only", "final_only", "0_00:10:00"))
+                    if again:
+                        self.assertEqual(cases.nml_value(text, "config_start_time"), "file")
+                        (trial / "forecast" / "restart_timestamp").write_text(" x\n")
+                        cases.stage_forms(trial, "restart")
+                        self.assertEqual((run / "restart_timestamp").read_text(), " x\n")
+                    else:
+                        make("history", range(count + 1))
+                        make("diag", range(count + 1))
+                    write(run / "first.nc", [start + timedelta(seconds=600 * first)], ("u",))
+                    late = run / ("last.01.nc" if "$s" in cases.CLOCK_ENDS[case][2] else "last.nc")
+                    write(late, [start + timedelta(seconds=600 * (first + count))], ("u",))
+                    if case == "RGWARN":
+                        log += cases.CLOCK_WARNING
+                    spoil = lambda: late.unlink() or write(late, [start + timedelta(seconds=600 * (first + count) + 1)], ("u",))
+                elif case in alarms:
+                    listed = [v.get("name") for v in cases.stream(root, "state")]
+                    self.assertEqual(listed, ["xtime", *(cases.DIAG_FIELDS[:-1] if case.endswith("MAX") else cases.DIAG_FIELDS)])
+                    self.assertEqual([v.get("name") for v in cases.stream(root, "output")], ["xtime", "u"])
+                    _, a, b, when = cases.DIAG_ALARMS[case]
+                    self.assertEqual((every("output"), every("diagnostics")), tuple(cases.duration(600 * n) if n else "none" for n in (a, b)))
+                    for name, n in (("history", a), ("diag", b)):
+                        if n:
+                            make(name, range(0, 5, n))
+                    make("state", range(5) if when == "step" else [4], cases.DIAG_FIELDS)
+                    for n in range(5):
+                        path = run / f"state.{stamp(n).replace(':', '.')}.nc"
+                        if path.is_file():
+                            with nc.Dataset(path, "a") as data:
+                                for name in cases.DIAG_FIELDS:
+                                    data[name][:] = 1 + sum(k <= n for k in alarms[case])
+                    log += "".join(f" --- time to calculate additional physics_diagnostics               = {'T' if n in alarms[case] else 'F'}\n" for n in range(1, 5))
+                    spoil = lambda: (run / "log.atmosphere.0000.out").write_text(log.replace("= T", "= F") if "= T" in log else log.replace("= F", "= T"))
+                else:
+                    self.assertEqual((every("output"), every("diagnostics"), every("extra")), ("1:00:00", "none", "0_00:10:00"))
+                    fields = cases.DYNAMICS_FIELDS[case]
+                    self.assertEqual([v.get("name") for v in cases.stream(root, "extra")], ["xtime", "u", *fields])
+                    write(run / "extra.nc", [datetime(2000, 1, 1) + (start - datetime(2026, 10, 12)) + timedelta(seconds=600 * n) if case.startswith("SC") else
+                                             start + timedelta(seconds=600 * n) for n in range(3)], fields)
+                    if case.startswith("SC"):  # the clock of the supercell starts in the year 0
+                        (trial / "package" / "namelist.atmosphere").write_text(nml.replace("2026-10-12", "0000-01-01"))
+                        with nc.Dataset(run / "extra.nc", "a") as data:
+                            data["xtime"][:, :4] = np.array([list("0000")] * 3, "S1")
+                    with nc.Dataset(run / "extra.nc", "a") as data:
+                        for name in fields:
+                            data[name][:] = 0 if name in cases.DYNAMICS_ZERO.get(case, ()) else 1
+                            if case == "RGLHIST":
+                                data[name][0] = 0
+
+                    def spoil():
+                        with nc.Dataset(run / "extra.nc", "a") as data:
+                            data[fields[0]][:] = 0
+                (run / "log.atmosphere.0000.out").write_text(log)
+                cases.validate_forms(trial)
+                wrong = [log + "Begin timestep x\n"]  # a step too many, and for the clock the warning where it must not be or none where it must
+                if case in ends:
+                    wrong.append(log.replace(cases.CLOCK_WARNING, "") if case == "RGWARN" else log + cases.CLOCK_WARNING)
+                for text in wrong:
+                    (run / "log.atmosphere.0000.out").write_text(text)
+                    with self.assertRaises(ValueError):
+                        cases.validate_forms(trial)
+                (run / "log.atmosphere.0000.out").write_text(log)
+                spoil()
+                with self.assertRaises(ValueError):
+                    cases.validate_forms(trial)
+
     def test_stream_forms(self):
         """The input files of ci/rgsio's cases: every record of the source once, under the name MPAS gives it, and the inputs of every case."""
         inputs = (CI / "inputs.sh").read_text()
         for case, (base, steps, again) in cases.FORM_CASES.items():
             self.assertRegex(inputs, rf"[ |]{case}[|)]")
-            self.assertEqual(steps % cases.FORM_HISTORY.get(case, 6) and case not in ("RGSSTI", "RGSSTT", "RGSSTF", "RGLONE", "RGLREF"), 0, case)
+            self.assertEqual(steps % cases.FORM_HISTORY.get(case, 6) and case not in ("RGSSTI", "RGSSTT", "RGSSTF", "RGLONE", "RGLREF", *cases.OUTPUT_CASES), 0, case)
         fields = ("sst", "rainc")
         stamps = [f"2026-10-{d}_{h:02}:00:00" for d, h in ((12, 0), (12, 6), (12, 12), (12, 18), (13, 0))]
         names = {"RGSSTI": [f"sfc.{s.replace(':', '.')}.nc" for s in stamps], "RGSSTT": ["sfc.2026-10-12.nc", "sfc.2026-10-13.nc"],

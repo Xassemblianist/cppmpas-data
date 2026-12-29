@@ -2719,6 +2719,31 @@ FORM_HISTORY = {"MWSTR": 2, "RGR24MULT": 73, "RGSUSDATE": 19, "RGSUSROT": 19,
                 "RGSUSREF": 19, "RGSSTREF": 35, "RGSSTROT": 65}
 CASES.update({case: CASES[FORM_CASES[case][0]] for case in (*SST_FORMS, "MWSTR", "RGR24MULT")})
 
+# ci/rgout: the ends of the clock, the alarm of the physics diagnostics, fields of the dynamics in a stream.
+# CLOCK_ENDS: config_run_duration and config_stop_time in s from the start, None for 'none'; the final_only stream's file.
+CLOCK_ENDS = {"RGZERO": (0, None, "last.nc"), "RGEQUAL": (None, 0, "last.nc"), "RGEQUALR": (None, 0, "last.nc"), "RGLZERO": (0, None, "last.nc"),
+              "RGWARN": (600, 1200, "last.nc"), "RGOVER": (None, 1, "last.$s.nc"), "RGDOVER": (1, None, "last.$s.nc")}
+CLOCK_WARNING = "config_run_duration and config_stop_time are inconsistent: using config_run_duration."
+# DIAG_ALARMS: the steps between two writes of `output` and of `diagnostics`, 0 for none, and the other stream's time.
+DIAG_FIELDS = ("relhum", "relhum_500hPa", "refl10cm", "refl10cm_max", "refl10cm_1km", "refl10cm_1km_max", "w_velocity_max")
+DIAG_ALARMS = {f"{base}{tail}": (base, *row) for base in ("RG", "RGCP", "RGCPTHA") for tail, row in (
+    ("AUX", (2, 3, "step")), ("AUXREV", (3, 2, "step")), ("AUXOFF", (2, 0, "step")), ("AUXDIA", (0, 2, "step")), ("AUXSAME", (2, 2, "step")),
+    ("AUXNONE", (0, 0, "step")), ("AUXONCE", (2, 3, "final_only")), ("MAX", (1, 0, "step")))}
+DYNAMICS_FIELDS = {
+    "RGHIST": ("cofrz cofwr cofwz coftz cofwt a_tri alpha_tri gamma_tri ru_save rw_save rtheta_p_save rho_p_save rho_zz_old_split cqu cqw ruAvg wwAvg "
+               "ruAvg_split wwAvg_split rtheta_pp_old h_divergence eddy_visc_horz tend_u tend_w tend_theta tend_rho euler_tend_u euler_tend_w "
+               "euler_tend_theta east north tend_w_pgf tend_w_buoy").split(),
+    "RGIAUH": ["u_amb", "rho_amb", "theta_amb"],
+    "RGLHIST": "lbc_u lbc_ru lbc_w lbc_rho lbc_rho_zz lbc_rho_edge lbc_theta lbc_rtheta_m".split(),
+    "SCLESH": "bn2 eddy_visc_vert eddy_visc_horz prandtl_3d_inv".split(), "SCTKEH": "bn2 eddy_visc_vert eddy_visc_horz prandtl_3d_inv".split()}
+DYNAMICS_ZERO = {"RGHIST": ("tend_w_pgf", "tend_w_buoy"), "SCLESH": ("prandtl_3d_inv",)}  # never assigned: the Registry's default in every record
+OUTPUT_CASES = (*CLOCK_ENDS, *DIAG_ALARMS, *DYNAMICS_FIELDS)
+FORM_CASES.update({case: ("RGL" if case == "RGLZERO" else "RGR", 0 if 0 in ends[:2] else 1, None) for case, ends in CLOCK_ENDS.items()})
+FORM_CASES["RGEQUALR"] = ("RGR", 6, (6, 0))
+FORM_CASES.update({case: (row[0], 4, None) for case, row in DIAG_ALARMS.items()})
+FORM_CASES.update({case: (base, 2, None) for case, base in zip(DYNAMICS_FIELDS, ("RG", "RGIAU", "RGL", "SCLES", "SCTKE"))})
+CASES.update({case: CASES[FORM_CASES[case][0]] for case in OUTPUT_CASES})
+
 
 def stage_rg(case, downloads, package):
     """RG cases: the static (or grid) file and its graph partition file from NCAR's archive, the met file, and the
@@ -4040,7 +4065,49 @@ def form_start(trial):
 
 
 def form_stamp(case, moment):
-    return re.sub("^2000-", "0000-", stamp_of(moment)) if case in (*FORM_DRY, "MWSTR") else stamp_of(moment)
+    return re.sub("^2000-", "0000-", stamp_of(moment)) if case in (*FORM_DRY, "MWSTR", "SCLESH", "SCTKEH") else stamp_of(moment)
+
+
+def output_clock(case, text, start):
+    """config_run_duration and config_stop_time of a CLOCK_ENDS case."""
+    seconds, stop, _ = CLOCK_ENDS[case]
+    text = set_nml(text, "config_run_duration", "'none'" if seconds is None else f"'{duration(seconds)}'")
+    until = "'none'" if stop is None else f"'{stamp_of(start + timedelta(seconds=stop))}'"
+    if assignment(text, "config_stop_time"):
+        return set_nml(text, "config_stop_time", until)
+    return add_nml(text, "config_run_duration", "config_stop_time", until)
+
+
+def output_streams(case, root, dt):
+    """The output streams of an OUTPUT_CASES run. A stream manager without a checkpoint writes no restart_timestamp."""
+    restart, output, diagnostics = (stream(root, name) for name in ("restart", "output", "diagnostics"))
+    if case in CLOCK_ENDS:
+        for item in (output, diagnostics):
+            item.set("output_interval", duration(dt))
+        for name, when, file in (("first", "initial_only", "first.nc"), ("last", "final_only", CLOCK_ENDS[case][2])):
+            add_stream(root, name, ("u",), when)
+            stream(root, name).set("filename_template", file)
+            stream(root, name).set("filename_interval", "none")
+        return
+    restart.set("output_interval", "none")
+    if case in DYNAMICS_FIELDS:
+        output.set("output_interval", "1:00:00")
+        diagnostics.set("output_interval", "none")
+        add_stream(root, "extra", ("u", *DYNAMICS_FIELDS[case]), duration(dt))
+        stream(root, "extra").set("filename_template", "extra.nc")
+        stream(root, "extra").set("filename_interval", "none")
+        return
+    _, *steps, when = DIAG_ALARMS[case]
+    for item, every in zip((output, diagnostics), steps):
+        item.set("output_interval", duration(every * dt) if every else "none")
+        for child in list(item):
+            item.remove(child)
+        for name in ("xtime", "u"):
+            ET.SubElement(item, "var", name=name)
+    # each write of w_velocity_max sets it back: MAX, whose state files are compared for some steps only, goes without
+    add_stream(root, "state", DIAG_FIELDS[:-1] if case.endswith("MAX") else DIAG_FIELDS, duration(dt) if when == "step" else when)
+    if when != "step":
+        del stream(root, "state").attrib["filename_interval"]
 
 
 def prepare_forms(case, trial):
@@ -4068,10 +4135,12 @@ def prepare_forms(case, trial):
     for phase in ("forecast", RESTART_PHASE) if again else ("forecast",):
         run = trial / phase
         text = set_nml((run / "namelist.atmosphere").read_text(), "config_run_duration", f"'{duration((steps if phase == 'forecast' else again[1]) * dt)}'")
+        if case in CLOCK_ENDS and (case != "RGEQUALR" or phase == RESTART_PHASE):
+            text = output_clock(case, text, checkpoint or start)
         if case in SST_FORMS:
             text = set_nml(text, "config_dt", f"{dt}.0")
         if phase == RESTART_PHASE:
-            text = set_nml(text, "config_start_time", "'file'" if case == "RGTSN" else f"'{form_stamp(case, checkpoint)}'")
+            text = set_nml(text, "config_start_time", "'file'" if case in ("RGTSN", "RGEQUALR") else f"'{form_stamp(case, checkpoint)}'")
             if case == "MWSTR":
                 text = set_nml(text, "config_do_restart", "true")
         if case == "RGTSN":
@@ -4169,6 +4238,8 @@ def prepare_forms(case, trial):
             stream(root, "lbc_in").set("filename_interval", "none")
         if case == "RGLREF":
             stream(root, "lbc_in").set("reference_time", stamp_of(start - timedelta(hours=6)))
+        if case in OUTPUT_CASES and (case != "RGEQUALR" or phase == RESTART_PHASE):
+            output_streams(case, root, dt)
         tree.write(run / "streams.atmosphere", encoding="unicode")
         if phase == RESTART_PHASE:
             for path in run.glob("restart.*"):
@@ -4193,8 +4264,8 @@ def prepare_forms(case, trial):
                 phases=[p for p in plan_phases(plan) if p in INIT_CORE_PHASES + ("tables",)] + ["forecast"] + ([RESTART_PHASE] if again else []))
     # what the forecast's streams say
     root = ET.parse(trial / "forecast" / "streams.atmosphere").getroot()
-    every = stream(root, "restart").get("output_interval")
-    plan.update(history_template=stream(root, "output").get("filename_template"), history_interval_seconds=interval(stream(root, "output").get("output_interval")),
+    every, history = (stream(root, name).get("output_interval") for name in ("restart", "output"))
+    plan.update(history_template=stream(root, "output").get("filename_template"), history_interval_seconds=0 if history == "none" else interval(history),
                 restart_seconds=0 if every == "none" else interval(every), restart_timestamp_file=FORM_TIMESTAMP if case == "RGTSN" else "restart_timestamp")
     for key in ("restart_run", "bisection_steps", "bisection_template", "bisection_fields", "initdump_template", "initdump_fields"):
         plan.pop(key, None)
@@ -4308,8 +4379,88 @@ def stage_forms(trial, phase):
             o.createDimension("nSoilComps", 8)
             o.createVariable(AUX_FIELD, "f8" if FLAVOUR == "double" else "f4", ("nCells", "nSoilComps"))[:] = np.full((len(o.dimensions["nCells"]), 8), AUX_VALUE)
         copy_records(run / plan["input_restart"], [(trial / "forecast" / plan["input_restart"], 0)], change)
+    if case == "RGEQUALR" and phase == RESTART_PHASE:
+        (run / "restart_timestamp").unlink(missing_ok=True)
+        (run / "restart_timestamp").write_text((trial / "forecast" / "restart_timestamp").read_text())
     if case == "RGTSN" and phase == RESTART_PHASE:
         (run / FORM_TIMESTAMP).write_text((trial / "forecast" / FORM_TIMESTAMP).read_text())
+
+
+def written(run, name):
+    """The times in the files <name>.*nc that the run wrote."""
+    return [stamp for path in sorted(run.glob(f"{name}.*")) if path.suffix == ".nc" and not path.is_symlink() for stamp in records(path)]
+
+
+def validate_outputs(trial, plan):
+    """An OUTPUT_CASES trial: every stream's times, the alarm of the physics diagnostics in the log, and that the fields hold what they are there for."""
+    import netCDF4 as nc
+    import numpy as np
+
+    case, dt = plan["case"], int(plan["dt_seconds"])
+    _, steps, again = FORM_CASES[case]
+    run, start = trial / (RESTART_PHASE if again else "forecast"), form_start(trial)
+    if again:
+        start += timedelta(seconds=again[0] * dt)
+        steps = again[1]
+    at = lambda numbers: [form_stamp(case, start + timedelta(seconds=n * dt)) for n in numbers]
+    log = (run / "log.atmosphere.0000.out").read_text()
+    if log.count("Begin timestep") != steps:
+        raise ValueError(f"{case}: {log.count('Begin timestep')} steps, expected {steps}")
+    if case in CLOCK_ENDS:
+        both = [] if again else range(steps + 1)  # a restart run writes neither at its start (mpas_atm_core.F:666-673)
+        for name, numbers in (("first", [0]), ("last", [steps]), ("history", both), ("diag", both)):
+            if written(run, name) != at(numbers):
+                raise ValueError(f"{case}: {name} at {written(run, name)}, expected {at(numbers)}")
+        if (CLOCK_WARNING in log) != (case == "RGWARN"):
+            raise ValueError(f"{case}: the warning about the two ends of the clock")
+        if CLOCK_ENDS[case][2] != "last.nc" and not (run / "last.01.nc").is_file():
+            raise ValueError(f"{case}: the last file has the time of the clock's end in its name: {sorted(p.name for p in run.glob('last*'))}")
+        return
+    if case in DYNAMICS_FIELDS:
+        with nc.Dataset(run / "extra.nc") as data:
+            data.set_auto_maskandscale(False)
+            if records(run / "extra.nc") != at(range(3)):
+                raise ValueError(f"{case}: extra.nc at {records(run / 'extra.nc')}")
+            for name in DYNAMICS_FIELDS[case]:
+                values = data[name][:]
+                moving = "Time" in data[name].dimensions
+                busy = [bool(record.any()) for record in values] if moving else [bool(values.any())]
+                print(case, name, "nonzero in the records", busy, "of", values.dtype, flush=True)
+                if name in DYNAMICS_ZERO.get(case, ()):
+                    if any(busy):
+                        raise ValueError(f"{case}: {name} is assigned")
+                elif not busy[-1]:
+                    raise ValueError(f"{case}: {name} is zero at the end")
+                if case == "RGLHIST" and busy != [False, True, True]:
+                    raise ValueError(f"{case}: {name} nonzero in {busy}")
+                if case == "RGIAUH" and not (busy[0] and values[0].tobytes() == values[1].tobytes() == values[2].tobytes()):
+                    raise ValueError(f"{case}: the increments {name} change")
+        return
+    base, output, diagnostics, when = DIAG_ALARMS[case]
+    for name, every in (("history", output), ("diag", diagnostics)):
+        if written(run, name) != (at(range(0, steps + 1, every)) if every else []):
+            raise ValueError(f"{case}: {name} at {written(run, name)}")
+    if written(run, "state") != at(range(steps + 1) if when == "step" else [steps]):
+        raise ValueError(f"{case}: state at {written(run, 'state')}")
+    # mpas_atmphys_manager.F:615-644: the shorter of the two intervals, or the one there is
+    alarm = min((n for n in (output, diagnostics) if n), default=0)
+    found = [flag == "T" for flag in re.findall(r"time to calculate additional physics_diagnostics\s*=\s*([TF])", log)]
+    if found != [bool(alarm) and n % alarm == 0 for n in range(1, steps + 1)]:
+        raise ValueError(f"{case}: physics diagnostics in the steps {found}")
+    values = []
+    for path in sorted(run.glob("state.*.nc")):
+        with nc.Dataset(path) as data:
+            data.set_auto_maskandscale(False)
+            values.append({name: data[name][0].copy() for name in DIAG_FIELDS if name in data.variables})
+    print(case, "largest refl10cm_1km_max", [float(v["refl10cm_1km_max"].max()) for v in values], flush=True)
+    if when != "step":
+        return
+    for n in range(1, steps + 1):
+        same = all(values[n][name].tobytes() == values[n - 1][name].tobytes() for name in ("relhum", "refl10cm", "refl10cm_1km"))
+        if same == found[n - 1]:
+            raise ValueError(f"{case}: step {n} {'computed' if found[n - 1] else 'did not compute'} the diagnostics, but the arrays say otherwise")
+    if alarm and not (values[-1]["refl10cm_max"] > 0).any():
+        raise ValueError(f"{case}: no column with a radar return")
 
 
 def validate_forms(trial):
@@ -4318,6 +4469,9 @@ def validate_forms(trial):
     import numpy as np
 
     plan = json.loads((trial / "plan.json").read_text())
+    if plan["case"] in OUTPUT_CASES:
+        validate_outputs(trial, plan)
+        return
     case, dt = plan["case"], int(plan["dt_seconds"])
     _, steps, again = FORM_CASES[case]
     start = form_start(trial)
