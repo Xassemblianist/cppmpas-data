@@ -260,12 +260,94 @@ class Scripts(unittest.TestCase):
             if code == 0:
                 self.assertEqual((self.path / f"out{n}" / "f").read_text(), "c" if args[0] == head else "a")
 
+    def test_port_cases(self):
+        """Stage the short runs with a stand-in mesh and distinct surface records."""
+        root = self.path
+        (root / "tables").mkdir()
+        (root / cases.RG_MET[0]).touch()
+        for name, _ in cases.SFC_CASES["RGSUS"][1]:
+            (root / name).touch()
+        _, archive, mesh = cases.CASES["RG"]
+        with nc.Dataset(root / mesh, "w") as data:
+            data.createDimension("nCells", 10242)
+            data.createVariable("lonCell", "f8", ("nCells",))[:] = np.arange(10242)
+        with tarfile.open(root / archive, "w:gz") as out:
+            out.add(root / mesh, mesh)
+        # The mountain wave archive supplies its own namelists and streams.
+        _, archive, mesh = cases.CASES["MW"]
+        (root / mesh).touch()
+        (root / "namelist.init_atmosphere").write_text("config_init_case = 6\n")
+        (root / "namelist.atmosphere").write_text(
+            "config_dt = 6\nconfig_start_time = '0000-01-01_00:00:00'\nconfig_do_restart = false\nconfig_run_duration = '00:10:00'\n")
+        for name in ("streams.init_atmosphere", "streams.atmosphere"):
+            (root / name).write_text((CI / "rg" / name).read_text().replace("x1.10242.static.nc", mesh))
+        with tarfile.open(root / archive, "w:gz") as out:
+            for path in [root / mesh, *root.glob("namelist.*"), *root.glob("streams.*")]:
+                out.add(path, path.name)
+        runs = {"RGSCA": 2, "RGVEL": 2, "RGNL101": 12, "RGCPNL101": 12, "RGTH": 12, "RGINTOK": 12,
+                "RGR24TS": 144, "RGSTRAEX": 24, "RGR24MULT": 73, "MWSTR": 10,
+                "RGSUSROT": 38, "RGSUSREF": 38, "RGSUSDATE": 38, "RGSSTROT": 65, "RGSSTREF": 35, "RGSSTTOK": 12}
+        for case, steps in runs.items():
+            with self.subTest(case):
+                trial = root / case
+                cases.prepare(case, root, root, trial)
+                plan = json.loads((trial / "plan.json").read_text())
+                self.assertEqual(plan["case"], case)
+                cold = trial / ("streams" if case == "RGSTRAEX" else "forecast")
+                nml = (cold / "namelist.atmosphere").read_text()
+                dt = int(float(cases.nml_value(nml, "config_dt")))
+                self.assertEqual(cases.interval(cases.nml_value(nml, "config_run_duration")), steps * dt)
+                self.assertEqual(dt, plan["dt_seconds"])
+                self.assertEqual("tables" in cases.plan_phases(plan), case in ("RGTH", "RGCPNL101"))
+                xml = ET.parse(cold / "streams.atmosphere").getroot()
+                resume = trial / cases.RESTART_PHASE
+                if case.endswith("101"):
+                    init = (trial / "init/namelist.init_atmosphere").read_text()
+                    self.assertEqual(cases.nml_value(init, "config_nvertlevels"), "101")
+                    self.assertEqual(float(cases.nml_value(init, "config_ztop")), 30000)
+                if case in ("RGSCA", "RGVEL"):
+                    for key in ("sca", "vel"):
+                        self.assertEqual(cases.nml_value(nml, "config_print_global_minmax_" + key), str(case == "RG" + key.upper()).lower())
+                if case == "RGTH":
+                    self.assertEqual(cases.nml_value(nml, "config_microp_scheme"), "mp_thompson")
+                if case == "RGINTOK":
+                    self.assertEqual(cases.stream(xml, "input").get("filename_template"), "x1.$M242.init.nc")
+                if case == "RGR24TS":
+                    (cold / "last_restart").write_text("2026-10-12_12:10:00\n")
+                    cases.before_phase(trial, cases.RESTART_PHASE)
+                    self.assertEqual((resume / "last_restart").read_bytes(), (cold / "last_restart").read_bytes())
+                    self.assertFalse((resume / "last_restart").is_symlink())
+                if case == "RGSTRAEX":
+                    for run in (cold, resume):
+                        app = cases.stream(ET.parse(run / "streams.atmosphere").getroot(), "app")
+                        self.assertEqual(app.find("var[@name='hfx']") is not None, run == cold)
+                        self.assertIsNotNone(app.find("var[@name='t2m']"))
+                if case in ("MWSTR", "RGR24MULT"):
+                    self.assertTrue((resume / plan["input_restart"]).is_symlink())
+                    self.assertEqual(cases.interval(cases.stream(xml, "restart").get("output_interval")), 30 if case == "MWSTR" else 22200)
+                if case in cases.SST_FORMS:
+                    self.assertEqual(dt, 600 if case.startswith("RGSUS") else 720)
+                    times = [START + timedelta(hours=6*i) for i in range(9)]
+                    source = trial / "sfc" / plan["sfc"]["file"]
+                    write(source, times, ("sst", "xice"))
+                    with nc.Dataset(source, "a") as data:
+                        data["sst"][:] = np.arange(9)[:, None] + np.zeros((9, 4))
+                    for run in (cold, resume) if resume.exists() else (cold,):
+                        cases.before_phase(trial, run.name)
+                        surface = cases.stream(ET.parse(run / "streams.atmosphere").getroot(), "surface")
+                        for i in range(3 if case in cases.FORM_EARLY else 1 + steps * dt // 21600):
+                            moment = times[i] - timedelta(seconds=cases.FORM_EARLY.get(case, 0))
+                            path = run / cases.expand(surface.get("filename_template"), moment)
+                            index = cases.records(path).index(cases.stamp_of(moment))
+                            with nc.Dataset(path) as data:
+                                self.assertTrue(np.all(data["sst"][index] == i))
+
     def test_stream_forms(self):
         """The input files of ci/rgsio's cases: every record of the source once, under the name MPAS gives it, and the inputs of every case."""
         inputs = (CI / "inputs.sh").read_text()
         for case, (base, steps, again) in cases.FORM_CASES.items():
             self.assertRegex(inputs, rf"[ |]{case}[|)]")
-            self.assertEqual(steps % 6 and case not in ("RGSSTI", "RGSSTT", "RGSSTF", "RGLONE", "RGLREF"), 0, case)
+            self.assertEqual(steps % cases.FORM_HISTORY.get(case, 6) and case not in ("RGSSTI", "RGSSTT", "RGSSTF", "RGLONE", "RGLREF"), 0, case)
         fields = ("sst", "rainc")
         stamps = [f"2026-10-{d}_{h:02}:00:00" for d, h in ((12, 0), (12, 6), (12, 12), (12, 18), (13, 0))]
         names = {"RGSSTI": [f"sfc.{s.replace(':', '.')}.nc" for s in stamps], "RGSSTT": ["sfc.2026-10-12.nc", "sfc.2026-10-13.nc"],

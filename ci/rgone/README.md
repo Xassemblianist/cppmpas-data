@@ -1,5 +1,5 @@
 # RGNM, RGCPNM, SCNM, SCMIX, RGLUS, RGLUSC, RGLOG, RGSTP, RGDUR, RGMPTH, RGNL127, RGCPNL127, RGDAC, RGCPDAC, RGUGWPP4,
-RGRAY, RGRAY2, RGCAMD, RGCAMD8, RGPDF, MWRK3, SCRK3, RGLRK3, SCMPT, SCBUK
+RGRAY, RGRAY2, RGCAMD, RGCAMD8, RGPDF, MWRK3, SCRK3, RGLRK3, SCMPT, SCBUK, RGSCA, RGVEL, RGTH, RGNL101, RGCPNL101
 
 One change each to a case that has been run. Not run yet.
 
@@ -47,6 +47,9 @@ are left out, so a factor above 1 does not prove that MPAS fails on that mesh, n
 | RGCPVL | 0.20 to 1.00 | -2.55 | 2.46 | 1.07 | -1.92 | 0.85 |
 | a region of 1,465 cells of x5.30210 | 0.31 to 0.96 | -2.37 | 1.90 | 0.78 | -1.66 | 0.43 |
 | RGLTW | 0.20 to 0.81 | -2.08 | 1.17 | 0.42 | -1.93 | 0.86 |
+| RGSCA, RGVEL | RGLOG, RG | two steps with the log's extrema of the scalars alone and of the winds alone | six lines `scalar` or the lines `w` and `u` a step, and no others (`mpas_atm_time_integration.F:8873-8928`) |
+| RGTH | RGMPTH | 12 steps, with `rthmpten` in the history | Thompson's scheme in the suite `mesoscale_reference`; all eight scalars are nonzero |
+| RGNL101, RGCPNL101 | RGNL100, RGCPNL100 | `config_nvertlevels = 101`, 12 steps, with the tendencies of convection and longwave radiation (and `qke`) in the history | one level more than the schemes' arrays of 100 |
 | **RGLTC**, and three more regions where x5.30210 is coarse | 0.20 to 0.25 | **-0.60**, -0.52 to -0.50 | **0.53**, 0.58 to 0.60 | 0.54, 0.59 to 0.61 | -0.47, -0.43 to -0.35 | 0.61, 0.64 to 0.70 |
 
 So with 6.0 the filter alone is unstable at order 2 on 25 of these 29 meshes and stable on the 4 last: RGLUSC runs there with the default. The global runs without the split (MW, SC) have no such zone.

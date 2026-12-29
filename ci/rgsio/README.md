@@ -35,6 +35,18 @@ CPPMPAS's side, by mutants against these references. References are to MPAS 8.4.
 | `RGAPH` | RGAPX, but the restart run's stream lacks `hfx`, which the file has between its other variables | leaves `hfx` alone |
 | `RGWA`, `RGCPWA` | RG, RGCP: the `diagnostics` stream every step, with `relhum` and `refl10cm` | the diagnostics alarm in every step from the first on |
 | `MWDIAG`, `JWDIAG` | MW, JW: MPAS's default `diagnostics` stream every 3 steps, 12 steps | calls the diagnostics manager without a physics suite too (`mpas_atm_core.F:692-694, 855-856`) |
+| `RGINTOK` | RG, 12 steps: the `input` stream's template `x1.$M242.init.nc` | expands it for the mesh and for the state (`mpas_atm_core.F:129-151`); only October's name exists |
+| `RGSTRAEX` | RGSTR; the restart run's stream `app` lacks `hfx`, which the file has | appends the other fields and leaves `hfx` alone |
+| `RGR24MULT` | RGR24, 73 steps: one restart file with the records 06:00 and 12:10; 71 steps from 12:10 | reads the record of the start time, the second |
+| `RGR24TS` | RGR24: `config_restart_timestamp_name = 'last_restart'`, the restart run starts from `'file'` | reads that file and writes it again with the checkpoint at midnight (`mpas_atm_core.F:329-334, 893-903`) |
+| `MWSTR` | MW, 10 steps, restart at 30 s: an `initial_only` and a `final_only` stream, history every 12 s, restart every 30 s | a restart run writes no first history, but the `initial_only` stream (`mpas_atm_core.F:666-673`); its history alarm counts from 30 s |
+| `RGSUSROT`, `RGSSTROT` | RGSUS, 38 steps of 600 s and 65 of 720 s: a surface file every 6 h | `filename_interval` from `input_interval`, or 6 h with the hour alone in the name; RGSSTROT opens three files |
+| `RGSUSDATE` | RGSUS, 38 steps of 600 s, restart at 03:20: one surface file a day | the restart run has `reference_time` 00:00: it reads the record of 00:00 at 03:20 and the next at 06:00 (`mpas_timekeeping.F:988-1052`) |
+| `RGSSTTOK` | RGSUS, 12 steps: the surface template `x1.$M242.sfc_update.nc` | the file's own name in October |
+| `RGSUSREF`, `RGSSTREF` | RGSUS, 38 steps of 600 s and 35 of 720 s: `reference_time` an hour before the start | the stream reads at the start and at 05:00, the physics takes the new ice at 06:00: its alarm counts from the start (`mpas_atmphys_manager.F:556-565`) |
+
+The surface file of `RGSUSREF` and `RGSSTREF` is made up: the first three records of RGSST's file, each with a time one hour earlier (23:00, 05:00,
+11:00). It shows which record MPAS reads and when, not the weather of those hours.
 
 `RGSSTF` ends at 10:48, after its reads at 03:00 (the file before) and 09:00. In the made-up surface file cell 4451 has a sea ice
 fraction of 1 in the record of 06:00 only, and 0.11 before and after. This case would hold that record from 09:00 to 15:00, and with
