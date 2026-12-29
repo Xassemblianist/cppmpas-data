@@ -1671,6 +1671,55 @@ exec {shutil.which('rm')} "$@"
         self.assertEqual(fetch("once", "x480d90 ../SOURCE").returncode, 1)
         self.assertEqual((here / "results/SOURCE").read_bytes(), (self.path / "SOURCE").read_bytes())
 
+    def test_links(self):
+        """A phase that writes through a link, replaces it, or removes what it leads to fails the job; one that only writes its own files does not"""
+        def write_through(run):
+            with (run / "restart.nc").open("r+b") as f:
+                f.write(b"X")
+
+        def replace(run):
+            (run / "restart.nc").unlink()
+            (run / "restart.nc").write_bytes(b"checkpoint")
+
+        def elsewhere(run):
+            (run / "restart.nc").unlink()
+            (run / "restart.nc").symlink_to("../forecast/same.nc")
+
+        def remove(run):
+            (run / "in" / "table").resolve().unlink()
+
+        def create(run):
+            (run / "none.nc").write_bytes(b"new")
+
+        def own(run):
+            (run / "history.nc").write_bytes(b"new")
+            (run / "namelist").write_bytes(b"changed")
+
+        for change, name in ((write_through, "restart.nc"), (replace, "restart.nc"), (elsewhere, "restart.nc"), (remove, "in/table"), (create, "none.nc"), (own, None)):
+            with self.subTest(change.__name__):
+                root = self.path / change.__name__
+                run = root / "restart"
+                (run / "in").mkdir(parents=True)
+                (root / "forecast").mkdir()
+                (root / "forecast" / "restart.nc").write_bytes(b"checkpoint")
+                (root / "forecast" / "same.nc").write_bytes(b"checkpoint")
+                (root / "table").write_bytes(b"table")
+                (run / "namelist").write_bytes(b"text")
+                (run / "restart.nc").symlink_to("../forecast/restart.nc")
+                (run / "in" / "table").symlink_to("../../table")
+                (run / "none.nc").symlink_to("../forecast/none.nc")
+                links = ref.linked(run)
+                self.assertEqual(sorted(links), ["in/table", "none.nc", "restart.nc"])
+                change(run)
+                if name is None:
+                    ref.unwritten(run, links)
+                else:
+                    with self.assertRaisesRegex(RuntimeError, f"lead to: {name}$"):
+                        ref.unwritten(run, links)
+        source = Path(ref.__file__).read_text()
+        self.assertEqual(source.count("links = linked(trial_path / phase)"), 2)  # build_tables and every other phase
+        self.assertEqual(source.count("unwritten(trial_path / phase, links)"), 2)
+
     def test_too_late(self):
         log = self.path / "log"
         line = " Timing for integration step: {} s\n"

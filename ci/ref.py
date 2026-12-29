@@ -73,6 +73,23 @@ def sha256(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
+def linked(directory):
+    """What the links of a run directory lead to: {name: (file, SHA-256 or None if there is no such file)}. An earlier phase, the package and
+    the build are read through them."""
+    return {path.relative_to(directory).as_posix(): (str(path.resolve()), sha256(path) if path.is_file() else None)
+            for path in sorted(directory.rglob("*")) if path.is_symlink() and not path.is_dir()}
+
+
+def unwritten(directory, before):
+    """No phase may write through a link: MPAS opens an existing file of an output stream for writing, or makes it anew when it may
+    clobber it (mpas_io.F:400-421), and the file behind the link is part of the reference or of the next trial's input."""
+    after = linked(directory)
+    changed = [name for name, was in before.items() if after.get(name) != was]
+    if changed:
+        raise RuntimeError(f"{directory}: the run changed what these links lead to: {', '.join(changed)}")
+    print(f"{directory.name}: {len(before)} linked files unchanged", flush=True)
+
+
 def raise_stack_limit():
     # gfortran places automatic arrays on the stack; use the hard limit rather than the 8 MiB default.
     _, hard = resource.getrlimit(resource.RLIMIT_STACK)
@@ -403,8 +420,10 @@ def main(hooks=Hooks()):
                 if phase == "tables":
                     hooks.before(trial_path, phase)
                     print(f"{case}/{trial}/{phase}: build_tables", flush=True)
+                    links = linked(trial_path / phase)
                     timings[trial][phase], peaks[trial][phase] = build_tables(
                         trial_path / phase, build / "bin" / "build_tables")
+                    unwritten(trial_path / phase, links)
                     hooks.after(trial_path, phase)
                     continue
                 core = "init_atmosphere" if phase in cases.INIT_CORE_PHASES else "atmosphere"
@@ -413,10 +432,12 @@ def main(hooks=Hooks()):
                 # a multi-rank case runs its model phases on plan["mpi_ranks"] ranks, its init on one
                 ranks = 1 if core == "init_atmosphere" else plan_ranks(trial_path, phase)
                 print(f"{case}/{trial}/{phase} on {ranks} MPI rank{'s' if ranks > 1 else ''}", flush=True)
+                links = linked(trial_path / phase)
                 timings[trial][phase], peaks[trial][phase] = launch(
                     trial_path / phase, LEVEL_INIT if phase == "init" and "layers" in plan else build / "bin" / f"{core}_model", ranks,
                     phase in json.loads((trial_path / "plan.json").read_text()).get("allow_errors", []),
                     0 if core == "init_atmosphere" else phase_steps(json.loads((trial_path / "plan.json").read_text()), phase))
+                unwritten(trial_path / phase, links)
                 hooks.after(trial_path, phase)
                 cases.after_phase(trial_path, phase)
             cases.validate(trial_path)
