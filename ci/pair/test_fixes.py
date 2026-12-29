@@ -484,7 +484,10 @@ class Spoiled(unittest.TestCase):
         result = self.spoiled("extra@RG:forecast/more.nc")
         self.assertEqual(result["verdict"], "DIFFERENT")
         self.assertIn("forecast/more.nc: not in the reference", result["reason"])
-        self.assertEqual(self.spoiled("extra@RG:forecast/diag.nc")["verdict"], "INCOMPLETE")
+        for text, word in (("extra@RG:forecast/diag.nc", "is there"), ("lose@RG:forecast/none.nc", "is not there")):
+            result = self.spoiled(text)
+            self.assertEqual(result["verdict"], "INCOMPLETE")
+            self.assertIn(word, result["reason"])
         result = self.spoiled("short@RG:forecast")
         self.assertEqual(result["verdict"], "CRASH")
         self.assertIn("complete steps 3 end 2026-10-12_00:36:00', expected 4 steps", result["reason"])
