@@ -24,6 +24,14 @@ CPPMPAS's side, by mutants against these references. References are to MPAS 8.4.
 | `RGRATT` | RGR: other `long_name` attributes in the checkpoint | writes the attributes it read (`mpas_io_streams.F:4315-4363`) |
 | `RGPIOP4` | RGR24P4: `config_pio_num_iotasks = 2`, `config_pio_stride = 1` on 4 ranks | two ranks write |
 | `RGPIOSP4` | the same with 0 and 2 | the count is 4 / 2 (`mpas_framework.F:134-141`) |
+| `RGPIODP4` | the same with the default I/O tasks | the control of the two: their files may differ from its files in the two attributes alone |
+| `RGSSTH` | RGSST: `reference_time` of `surface` an hour before the start, one file | reads at 05:00 and 11:00, each the latest record before (00:00, 06:00) |
+| `RGSSTM` | RGSST: the surface file's template `x1.$M242.sfc_update.nc` | the file's own name in October |
+| `RGSSTC` | RGSSTT with a restart at 18:00 | the restart run reads the file of its own day, then the next day's |
+| `RGFLT1` | RGR's cold start from an init file with `theta` alone in single precision (double precision build only) | widens that field only |
+| `RGAPH` | RGAPX, but the restart run's stream lacks `hfx`, which the file has between its other variables | leaves `hfx` alone |
+| `RGWA`, `RGCPWA` | RG, RGCP: the `diagnostics` stream every step, with `relhum` and `refl10cm` | the diagnostics alarm in every step from the first on |
+| `MWDIAG`, `JWDIAG` | MW, JW: MPAS's default `diagnostics` stream every 3 steps, 12 steps | calls the diagnostics manager without a physics suite too (`mpas_atm_core.F:692-694, 855-856`) |
 
 `RGSSTF` ends at 10:48, after its reads at 03:00 (the file before) and 09:00. In the made-up surface file cell 4451 has a sea ice
 fraction of 1 in the record of 06:00 only, and 0.11 before and after. This case would hold that record from 09:00 to 15:00, and with

@@ -221,6 +221,7 @@ class Scripts(unittest.TestCase):
         fields = ("sst", "rainc")
         stamps = [f"2026-10-{d}_{h:02}:00:00" for d, h in ((12, 0), (12, 6), (12, 12), (12, 18), (13, 0))]
         names = {"RGSSTI": [f"sfc.{s.replace(':', '.')}.nc" for s in stamps], "RGSSTT": ["sfc.2026-10-12.nc", "sfc.2026-10-13.nc"],
+                 "RGSSTC": ["sfc.2026-10-12.nc", "sfc.2026-10-13.nc"],
                  "RGSSTF": ["sfc.11_21.nc", "sfc.12_03.nc", "sfc.12_09.nc", "sfc.12_15.nc", "sfc.12_21.nc"]}
         for case in names:
             trial = self.path / case
@@ -246,6 +247,17 @@ class Scripts(unittest.TestCase):
         self.assertEqual(cases.records(trial / "forecast" / "a.nc"), ["2026-10-11_23:00:00", "2026-10-12_01:00:00"])
         with nc.Dataset(trial / "forecast" / "a.nc") as data:
             self.assertEqual((data["sst"][0] * 0.5).tobytes(), data["sst"][1].tobytes())
+        trial = self.path / "RGFLT1"
+        for phase in ("init", "forecast"):
+            (trial / phase).mkdir(parents=True)
+        write(trial / "init" / "i.nc", moments[:1], ("theta", "rho"))
+        (trial / "forecast" / "i.nc").symlink_to("../init/i.nc")
+        (trial / "plan.json").write_text(json.dumps({"case": "RGFLT1", "init_file": "i.nc"}))
+        cases.stage_forms(trial, "forecast")
+        with nc.Dataset(trial / "init" / "i.nc") as whole, nc.Dataset(trial / "forecast" / "i.nc") as made:
+            self.assertEqual((made["theta"].dtype, made["rho"].dtype), ("f4", whole["rho"].dtype))
+            self.assertEqual(whole["theta"][:].astype("f4").tobytes(), made["theta"][:].tobytes())
+        self.assertEqual([cases.form_stamp(c, datetime(2000, 1, 1, 0, 0, 36)) for c in ("MWDIAG", "RGWA")], ["0000-01-01_00:00:36", "2000-01-01_00:00:36"])
         trial = self.path / "RGLONE"
         for phase in ("lbc", "forecast"):
             (trial / phase).mkdir(parents=True)

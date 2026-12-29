@@ -1518,10 +1518,15 @@ FORM_CASES = {
     "RGLONE": ("RGL", 66, None), "RGLREF": ("RGL", 66, None), "RGIAUN": ("RGIAU", 24, (19, 12)),
     "RGRREC": ("RGR", 18, (12, 12)), "RGRSGL": ("RGR", 12, (6, 12)), "RGFLT": ("RGR", 12, None), "RGDIR": ("RGR", 12, (6, 12)),
     "RGREC30": ("RGR", 12, None), "RGTSN": ("RGR", 6, (6, 12)), "RGAPX": ("RGR", 12, (6, 12)), "RGRATT": ("RGR", 12, (6, 12)),
-    "RGPIOP4": ("RGR24P4", 12, (6, 12)), "RGPIOSP4": ("RGR24P4", 12, (6, 12))}
+    "RGPIOP4": ("RGR24P4", 12, (6, 12)), "RGPIOSP4": ("RGR24P4", 12, (6, 12)), "RGPIODP4": ("RGR24P4", 12, (6, 12)),
+    "RGSSTH": ("RGSST", 60, None), "RGSSTM": ("RGSST", 36, None), "RGSSTC": ("RGSST", 90, (90, 36)), "RGFLT1": ("RGR", 12, None),
+    "RGAPH": ("RGR", 12, (6, 12)), "RGWA": ("RGR", 6, None), "RGCPWA": ("RGCP", 6, None), "MWDIAG": ("MW", 12, None), "JWDIAG": ("JW", 12, None)}
+FORM_SURFACE = ("RGSSTI", "RGSSTT", "RGSSTF", "RGSSTC")  # the surface file cut into several
+FORM_EARLY = {"RGSSTF": 3 * 3600, "RGSSTH": 3600}  # s from the surface stream's reference_time to the start
+FORM_DRY = ("MWDIAG", "JWDIAG")  # no physics suite; the clock starts in the year 0, which datetime does not have: 2000, a leap year too
 FORM_TASKS = {"RGPIOP4": ("2", "1"), "RGPIOSP4": ("0", "2")}  # config_pio_num_iotasks, config_pio_stride
 CASES.update({case: CASES[base] for case, (base, *_) in FORM_CASES.items()})
-FORM_DOUBLE_ONLY = ("RGRSGL", "RGFLT")  # the single-precision build writes and reads single precision anyway
+FORM_DOUBLE_ONLY = ("RGRSGL", "RGFLT", "RGFLT1")  # the single-precision build writes and reads single precision anyway
 FORM_TIMESTAMP = "rgtsn.restart_time"
 
 
@@ -3341,6 +3346,15 @@ def validate_streams(trial):
         print(phase, *sorted(p.name for p in (trial / phase).glob("*.nc") if not p.is_symlink()), flush=True)
 
 
+def form_start(trial):
+    text = nml_value((trial / "package" / "namelist.atmosphere").read_text(), "config_start_time")
+    return datetime.strptime(re.sub("^0000-", "2000-", text), "%Y-%m-%d_%H:%M:%S")
+
+
+def form_stamp(case, moment):
+    return re.sub("^2000-", "0000-", stamp_of(moment)) if case in FORM_DRY else stamp_of(moment)
+
+
 def prepare_forms(case, trial):
     """The base case's trial with the phases before its forecast, a forecast and, for the cases that have one, a restart run, each
     with the streams of the form."""
@@ -3352,7 +3366,7 @@ def prepare_forms(case, trial):
     if not again and (trial / RESTART_PHASE).exists():
         shutil.rmtree(trial / RESTART_PHASE)
     dt = int(plan["dt_seconds"])
-    start = datetime.strptime(nml_value((package / "namelist.atmosphere").read_text(), "config_start_time"), "%Y-%m-%d_%H:%M:%S")
+    start = form_start(trial)
     checkpoint = start + timedelta(seconds=again[0] * dt) if again else None
     template = plan["restart_template"]
     if case == "RGRREC":  # one file a day, its second record is the checkpoint's
@@ -3388,18 +3402,35 @@ def prepare_forms(case, trial):
         if case == "RGREC30":  # the diagnostics alarm every 30 minutes, the streams every hour: refl10cm_1km_max is the largest of both
             output.set("record_interval", duration(3 * dt))
             diagnostics.set("output_interval", duration(6 * dt))
-        if case == "RGAPX":
+        if case in FORM_DRY:  # every field of MPAS's default 'diagnostics' stream
+            output.set("filename_template", "history.$Y-$M-$D_$h.$m.$s.nc")
+            output.attrib.pop("filename_interval", None)
+            shutil.copyfile(Path(__file__).resolve().parent / "rg" / "stream_list.atmosphere.diagnostics", run / "stream_list.atmosphere.diagnostics")
+            ET.SubElement(diagnostics, "file", name="stream_list.atmosphere.diagnostics")
+        if case in ("RGWA", "RGCPWA"):  # the diagnostics alarm in every step
+            diagnostics.set("output_interval", duration(dt))
+            for name in ("relhum", "refl10cm"):
+                ET.SubElement(diagnostics, "var", name=name)
+        if case == "RGAPH" and phase == RESTART_PHASE:  # the forecast's stream has hfx
+            listed = run / "stream_list.atmosphere.output"
+            names = listed.read_text().split("\n")
+            names.remove("hfx")
+            listed.unlink()
+            listed.write_text("\n".join(names))
+        if case in ("RGAPX", "RGAPH"):
             output.set("filename_template", "history.nc")
             output.set("filename_interval", "none")
             output.set("clobber_mode", "append")
-        if case in ("RGSSTI", "RGSSTT", "RGSSTF"):
+        if case in FORM_SURFACE + ("RGSSTM", "RGSSTH"):
             surface = stream(root, "surface")
-            surface.set("filename_template", {"RGSSTI": "sfc.$Y-$M-$D_$h.$m.$s.nc", "RGSSTT": "sfc.$Y-$M-$D.nc", "RGSSTF": "sfc.$D_$h.nc"}[case])
-            surface.set("filename_interval", {"RGSSTI": "input_interval", "RGSSTT": "none", "RGSSTF": "6:00:00"}[case])
+            names = {"RGSSTI": "sfc.$Y-$M-$D_$h.$m.$s.nc", "RGSSTT": "sfc.$Y-$M-$D.nc", "RGSSTF": "sfc.$D_$h.nc", "RGSSTC": "sfc.$Y-$M-$D.nc",
+                     "RGSSTM": plan["sfc"]["file"].replace("x1.10242.", "x1.$M242.")}
+            surface.set("filename_template", names.get(case, plan["sfc"]["file"]))
+            surface.set("filename_interval", {"RGSSTI": "input_interval", "RGSSTF": "6:00:00"}.get(case, "none"))
             if case == "RGSSTT":  # $M is 10: the init file's own name
                 stream(root, "input").set("filename_template", "x1.$M242.init.nc")
-            if case == "RGSSTF":
-                surface.set("reference_time", stamp_of(start - timedelta(hours=3)))
+            if case in FORM_EARLY:
+                surface.set("reference_time", stamp_of(start - timedelta(seconds=FORM_EARLY[case])))
         if case == "RGLONE":
             stream(root, "lbc_in").set("filename_template", "lbc.nc")
             stream(root, "lbc_in").set("filename_interval", "none")
@@ -3421,17 +3452,23 @@ def prepare_forms(case, trial):
         tree = ET.parse(path)
         stream(tree.getroot(), "output").set("precision", "single")
         tree.write(path, encoding="unicode")
-    if case == "RGAPX":  # MPAS reports the records of the forecast that `append` leaves as they are, in log.*.err, and goes on
+    if case in ("RGAPX", "RGAPH"):  # MPAS reports the records of the forecast that `append` leaves as they are, in log.*.err, and goes on
         plan["allow_errors"] = [RESTART_PHASE]
     plan.update(case=case, base_case=base, forecast_steps=steps, forecast_seconds=steps * dt, restart_template=template, steps_per_run=again[1] if again else steps,
                 phases=[p for p in plan_phases(plan) if p in INIT_CORE_PHASES + ("tables",)] + ["forecast"] + ([RESTART_PHASE] if again else []))
+    # what the forecast's streams say
+    root = ET.parse(trial / "forecast" / "streams.atmosphere").getroot()
+    every = stream(root, "restart").get("output_interval")
+    plan.update(history_template=stream(root, "output").get("filename_template"), history_interval_seconds=interval(stream(root, "output").get("output_interval")),
+                restart_seconds=0 if every == "none" else interval(every), restart_timestamp_file=FORM_TIMESTAMP if case == "RGTSN" else "restart_timestamp")
     for key in ("restart_run", "bisection_steps", "bisection_template", "bisection_fields", "initdump_template", "initdump_fields"):
         plan.pop(key, None)
     (trial / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
 
 
-def copy_records(out, wanted, change=None):
-    """`out`, a CDF-5 file with the records `wanted` = [(path, index)] of files with one layout. change(data) works on the open result."""
+def copy_records(out, wanted, change=None, single=()):
+    """`out`, a CDF-5 file with the records `wanted` = [(path, index)] of files with one layout, the variables `single` in single precision.
+    change(data) works on the open result."""
     import netCDF4 as nc
 
     out.unlink(missing_ok=True)
@@ -3447,7 +3484,7 @@ def copy_records(out, wanted, change=None):
                     for name, dim in a.dimensions.items():
                         o.createDimension(name, None if dim.isunlimited() else len(dim))
                     for name, v in a.variables.items():
-                        o.createVariable(name, v.dtype, v.dimensions).setncatts({x: v.getncattr(x) for x in v.ncattrs()})
+                        o.createVariable(name, "f4" if name in single else v.dtype, v.dimensions).setncatts({x: v.getncattr(x) for x in v.ncattrs()})
                 for name, v in a.variables.items():
                     if "Time" in v.dimensions:
                         o.variables[name][n] = v[index]
@@ -3465,17 +3502,22 @@ def stage_forms(trial, phase):
     plan = json.loads((trial / "plan.json").read_text())
     case, run = plan["case"], trial / phase
     letters = lambda stamp: np.frombuffer(stamp.ljust(64).encode(), "S1")
-    if case in ("RGSSTI", "RGSSTT", "RGSSTF"):
+    if case in FORM_SURFACE:
         source = trial / SFC_PHASE / plan["sfc"]["file"]
         (run / plan["sfc"]["file"]).unlink()  # MPAS must not find the whole file
         stamps, files = records(source), {}
         for n, stamp in enumerate(stamps):
             moment = datetime.strptime(stamp, "%Y-%m-%d_%H:%M:%S")
-            name = {"RGSSTI": f"sfc.{moment:%Y-%m-%d_%H.%M.%S}.nc", "RGSSTT": f"sfc.{moment:%Y-%m-%d}.nc",
+            name = {"RGSSTI": f"sfc.{moment:%Y-%m-%d_%H.%M.%S}.nc", "RGSSTT": f"sfc.{moment:%Y-%m-%d}.nc", "RGSSTC": f"sfc.{moment:%Y-%m-%d}.nc",
                     "RGSSTF": f"sfc.{moment - timedelta(hours=3):%d_%H}.nc"}[case]
             files.setdefault(name, []).append((source, n))
         for name, wanted in files.items():
             copy_records(run / name, wanted)
+    if case == "RGFLT1":
+        (run / plan["init_file"]).unlink()
+        copy_records(run / plan["init_file"], [(trial / "init" / plan["init_file"], 0)], single=("theta",))
+    if case == "RGAPH" and phase == RESTART_PHASE:
+        shutil.copyfile(trial / "forecast" / "history.nc", run / "history.nc")
     if case == "RGLONE":
         for name in plan["lbc"]["files"]:
             (run / name).unlink()
@@ -3520,34 +3562,55 @@ def validate_forms(trial):
     plan = json.loads((trial / "plan.json").read_text())
     case, dt = plan["case"], int(plan["dt_seconds"])
     _, steps, again = FORM_CASES[case]
-    start = datetime.strptime(nml_value((trial / "package" / "namelist.atmosphere").read_text(), "config_start_time"), "%Y-%m-%d_%H:%M:%S")
+    start = form_start(trial)
     for phase in ("forecast", RESTART_PHASE) if again else ("forecast",):
         first = start + timedelta(seconds=again[0] * dt) if phase == RESTART_PHASE else start
         count = again[1] if phase == RESTART_PHASE else steps
-        wanted = [stamp_of(first + timedelta(seconds=n * dt)) for n in range(0, count + 1, 6)]
+        wanted = [form_stamp(case, first + timedelta(seconds=n * dt)) for n in range(0, count + 1, 6)]
         found = [stamp for path in sorted((trial / phase).rglob("history*.nc")) if not path.is_symlink() for stamp in records(path)]
-        if case == "RGAPX" and phase == RESTART_PHASE:  # the forecast's records at steps 0, 6 and 12, then the run's own
+        if case in ("RGAPX", "RGAPH") and phase == RESTART_PHASE:  # the forecast's records at steps 0, 6 and 12, then the run's own
             wanted = [stamp_of(start + timedelta(seconds=n * dt)) for n in range(0, again[0] + count + 1, 6)]
         if phase == RESTART_PHASE and found == wanted[1:]:
             wanted = wanted[1:]
         if found != wanted:
             raise ValueError(f"{case} {phase}: history at {found}, expected {wanted}")
         print(case, phase, *sorted(str(p.relative_to(trial / phase)) for p in (trial / phase).rglob("*.nc") if not p.is_symlink()), flush=True)
-    if case in ("RGSSTI", "RGSSTT", "RGSSTF"):  # each history holds sst (stream_list.atmosphere.output): the record that MPAS had to read last before it
+    if case in FORM_SURFACE + ("RGSSTM", "RGSSTH"):  # each history holds sst (stream_list.atmosphere.output): the record that MPAS had to read last before it
         source, reads = trial / SFC_PHASE / plan["sfc"]["file"], []
-        stamps = records(source)
-        for path in sorted((trial / "forecast").glob("history.*.nc")):
+        stamps, shift = records(source), FORM_EARLY.get(case, 0)
+        for path in [p for phase in ("forecast", RESTART_PHASE) for p in sorted((trial / phase).glob("history.*.nc"))]:
             seconds = int((datetime.strptime(records(path)[0], "%Y-%m-%d_%H:%M:%S") - start).total_seconds())
-            shift = 3 * 3600 if case == "RGSSTF" else 0
             # the read is before the step, so an output at the time of a read shows the one before
             read = max(0, (seconds - 1 + shift) // 21600 * 21600 - shift) if seconds else 0
             wanted = max(n for n, s in enumerate(stamps) if s <= stamp_of(start + timedelta(seconds=read)))
             reads.append(wanted)
             with nc.Dataset(source) as a, nc.Dataset(path) as b:
-                x, y = (np.ma.getdata(d["sst"][n]) for d, n in ((a, wanted), (b, 0)))
-                if seconds and not np.mean(x == y) > 0.5:  # over the sea; the land surface changes the rest
-                    raise ValueError(f"{case}: {path.name} does not hold the sst of {stamps[wanted]} ({np.mean(x == y):.3f} of the cells)")
+                held = np.ma.getdata(b["sst"][0])
+                same = [float(np.mean(np.ma.getdata(a["sst"][n]) == held)) for n in range(len(stamps))]
+                # over the sea; the land surface changes the rest
+                if seconds and not (same[wanted] > 0.5 and max(range(len(stamps)), key=same.__getitem__) == wanted):
+                    raise ValueError(f"{case}: {path.name} does not hold the sst of {stamps[wanted]} (equal cells by record: {same})")
         print(case, "surface records in the history files:", *reads, flush=True)
+        if len(set(reads)) < 2:
+            raise ValueError(f"{case}: one record only")
+    if case == "RGFLT1":
+        with nc.Dataset(trial / "forecast" / plan["init_file"]) as data:
+            if [n for n, v in data.variables.items() if v.dtype == np.float32] != ["theta"]:
+                raise ValueError(f"{case}: not theta alone in single precision")
+    if case in FORM_DRY:
+        with nc.Dataset(sorted((trial / "forecast").glob("diag.*.nc"))[-1]) as data:
+            flat = [n for n in ("height_500hPa", "temperature_850hPa", "uzonal_500hPa", "w_500hPa", "mslp", "meanT_500_300", "z_isobaric", "t_isobaric",
+                                "uzonal_6km", "temperature_surface", "w_velocity_max", "wind_speed_level1_max") if np.ptp(np.ma.getdata(data[n][0])) == 0]
+            if flat:
+                raise ValueError(f"{case}: the diagnostics {flat} are the same everywhere")
+    if case in ("RGWA", "RGCPWA"):
+        files = sorted((trial / "forecast").glob("diag.*.nc"))
+        if len(files) != steps + 1:
+            raise ValueError(f"{case}: {len(files)} diagnostics files")
+        for path in files[1:]:
+            with nc.Dataset(path) as data:
+                if not all(np.ptp(np.ma.getdata(data[n][0])) > 0 for n in ("relhum", "refl10cm")):
+                    raise ValueError(f"{case}: {path.name}: relhum or refl10cm is the same everywhere")
     if case == "RGRREC":
         times = records(trial / "forecast" / plan["input_restart"])
         if times.index(stamp_of(start + timedelta(seconds=again[0] * dt))) != 1 or len(times) < 3:
@@ -3571,6 +3634,12 @@ def validate_forms(trial):
             for place in ("out/history/history.*.nc", "out/diag.*.nc", "rst/restart.*.nc"):
                 if not [p for p in (trial / phase).glob(place) if not p.is_symlink()]:
                     raise ValueError(f"{case} {phase}: nothing at {place}")
+    if case == "RGAPH":
+        with nc.Dataset(trial / RESTART_PHASE / "history.nc") as data, nc.Dataset(trial / "forecast" / "history.nc") as first:
+            for d in (data, first):
+                d.set_auto_mask(False)
+            if len(data["hfx"]) != 4 or np.any(data["hfx"][3:]) or not np.array_equal(data["hfx"][:3], first["hfx"][:]) or not np.any(data["t2m"][3]):
+                raise ValueError(f"{case}: hfx was written, or t2m was not")
     if case == "RGAPX":
         with nc.Dataset(trial / RESTART_PHASE / "history.nc") as data:
             data.set_auto_mask(False)
