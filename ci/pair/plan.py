@@ -12,6 +12,7 @@ and passes everything that accept.py asks of one side; every other one is planne
 import argparse
 import csv
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -86,11 +87,24 @@ def main(argv=None):
     cli.add_argument("cases", nargs="+")
     args = cli.parse_args(argv)
     flavours, vendors = args.flavours.split(","), [args.vendor]
+    if os.environ.get("REPLAY") and (args.done or args.commits):
+        raise ValueError("replay uses the recorded commits, without --done or --commits")
     if args.done and not (args.commits and all(re.fullmatch("[0-9a-f]{40}", c) for c in args.commits)):
         raise ValueError("--done needs --commits: the full hashes of CPPMPAS and of this repository")
+    if args.commits and args.commits != [os.environ.get("CPPMPAS_COMMIT"), os.environ.get("DATA_COMMIT")]:
+        raise ValueError("--commits differs from the requested commits")
+    if len(set(flavours)) != len(flavours):
+        raise ValueError("duplicate flavour")
+    if os.environ.get("PLANT") and (len(flavours) != 1 or os.environ["PLANT"].split(":")[0] not in args.cases or args.done):
+        raise ValueError("plant needs its case and one precision, without --done")
     if any((f, v) not in COLUMNS for f in flavours for v in vendors):
         raise ValueError("unknown flavour or vendor")
-    print(json.dumps(pack(args.cases, flavours, vendors, table(args.minutes), finished(args.done, *args.commits) if args.done else (), args.number)))
+    done = finished(args.done, *args.commits) if args.done else ()
+    jobs = pack(args.cases, flavours, vendors, table(args.minutes), done, args.number)
+    if plant := os.environ.get("PLANT"):
+        if sum(plant.split(":")[0] in j["cases"].split() for j in jobs) != 1:
+            raise ValueError("plant needs exactly one scheduled case")
+    print(json.dumps(jobs))
 
 
 if __name__ == "__main__":

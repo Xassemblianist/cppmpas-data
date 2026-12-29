@@ -4,9 +4,9 @@
 # Starts the workflow pair for a commit of the local repository, on GitHub's main or not, waits for it and puts its results into the new directory OUT
 # (one directory for each job, as the artifacts pair-*). One CPU vendor a call (plan.py --vendor): an acceptance needs two workflow runs. What main
 # lacks travels as a git bundle in the release `jobs`, deleted again as soon as the run has fetched it. Jobs that met a runner of the other vendor ran nothing: `--done OUT --commits COMMIT DATA_COMMIT` plans what is left, for the next call.
-# Exit status 0 only if every planned case has its result here and all are SAME (with PLANT: the planted one DIFFERENT, where it was planted).
-# ARCHIVE="CASE ..." (beside keep.tsv and differed.tsv), REPLAY="ACCEPTED_DIRECTORY ..." (MPAS and CPPMPAS again, both sides kept, MPAS's compared with
-# the accepted digests; accept.py checks each directory), PLANT=CASE:PHASE/FILE:VARIABLE:RECORD, MAX_PARALLEL (6). DRY=1: only print the jobs. Looks at the run every 5 minutes.
+# Exit status 0 only if every planned case has its result here and all are SAME (with PLANT: the planted one PLANTED, where it was planted).
+# ARCHIVE="CASE ..." (beside keep.tsv and differed.tsv), REPLAY="ACCEPTED_DIRECTORY" (MPAS and CPPMPAS again, both sides kept, MPAS's compared with
+# the accepted digests; accept.py checks each directory), PLANT=CASE:PHASE/FILE:VARIABLE:RECORD[:ELEMENT], SPOIL (README.md: a wrong port or reference, for the proof), MAX_PARALLEL (6). DRY=1: only print the jobs. Looks at the run every 5 minutes.
 set -euo pipefail
 exec < /dev/null
 name=${1:?name of the batch} source=${2:?CPPMPAS repository} commit=${3:?commit} out=${4:?new directory}
@@ -14,12 +14,18 @@ shift 4
 [[ "$name" =~ ^[A-Za-z0-9._-]{1,40}$ && ! -e "$out" ]] || { echo "Bad name, or $out exists" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd) data=Xassemblianist/cppmpas-data
 commit=$(git -C "$source" rev-parse --verify "$commit^{commit}")
+export CPPMPAS_COMMIT=$commit
+DATA_COMMIT=$(git -C "$here" rev-parse --verify HEAD)
+export DATA_COMMIT
 jobs=$(python3 "$here/plan.py" "$@")
+python3 "$here/history.py" check "$data"
 expect=''
-for directory in ${REPLAY:-}; do
-    python3 "$here/accept.py" check "$directory"
-    expect+=" $(python3 -c 'import json, sys; r = json.load(open(sys.argv[1])); print(r["case"], r["precision"], r["manifest_sha256"], sep=":")' "$directory/acceptance.json")"
-done
+if [[ -n "${REPLAY:-}" ]]; then
+    [[ -z "${PLANT:-}${SPOIL:-}" ]] || { echo "A replay has no PLANT and no SPOIL" >&2; exit 2; }
+    expect=$(python3 "$here/replay.py" "$REPLAY" "$jobs" "$source" "$commit")
+    IFS=: read -r replay_case _ _ DATA_COMMIT <<< "$expect"
+    ARCHIVE="${ARCHIVE:-} $replay_case"
+fi
 python3 -c 'import json, sys; [print(j["id"], j["minutes"], "min:", j["cases"]) for j in json.loads(sys.argv[1])]' "$jobs"
 [[ "$jobs" != "[]" ]] || { echo "Nothing is left to run"; exit 0; }
 [[ -z "${DRY:-}" ]] || exit 0
@@ -39,8 +45,8 @@ if [[ -s "$file" ]]; then
     bundle=$(basename "$file")
 fi
 started=$(date -u +%FT%TZ)
-gh workflow run pair.yml --repo "$data" -f name="$name" -f cppmpas_commit="$commit" -f bundle="$bundle" -f bundle_sha256="$sha" -f jobs="$jobs" \
-    -f archive_cases="${ARCHIVE:-}" -f plant="${PLANT:-}" -f expect="${expect# }" -f max_parallel="${MAX_PARALLEL:-6}"
+gh workflow run pair.yml --repo "$data" -f data_commit="$DATA_COMMIT" -f name="$name" -f cppmpas_commit="$commit" -f bundle="$bundle" -f bundle_sha256="$sha" -f jobs="$jobs" \
+    -f archive_cases="${ARCHIVE:-}" -f plant="${PLANT:-}" -f spoil="${SPOIL:-}" -f expect="$expect" -f max_parallel="${MAX_PARALLEL:-6}"
 run=''
 for _ in $(seq 30); do
     sleep 5

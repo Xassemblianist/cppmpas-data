@@ -23,6 +23,9 @@ from pathlib import Path
 import re
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import audit
+
 SCHEMA = "cppmpas-mpas-digest/1"
 RANDOM_ID = re.compile(rb"[0-9a-z]{10}")
 SIZES = {1: 1, 2: 1, 3: 2, 4: 4, 5: 4, 6: 8, 7: 1, 8: 2, 9: 4, 10: 8, 11: 8}  # netcdf.h: NC_BYTE 1 ... NC_UINT64 11
@@ -258,22 +261,9 @@ def manifest(case, precision, ranks, files):
 def check(m):
     """Raises Bad unless every hash of the manifest is the one of what it holds, and the counts are its own."""
     try:
-        if m["schema"] != SCHEMA:
-            raise Bad(f"schema {m['schema']!r}")
-        files = []
-        for f in m["files"]:
-            item = {k: v for k, v in f.items() if k not in ("phase", "path")}
-            for v in item.get("variables", ()):
-                if v["sha256"] != seal("variable", v) or not v["records"]:
-                    raise Bad(f"{f['phase']}/{f['path']} {v['name']}: the hash is not that of the entry")
-            if item["sha256"] != seal("file", item):
-                raise Bad(f"{f['phase']}/{f['path']}: the hash is not that of the entry")
-            files.append((f["phase"], f["path"], item))
-        again = manifest(m["case"], m["precision"], m["ranks"], files)
-    except (KeyError, TypeError, IndexError) as error:
-        raise Bad(f"incomplete manifest: {error!r}") from error
-    if again != m:
-        raise Bad("the counts or the hash of the manifest are not its own")
+        audit.manifest(m)
+    except (TypeError, KeyError, IndexError, ValueError) as error:
+        raise Bad(f"incomplete manifest: {error}") from error
     return m
 
 

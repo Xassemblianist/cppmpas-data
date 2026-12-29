@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import struct
 import xml.etree.ElementTree as ET
 
 HERE = Path(__file__).resolve().parent
@@ -73,7 +74,7 @@ def make(source):
 
     def field(x, name, kind, dims, packages, members):
         texts = {"long_name" if k == "description" else k: v for k, v in x.attrib.items() if k not in KNOWN}
-        new = {"type": kind, "dims": dims, "packages": packages, "texts": texts, "missing": x.get("missing_value") is not None}
+        new = {"type": kind, "dims": dims, "packages": packages, "texts": texts, "missing": x.get("missing_value") or False}
         if name in fields and fields[name] != new:
             fields[name] = {"ambiguous": True} if name not in ("xtime",) else fields[name]
         else:
@@ -167,6 +168,33 @@ def contents(name, namelist, streams, read, table=None):
     return out
 
 
+def attributes(table, namelist, real):
+    """Raw global values from the Registry, with the scheme choices made at startup."""
+    values = {k: namelist.get(k.lower(), opt["default"].strip("'")) for k, opt in table["options"].items()}
+    suite = values["config_physics_suite"]
+    schemes = dict(SUITES[suite], radt_lw="rrtmg_lw", radt_sw="rrtmg_sw", radt_cld="cld_fraction",
+                   sfclayer="sf_mynn" if suite == "convection_permitting" else "sf_monin_obukhov_rev")
+    for scheme, value in schemes.items():
+        key = f"config_{scheme}_scheme"
+        if values[key] == "suite":
+            values[key] = "off" if suite == "none" else value
+    if values["config_pbl_scheme"] == "bl_mynn":
+        values["config_sfclayer_scheme"] = "sf_mynn"
+    if values["config_radt_cld_scheme"] == "off" and any(values[f"config_radt_{k}_scheme"] != "off" for k in ("lw", "sw")):
+        values["config_radt_cld_scheme"] = "cld_incidence"
+    for key, value in values.items():
+        kind = table["options"][key]["type"]
+        if kind == "logical":
+            value = {"true": "YES", "t": "YES", "false": "NO", "f": "NO"}[value.lower().strip(".")]
+        if kind in ("logical", "character"):
+            data = value.rstrip().encode()
+            yield key, (2, len(data), data)
+        elif kind == "integer":
+            yield key, (4, 1, struct.pack(">i", int(value)))
+        else:
+            yield key, (real, 1, struct.pack(">f" if real == 5 else ">d", float(value.lower().replace("d", "e"))))
+
+
 def problems(header, wanted, real, start, namelist, table=None):
     """What the header of a file (digest._Header) has or lacks against contents(). real: 5 or 6.
     start: the header of the file the run started from: sizes of the mesh, and the texts of a field that was read stay those of that file"""
@@ -188,12 +216,23 @@ def problems(header, wanted, real, start, namelist, table=None):
             out.append(f"{name}: dimensions {dims}, expected {want}")
         if typ != KINDS.get(field["type"], real):
             out.append(f"{name}: type {typ}, expected {KINDS.get(field['type'], real)}")
-        names = {*field["texts"], *["_FillValue"] * field["missing"], *["standard_name"] * (name == "Time")}
+        names = {*field["texts"], *["_FillValue"] * bool(field["missing"]), *["standard_name"] * (name == "Time")}
         if {a[0] for a in atts} != names:
             out.append(f"{name}: attributes {sorted(a[0] for a in atts)}, expected {sorted(names)}")
-        for key, kind, _, data in atts:
-            if key in field["texts"] and name != "Time" and (kind != 2 or data.decode("latin-1") not in (field["texts"][key].rstrip(), read.get((name, key)))):
-                out.append(f"{name}: {key} {data!r}, expected {field['texts'][key]!r}")
+        for key, kind, count, data in atts:
+            if key == "_FillValue":
+                number = float(field["missing"])
+                raw = struct.pack({4: ">i", 5: ">f", 6: ">d"}[typ], int(number) if typ == 4 else number)
+                if (kind, count, data) != (typ, 1, raw):
+                    out.append(f"{name}: wrong _FillValue")
+            elif key in field["texts"]:
+                text = field["texts"][key].rstrip()
+                if name == "Time" and key == "units":
+                    text = read.get(("Time", "units"), "seconds since " + namelist["config_start_time"].replace("_", " "))
+                elif name != "Time":
+                    text = read.get((name, key), text)
+                if (kind, count, data) != (2, len(text.encode()), text.encode()):
+                    out.append(f"{name}: {key} {data!r}, expected {text!r}")
     held = dict(header.dims)
     if held.keys() != used:
         out.append(f"dimensions {sorted(held)}, expected {sorted(used)}")
@@ -220,6 +259,10 @@ def problems(header, wanted, real, start, namelist, table=None):
         elif size != want:
             out.append(f"dimension {name} = {size}, expected {want}")
     names = {a[0] for a in header.atts}
+    actual = {key: (kind, size, data) for key, kind, size, data in header.atts}
+    for key, expected in attributes(table, namelist, real):
+        if actual.get(key) != expected:
+            out.append(f"{key}: expected {expected!r}, got {actual.get(key)!r}")
     if lost := sorted((GLOBAL | table["options"].keys()) - names):
         out.append(f"global attributes missing: {lost}")
     if more := sorted(names - GLOBAL - table["options"].keys()):

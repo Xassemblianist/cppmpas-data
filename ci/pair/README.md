@@ -18,25 +18,30 @@ are for every case whose files are inputs of other tests.
 | `keep.tsv`, `differed.tsv` | the cases whose full archives must be published: priority 1, and every case that ever differed |
 | `digest.py`, `vectors.json` | the digests; the same files are in CPPMPAS, `tests/digests` |
 | `accept.py` | `collect`: every planned case has its result; `make`: the kept reference from an Intel and an AMD run |
-| `test_pair.py` | tests with stand-ins, no model needed |
+| `audit.py` | a second reader: checks the digests, and files against them, without the code that wrote them |
+| `receipt.py` | what one side of an acceptance must hold: build, environment, texts, inputs, commands |
+| `history.py`, `replay.py` | receipts of real differences; the request for a replay of a pinned reference |
+| `test_pair.py`, `test_fixes.py` | tests with stand-ins, no model needed |
 
 ## What is compared
 
 Every phase both models run, every file: twice, by `ci/nc_same.py` through the NetCDF library and by digests read from the raw bytes, two programs without
-common code. The set of files, the number of records and their times must also be those of `inventory.py`, and the contents of each file those of `registry.py`, on both sides: what both models leave out is found too. A file outside the output
-directory is an error. A case that `mpasref` thins out
+common code. The set of files, the number of records and their times must also be those of `inventory.py`, and the contents of each file those of `registry.py`, on both sides: what both models leave out is found too. CPPMPAS can write to its output directory, the directory of its last word, /tmp and /dev/shm; the last two vanish with its container.
+At the end the second reader checks that MPAS's files are still those of the digests made before CPPMPAS ran; if not, the verdict is MPAS_INVALID whatever the comparison said.
+Before the first phase the loader must name the preload library for the program that will run, and `cppmpas device` must say that it is the build for pending comparisons, in the right precision. A case that `mpasref` thins out
 (`state_steps`) is compared with all its states. CPPMPAS cannot read what MPAS wrote, except the files its run starts from.
 A file that is MPAS's own, a link to it or a copy of it (the same random `file_id`) is an error.
 
 | Verdict | Meaning |
 |---|---|
 | SAME | every file, record, variable, attribute and dimension, in order; the only verdict with which a job succeeds |
+| PLANTED | exactly the requested change, after all unmodified files matched. The job fails and the reference cannot qualify |
 | DIFFERENT | a difference; the reason names phase, file, variable and record, the log the first value |
 | REFUSED | CPPMPAS has no verified port of the configuration: a result of its own, never "same" |
 | CRASH, TIMEOUT | CPPMPAS did not end by itself after the right number of steps. CPPMPAS_RESULT says how it ended, never the exit status alone or a phrase |
 | MPAS_CHANGED | a replay in which MPAS did not write what was accepted |
 | MPAS_INVALID, NONDETERMINISTIC | MPAS failed, or did not write what its streams say; its two trials differ |
-| UNSUPPORTED | the comparison cannot cover the case (below); found before a model runs |
+| UNSUPPORTED | the comparison cannot cover the case (below); normally found at preflight |
 | INCOMPLETE, NOT_RUN | no result: an error of the scripts, missing evidence; no time or disk left |
 
 ## What stays
@@ -47,12 +52,29 @@ an AMD run (two workflow runs) into one directory; it refuses anything but two c
 It prints the line for `tests/digests/accepted.tsv` of CPPMPAS: the later test reads only a reference whose sum is there. Both sides of any other verdict stay 14 days (artifact `failed-*`).
 The full archive of MPAS's files is published, as `mpasref` does, for the cases of `keep.tsv`,
 `differed.tsv` and `archive_cases` and for every case that ends DIFFERENT, also when the job fails; `accept.py` refuses a case of the lists without one.
-`collect` adds a case that differs to `differed.tsv`: commit that line. After a later mismatch `REPLAY=ACCEPTED_DIRECTORY submit.sh ...` runs both models again
-and keeps both sides whatever the verdict. `accept.py archive` checks an unpacked archive, of this route or of `mpasref`, against the digests;
-the states that an archive leaves out by plan (`state_steps`) are counted.
+`submit.sh` adds the new rows to `ci/pair/differed.tsv`: commit them. The jobs release holds a receipt for every real difference.
+Submission stops while one of them is not a committed row. Keep the receipts on the release.
 
-`plant` flips one bit in one of CPPMPAS's files before the comparison: such a run must end DIFFERENT with that file, variable and record, and is never accepted. A plant that
-did not happen exactly once is INCOMPLETE.
+Dispatch `pair-accept.yml` with two distinct run IDs and the complete space-separated list such as `RGREML:dbl RGREML:sgl`.
+The accepted artifact needs permanent storage and a reviewed pin in the port repository before use.
+For replay, set `REPLAY` to that case directory and request one case, precision and vendor. Use a fresh archive number.
+The requested port commit must contain the pin. Replay checks out the accepted data commit, which fixes recipe, image and packages, and compares MPAS's digests with the accepted ones.
+It keeps both sides even on success. `accept.py archive` checks logical contents of an unpacked reference and counts planned omissions.
+Verify the archive's physical checksums separately.
+
+Set `PLANT=CASE:PHASE/FILE:VARIABLE:RECORD[:ELEMENT]` with one precision. Record and flat element are zero based.
+The default is the last element of the record. Only after all phases match does the test flip one low bit and compare again.
+Collection requires exactly one `PLANTED` with the requested location and bits. A genuine difference keeps its own verdict.
+
+### Spoiled runs
+
+`SPOIL` makes the port or the reference wrong before the route has judged them, for the proof that it sees them: words separated by blanks,
+
+- `value@CASE:PHASE/FILE:VARIABLE:RECORD[:ELEMENT]`: one bit of CPPMPAS's file, before its comparison. Must end DIFFERENT, with each such value named.
+- `without@CASE:PHASE/FILE:VARIABLE`: CPPMPAS's file lacks the variable. Must end DIFFERENT.
+- `reference@CASE:PHASE/FILE:VARIABLE:RECORD[:ELEMENT]`: one bit of MPAS's file, after its comparison. Must end MPAS_INVALID.
+
+A spoiled run is never accepted, publishes no archive and leaves no receipt.
 
 ## What it cannot do
 

@@ -1,0 +1,408 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Tests of what an outside check of the pair route asked for (test_pair.py has the stand-ins)."""
+import json
+from pathlib import Path
+import shutil
+import unittest
+from unittest import mock
+
+import test_pair as t
+from test_pair import accept, digest, inventory, pair, port, registry
+
+HERE = Path(__file__).resolve().parent
+PLANT = "RG:forecast/diag.nc:qv:3"
+JOB = {"id": "j", "cases": "RG", "flavour": "double", "vendor": "GenuineIntel"}
+
+
+class Headers(unittest.TestCase):
+    def test_source(self):
+        with t.tempfile.TemporaryDirectory() as tmp:
+            xml = Path(tmp) / "src/core_atmosphere/Registry.xml"
+            xml.parent.mkdir(parents=True)
+            xml.write_text('<registry><var_struct name="s"><var name="a" type="real" missing_value="-2.5"/></var_struct></registry>')
+            self.assertEqual(registry.make(tmp)["fields"]["a"]["missing"], "-2.5")
+        self.assertFalse([n for n, f in registry.load()["fields"].items() if f.get("missing") is None and "array" not in f and "ambiguous" not in f])
+
+    def test_values(self):
+        reader = t.Registry()
+        reader.setUp()
+        self.addCleanup(reader.doCleanups)
+        data = json.loads((HERE / "headers.json").read_text())["mpas842-sgl-rgnmp-002/forecast"]
+        texts = data["texts"]
+        options = inventory.options(texts["namelist.atmosphere"])
+        fields = registry.contents("restart", options, texts["streams.atmosphere"], texts.__getitem__)
+        h = reader.header(data["files"]["restart"][1])
+        start = reader.header(data["start"])
+        check = lambda: registry.problems(h, fields, 5, start, options)
+        self.assertEqual(check(), [])
+        for name, attrs in [("", h.atts)] + [(n, a) for n, _, a, _, _ in h.vars]:
+            for i, (key, typ, size, raw) in enumerate(attrs):
+                if name == "Time" or key in ("config_dt", "config_urban_physics", "config_microp_scheme", "_FillValue"):
+                    with self.subTest(field=name, key=key):
+                        attrs[i] = key, typ, size, raw[:-1] + b"!"
+                        self.assertTrue(check())
+                    attrs[i] = key, typ, size, raw
+
+
+class Fixes(unittest.TestCase):
+    setUp = t.Pair.setUp
+    stage = t.Pair.stage
+    ref_main = t.Pair.ref_main
+    start_file = t.Pair.start_file
+    workflow = t.Pair.workflow
+    run_one = t.Pair.run_one
+
+    def test_frozen(self):
+        trial = self.work / "A"
+        self.stage(trial)
+        hooks = pair.Pair("RG", self.work)
+        hooks.before(trial, "init")
+        self.start_file(trial)
+        run = trial / "forecast"
+        (run / "stream_list.output").write_text("xtime\ntheta\n")
+        with self.assertRaisesRegex(port.Failed, "changed"):
+            hooks.before(trial, "forecast")
+            t.model(run, run, t.parent_of(run / "x.init.nc"))
+            hooks.after(trial, "forecast")
+            hooks.check(trial, json.loads((trial / "plan.json").read_text()), "forecast", hooks.files(trial, "forecast"))
+
+    def test_files(self):
+        trial = self.work / "A"
+        for name in ("link", "earlier", "log.fake.nc", "deleted", "target"):
+            with self.subTest(name=name):
+                shutil.rmtree(trial, ignore_errors=True)
+                self.stage(trial)
+                run = trial / "init"
+                (run / "input").write_text("old")
+                (run / "in").symlink_to("input")
+                hooks = pair.Pair("RG", self.work)
+                hooks.before(trial, "init")
+                if name == "link":
+                    (run / name).symlink_to("input")
+                elif name == "deleted":
+                    (run / "input").unlink()
+                else:
+                    (run / {"earlier": "input", "target": "in"}.get(name, name)).write_text("new")
+                try:
+                    hooks.after(trial, "init")
+                    self.assertIn(name, hooks.files(trial, "init"))
+                except port.Failed as e:
+                    self.assertEqual(e.verdict, "MPAS_INVALID")
+
+    def test_parent(self):
+        original = port.ancestors
+        def wrong(trial, plan):
+            return {k: "wrong/" + v for k, v in original(trial, plan).items()}
+        with mock.patch.object(port, "ancestors", wrong):
+            result = self.run_one()
+        self.assertEqual(result["verdict"], "MPAS_INVALID")  # the second reader finds the writer's mistake
+        self.assertIn("parent_id", result["reason"])
+
+    def test_cancel(self):
+        result = self.run_one("bit", env={"PLANT": "RG:restart/history.2026-10-12_00.48.00.nc:theta:0"})
+        self.assertEqual(result["verdict"], "DIFFERENT")
+        self.assertNotIn("planted", result)
+
+    def test_twice(self):
+        r = {"case": "RG", "precision": "dbl", "cpu": {"vendor_id": "GenuineIntel"}, "planted": PLANT,
+             "verdict": "DIFFERENT", "reason": "forecast/diag.nc: qv: values of record 3", "workflow": {"GITHUB_RUN_ID": "7"}}
+        jobs = [JOB, dict(JOB, id="k")]
+        for j in jobs:
+            root = self.work / ("pair-" + j["id"])
+            root.mkdir()
+            digest.save(root / "summary.json", [r])
+        lines, ok = accept.collect(jobs, self.work, PLANT)
+        self.assertFalse(ok)
+        self.assertIn("2 planted differences", " ".join(lines))
+
+    def test_plant_location(self):
+        result = self.run_one(env={"PLANT": PLANT, "ARCHIVE_CASES": "RG"})
+        self.assertEqual(result["verdict"], "PLANTED", result.get("reason"))
+        self.assertTrue((self.work / "archive/RG/SHA256SUMS").exists())
+        self.assertEqual(result["change"]["index"], [3, 4, 4])
+        self.assertEqual(result["change"]["phase"], "forecast")
+
+    def test_dead(self):
+        def die(case, env, log):
+            for root in ("trials/RG/A", "port", "reference"):
+                path = self.work / root
+                path.mkdir(parents=True)
+                (path / "proof").write_bytes(b"here")
+            return 9
+        self.assertEqual(self.run_one(start=die)["verdict"], "INCOMPLETE")
+        self.assertEqual(len(list((self.work / "failed/RG").rglob("proof"))), 3)
+
+    def test_later_crash(self):
+        actual = port.run_phase
+        def crash(runner, plan, phase, *args):
+            if phase == "restart":
+                raise port.Failed("CRASH", "later")
+            return actual(runner, plan, phase, *args)
+        with mock.patch.object(port, "run_phase", crash):
+            result = self.run_one("extra")
+        self.assertEqual(result["verdict"], "DIFFERENT")
+        self.assertIn("CRASH", result["reason"])
+        self.assertTrue((self.work / "archive/RG/SHA256SUMS").exists())
+
+    def test_program(self):
+        """The loader must take the preload library, and the program must say that it is the build for pending comparisons, in this precision"""
+        for mode, text in (("no_preload", "preload"), ("normal", "pending"), ("other_precision", "sgl")):
+            with self.subTest(mode=mode):
+                result = self.run_one(mode)
+                self.assertEqual(result["verdict"], "INCOMPLETE")
+                self.assertIn(text, result["reason"])
+        self.assertTrue(port.loaded("\t/a.so (0x7)\n\tlibc.so.6 => /lib/libc.so.6 (0x1)", "/a.so"))
+        self.assertFalse(port.loaded("ERROR: ld.so: object '/a.so' from LD_PRELOAD cannot be preloaded: ignored.\n\tlibc.so.6 => /lib/libc.so.6 (0x1)", "/a.so"))
+
+    def test_receipts(self):
+        sides = []
+        for vendor in accept.VENDORS:
+            self.assertEqual(self.run_one(vendor=vendor)["verdict"], "SAME")
+            sides.append(shutil.copytree(self.work / "result/RG", self.work / vendor))
+        accept.judge(sides)
+        made = json.loads((sides[1] / "provenance.json").read_text())  # every docker build has an id of its own
+        made["environment"]["container_image_id"] = "sha256:" + "9" * 64
+        digest.save(sides[1] / "provenance.json", made)
+        accept.judge(sides)
+        for filename, keys in [
+                ("provenance", "build executables_sha256"), ("provenance", "environment apt"),
+                ("provenance", "environment container_base"), ("result", "inputs forecast x.init.nc"),
+                ("result", "inputs forecast stream_list.output"), ("result", "cppmpas executables_sha256 cppmpas_mpi"),
+                ("result", "cppmpas commands forecast"), ("result", "cppmpas said"),
+                ("result", "inputs forecast namelist.atmosphere"), ("result", "cppmpas executables_sha256 cppmpas")]:
+            with self.subTest(keys=keys):
+                paths = [s / (filename + ".json") for s in sides]
+                saved = [p.read_bytes() for p in paths]
+                for i, path in enumerate(paths):
+                    obj = entry = json.loads(saved[i])
+                    *parents, key = keys.split()
+                    for k in parents:
+                        entry = entry.setdefault(k, {})
+                    if key in ("cppmpas", "container_base"):
+                        if i:
+                            entry[key] = ("debian@sha256:" if key != "cppmpas" else "") + "9" * 64
+                    elif key == "namelist.atmosphere":
+                        entry[key] = "8" * 64
+                    elif "commands" in parents:
+                        entry[key] = ["true"]
+                    else:
+                        entry.pop(key, None)
+                    digest.save(path, obj)
+                try:
+                    with self.assertRaises(accept.Refused):
+                        accept.judge(sides)
+                finally:
+                    for path, value in zip(paths, saved):
+                        path.write_bytes(value)
+
+    def test_collect_files(self):
+        self.assertEqual(self.run_one()["verdict"], "SAME")
+        root = shutil.copytree(self.work / "result", self.work / "pair-j")
+        self.assertTrue(accept.collect([JOB], self.work)[1])
+        for name in ("mpas.json.gz", "recipe.tar.gz", "result.json", "job.log", "provenance.json"):
+            path = root / "RG" / name
+            path.rename(root / name)
+            with self.subTest(name=name):
+                self.assertFalse(accept.collect([JOB], self.work)[1])
+            (root / name).rename(path)
+
+    def test_planted_evidence(self):
+        result = self.run_one(env={"PLANT": PLANT})
+        root = shutil.copytree(self.work / "result", self.work / "pair-j")
+        check = lambda: accept.collect([JOB], self.work, PLANT)[1]
+        self.assertTrue(check())
+        for key, value in (("phase", "restart"), ("file", "other.nc"), ("variable", "theta"), ("count", 2),
+                           ("index", [3, 4, 3]), ("index", [4, 4, 4]), ("bits", ["00", "00"])):
+            changed = dict(result, change={**result["change"], key: value})
+            digest.save(root / "summary.json", [changed])
+            digest.save(root / "RG/result.json", changed)
+            with self.subTest(key=key):
+                self.assertFalse(check())
+
+    def test_jobs(self):
+        workflow = (HERE.parents[1] / ".github/workflows/pair.yml").read_text()
+        self.assertNotIn("if-no-files-found: ignore", workflow)
+        self.assertTrue(any("accept.py both" in p.read_text() for p in (HERE.parents[1] / ".github/workflows").glob("*.yml")))
+
+
+    def test_two_real(self):
+        token = PLANT + ":6"
+        result = self.run_one(env={"PLANT": token})
+        self.assertEqual(result["verdict"], "PLANTED")
+        self.assertEqual(result["change"]["index"], [3, 1, 1])
+        jobs = [JOB, dict(JOB, id="k")]
+        for job in jobs:
+            shutil.copytree(self.work / "result", self.work / ("pair-" + job["id"]))
+        self.assertTrue(accept.collect([JOB], self.work, token)[1])
+        self.assertFalse(accept.collect(jobs, self.work, token)[1])
+
+    def test_refused_plant(self):
+        result = self.run_one("refuse", env={"PLANT": PLANT, "ARCHIVE_CASES": "RG"})
+        self.assertEqual(result["verdict"], "REFUSED")
+        self.assertTrue((self.work / "archive/RG/SHA256SUMS").exists())
+        self.assertFalse(accept.collect([JOB], self.work, PLANT)[1])
+
+
+class Submit(unittest.TestCase):
+    setUp = t.Scripts.setUp
+    def test_commits(self):
+        source = self.path / "source"
+        source.mkdir()
+        tool = self.path / "bin/git"
+        tool.write_text('#!/bin/sh\necho ' + 'd' * 40 + '\n')
+        tool.chmod(0o755)
+        for port_sha, data_sha in (("a", "d"), ("d", "a")):
+            proc = t.subprocess.run(["bash", str(self.ci / "pair/submit.sh"), "probe", str(source), "HEAD", str(self.path / "out"),
+                                     "--vendor", "GenuineIntel", "--done", str(source), "--commits", port_sha * 40, data_sha * 40, "RGREML"],
+                                    env={**self.env, "DRY": "1"}, capture_output=True, text=True)
+            with self.subTest(port=port_sha):
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn("--commits", proc.stderr)
+
+    def test_history(self):
+        gh = self.path / "bin/gh"
+        gh.write_text('#!/bin/sh\ncase "$*" in *assets*) echo pair-difference-RG-dbl-GenuineIntel-7.tsv;; *) echo 42;; esac\n')
+        git = self.path / "bin/git"
+        git.write_text('#!/bin/sh\ncase "$*" in *show*) echo "# empty";; *) echo ' + 'd'*40 + ';; esac\n')
+        git.chmod(0o755)
+        proc = t.subprocess.run(["bash", str(self.ci / "pair/submit.sh"), "probe", "source", "HEAD", str(self.path / "out"),
+                                 "--vendor", "GenuineIntel", "RGREML"], env={**self.env, "DRY": "1"}, capture_output=True, text=True)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("differed.tsv", proc.stderr)
+
+
+class Authority(unittest.TestCase):
+    def test_skipped_plant(self):
+        with mock.patch.dict(t.os.environ, {"PLANT": PLANT}), mock.patch.object(t.cases, "SINGLE_ONLY", ("RG",)), \
+                mock.patch.object(t.planner, "table", return_value={"RG": {}}), t.contextlib.redirect_stdout(t.io.StringIO()):
+            with self.assertRaisesRegex(ValueError, "plant"):
+                t.planner.main(["--vendor", "GenuineIntel", "--flavours", "double", "RG"])
+
+    def test_pins(self):
+        import inspect
+        self.assertNotIn("pins", inspect.signature(port.pinned).parameters)
+
+    def test_old_replay(self):
+        with self.assertRaises(ValueError):
+            pair.expect_of("RG:dbl:" + "a" * 64, "dbl")
+
+
+class Replay(unittest.TestCase):
+    setUp, stage, ref_main = Fixes.setUp, Fixes.stage, Fixes.ref_main
+    start_file, workflow, run_one = Fixes.start_file, Fixes.workflow, Fixes.run_one
+    def test_contract(self):
+        import replay
+        for vendor, run in zip(accept.VENDORS, ("1", "2")):
+            self.assertEqual(self.run_one(vendor=vendor)["verdict"], "SAME")
+            shutil.copytree(self.work / "result", self.work / run / "pair-j")
+        with self.assertRaises(accept.Refused):
+            accept.both(self.work, self.work / "other", "1", "2", "RG:dbl RG:sgl")
+        accept.both(self.work, self.work / "kept", "1", "2", "RG:dbl")
+        target = self.work / "kept/dbl/RG"
+        pin = "RG dbl " + accept.sha(target / "acceptance.json")
+        token = replay.request(target, [JOB], pin)
+        with self.assertRaises(ValueError):
+            replay.request(target, [JOB], pin + "1")
+        with self.assertRaises(ValueError):
+            self.run_one(env={"EXPECT": token, "GITHUB_SHA": "b" * 40})
+        self.assertEqual(self.run_one(env={"EXPECT": token})["verdict"], "SAME")
+
+
+class Independent(unittest.TestCase):
+    def test_records(self):
+        with t.tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "one.nc"
+            t.write(path, ["a", "b"], "mesh")
+            entry = digest.entry(path)
+            var = entry["variables"][-1]
+            var["records"].pop()
+            var["sha256"] = digest.seal("variable", var)
+            entry["sha256"] = digest.seal("file", entry)
+            manifest = digest.manifest("RG", "dbl", 1, [("forecast", path.name, entry)])
+            with self.assertRaisesRegex(digest.Bad, "record"):
+                digest.check(manifest)
+
+    def test_reader(self):
+        import audit
+        with t.tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "one.nc"
+            t.write(path, ["a", "b"], "mesh")
+            entry = digest.entry(path)
+            with mock.patch.object(digest, "entry", return_value=entry):
+                pair.flip(path, "qv", 1)
+                self.assertEqual(list(audit.file_values(path, entry, {})), ["qv: values of record 1"])
+
+    def test_large(self):
+        """The step between records does not come from vsize, which CDF-2 cuts at 4 GiB"""
+        import audit
+        with t.tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "one.nc"
+            t.write(path, ["a", "b"], "mesh")
+            entry, data = digest.entry(path), bytearray(path.read_bytes())
+            name = data.index(b"\0\0\0\0\0\0\0\2qv")  # name, dimids, attributes, type, vsize
+            var = next(v for v in entry["variables"] if v["name"] == "qv")
+            size = (var["records"][0][1] + 3) & ~3
+            at = data.index(size.to_bytes(8, "big"), name + 10)
+            data[at:at + 8] = (2 ** 32 - 1).to_bytes(8, "big")
+            path.write_bytes(data)
+            self.assertEqual(list(audit.file_values(path, entry, {})), [])
+
+
+class Spoiled(unittest.TestCase):
+    """A wrong port and a damaged reference, as the pilot makes them"""
+    setUp, stage, ref_main = Fixes.setUp, Fixes.stage, Fixes.ref_main
+    start_file, workflow, run_one = Fixes.start_file, Fixes.workflow, Fixes.run_one
+
+    def spoiled(self, text, plant=""):
+        result = self.run_one(env={"SPOIL": text, "PLANT": plant, "ARCHIVE_CASES": "RG"})
+        self.assertFalse((self.work / "archive").exists())
+        root = shutil.copytree(self.work / "result", self.work / "pair-j", dirs_exist_ok=True)
+        rows = self.work / "rows.tsv"
+        rows.write_text("")
+        self.assertFalse(accept.collect([JOB], root.parent, plant, rows)[1])
+        self.assertEqual(rows.read_text(), "")
+        return result
+
+    def test_value(self):
+        result = self.spoiled("value@RG:forecast/diag.nc:qv:3")
+        self.assertEqual(result["verdict"], "DIFFERENT")
+        self.assertIn("forecast/diag.nc: qv: values of record 3", result["reason"])
+
+    def test_two(self):
+        result = self.spoiled("value@RG:forecast/diag.nc:qv:3 value@RG:restart/history.2026-10-12_00.48.00.nc:theta:0")
+        self.assertEqual(result["verdict"], "DIFFERENT")
+        self.assertEqual(len(result["spoiled"]), 2)
+        self.assertIn("forecast/diag.nc: qv: values of record 3", result["reason"])
+        self.assertIn("restart/history.2026-10-12_00.48.00.nc: theta: values of record 0", result["reason"])
+
+    def test_without(self):
+        result = self.spoiled("without@RG:forecast/diag.nc:qv")
+        self.assertEqual(result["verdict"], "DIFFERENT")
+        self.assertIn("qv", result["reason"])
+
+    def test_reference(self):
+        """One bit of MPAS's file changes after its comparison: no word about CPPMPAS, no archive"""
+        result = self.spoiled("reference@RG:forecast/diag.nc:qv:3")
+        self.assertEqual(result["verdict"], "MPAS_INVALID")
+        self.assertIn("forecast/diag.nc: qv: values of record 3", result["reason"])
+        result = self.spoiled("value@RG:forecast/diag.nc:qv:3 reference@RG:forecast/diag.nc:qv:3")
+        self.assertEqual(result["verdict"], "MPAS_INVALID")
+        self.assertNotIn("differed", result)
+
+    def test_plant_over(self):
+        """A plant on the bit that is wrong already would make it right"""
+        result = self.spoiled("value@RG:" + PLANT[3:], PLANT)
+        self.assertEqual(result["verdict"], "DIFFERENT")
+        self.assertNotIn("planted", result)
+
+    def test_words(self):
+        for bad in ("value@RG:forecast/diag.nc:qv", "without@RG:forecast/diag.nc:qv:1", "other@RG:forecast/diag.nc:qv:1", "value@NONE:forecast/diag.nc:qv:1"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "SPOIL"):
+                pair.spoils_of(bad)
+        result = self.run_one(env={"SPOIL": "value@RG:forecast/none.nc:qv:3"})
+        self.assertEqual(result["verdict"], "INCOMPLETE")
+
+
+if __name__ == "__main__":
+    unittest.main()

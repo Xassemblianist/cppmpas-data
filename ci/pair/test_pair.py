@@ -97,13 +97,13 @@ def size(name, table=registry.load()):
     return sum(int(x) if x.isdigit() else size(x) for x in rule.split("+"))
 
 
-def write_stream(path, times, parent, fields, without=()):
+def write_stream(path, times, parent, fields, without=(), restart=False):
     """A file with the header that MPAS gives a stream with these fields (registry.py). Every file has an identifier of its own; the rest is made once"""
-    key = hashlib.sha256(repr((times, len(parent), sorted(fields), without)).encode()).hexdigest()
+    key = hashlib.sha256(repr((times, len(parent), sorted(fields), without, restart)).encode()).hexdigest()
     cache, marks = Path(os.environ["PAIR_TEST_CACHE"]) / key, (b"#" * len(parent), b"@" * 10)
     if not cache.is_file():
         draft = cache.with_suffix(f".{os.getpid()}")
-        make_stream(draft, times, marks[0].decode(), fields, without, marks[1].decode())
+        make_stream(draft, times, marks[0].decode(), fields, without, marks[1].decode(), restart)
         draft.rename(cache)
     data = cache.read_bytes()
     for mark, value in zip(marks, (parent.encode(), next(IDS).encode()), strict=True):
@@ -113,11 +113,21 @@ def write_stream(path, times, parent, fields, without=()):
     Path(path).write_bytes(data)
 
 
-def make_stream(path, times, parent, fields, without, file_id):
+def make_stream(path, times, parent, fields, without, file_id, restart):
     table = registry.load()
     with nc.Dataset(path, "w", format="NETCDF3_64BIT_DATA", diskless=True, persist=True) as data:
-        for name in sorted(registry.GLOBAL | table["options"].keys()):
+        for name in sorted(registry.GLOBAL):
             data.setncattr(name, {"parent_id": parent, "file_id": file_id}.get(name, "x"))
+        values = dict(config_dt="720", config_start_time="2026-10-12_00:24:00" if restart else "2026-10-12_00:00:00",
+                      config_run_duration="00:24:00" if restart else "00:48:00", config_do_restart=str(restart),
+                      config_physics_suite="mesoscale_reference", config_convection_scheme="cu_ntiedtke", config_gwdo_scheme="bl_ysu_gwdo",
+                      config_lsm_scheme="sf_noah", config_microp_scheme="mp_wsm6", config_pbl_scheme="bl_ysu", config_radt_cld_scheme="cld_fraction",
+                      config_radt_lw_scheme="rrtmg_lw", config_radt_sw_scheme="rrtmg_sw", config_sfclayer_scheme="sf_monin_obukhov_rev")
+        for name, spec in table["options"].items():
+            value = values.get(name, spec["default"].strip("'"))
+            convert = {"logical": lambda x: "YES" if x.lower() == "true" else "NO", "integer": np.int32,
+                       "real": lambda x: np.float64(x.lower().replace("d", "e")), "character": str}
+            data.setncattr(name, convert[spec["type"]](value))
         used = {d for f in fields.values() for d in f["dims"] + ["StrLen"] * (f["type"] == "text")}
         for name in sorted(used):
             data.createDimension(name, None if name == "Time" else 64 if name == "StrLen" else size(name))
@@ -131,7 +141,7 @@ def make_stream(path, times, parent, fields, without, file_id):
             for key, text in f["texts"].items():
                 var.setncattr(key, text)
             if name == "Time":
-                var.setncattr("standard_name", "time")
+                var.setncattr("units", "seconds since 2026-10-12 00:00:00")
             made.append((name, f, var))
         for name, f, var in made:
             if name == "xtime":
@@ -452,6 +462,9 @@ class Scripts(unittest.TestCase):
         git = ["git", "-C", str(source), "-c", "user.name=x", "-c", "user.email=x@example.org"]
         subprocess.run([*git, "init", "-q"], check=True)
         subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+        subprocess.run([*git[:2], str(self.path / "repo"), *git[3:], "init", "-q"], check=True)
+        subprocess.run([*git[:2], str(self.path / "repo"), *git[3:], "add", "ci/pair/differed.tsv"], check=True)
+        subprocess.run([*git[:2], str(self.path / "repo"), *git[3:], "commit", "-qm", "test"], check=True)
         numbers = iter(range(99))
 
         def submit(**env):
@@ -465,12 +478,12 @@ class Scripts(unittest.TestCase):
         held = self.path / "artifacts" / "pair-dbl-intel-01"
         held.mkdir(parents=True)
         row = {"case": "RGREML", "verdict": "SAME", "precision": "dbl", "cpu": {"vendor_id": "GenuineIntel"}, "workflow": {"GITHUB_RUN_ID": "7"}}
-        for change, good in (({}, True), ({"case": "RG"}, False), ({"workflow": {"GITHUB_RUN_ID": "8"}}, False), ({"verdict": "REFUSED"}, False),
+        for change, good in (({}, False), ({"case": "RG"}, False), ({"workflow": {"GITHUB_RUN_ID": "8"}}, False), ({"verdict": "REFUSED"}, False),
                              ({"verdict": "DIFFERENT"}, False)):
             (held / "summary.json").write_text(json.dumps([{**row, **change}]))
             code, text = submit()
             self.assertEqual(code == 0, good, text)
-            if good:  # the same, but the download ended with an error
+            if not change:
                 self.assertNotEqual(submit(BROKEN="1")[0], 0)
         self.assertIn("RGREML\tdbl\tGenuineIntel\t7\n", (self.ci / "pair" / "differed.tsv").read_text())
         (held / "summary.json").rename(held / "other.json")
@@ -501,8 +514,11 @@ class Scripts(unittest.TestCase):
 
 
 # In place of cppmpas: writes what the test's MPAS wrote, changed as MODE says
+LIBM = "/lib/x86_64-linux-gnu/libm.so.6"  # a library that the loader does take, for the runs outside docker
 STAND_IN = """#!{python}
 import os, sys
+if sys.argv[1:] == ["device"]:  # outside docker: the normal build
+    print("precision float64\\npending runs " + os.environ.get("RUNS", "closed")); sys.exit(0)
 sys.path[:0] = [{here!r}, {ci!r}]
 import test_pair
 test_pair.stand_in(sys.argv)
@@ -514,7 +530,7 @@ def model(run, out, parent, change=None, without=()):
     files = inventory.expected((run / "namelist.atmosphere").read_text(), (run / "streams.atmosphere").read_text())
     fields = port.contents(run, {}, "forecast")
     for name, times in files.items():
-        write_stream(out / name, times, parent, fields[name], without if name == "diag.nc" else ())
+        write_stream(out / name, times, parent, fields[name], without if name == "diag.nc" else (), "config_do_restart = true" in (run / "namelist.atmosphere").read_text())
     if any(name.startswith("restart.") for name in files):
         (out / "restart_timestamp").write_text(" " + max(t for n, t in files.items() if n.startswith("restart."))[0] + "\n")
     if change:
@@ -580,7 +596,7 @@ def stand_in(argv):
     if mode == "stamp":
         (out / "restart_timestamp").write_text(" x\n")
     if mode == "touch":
-        (reference / "diag.nc").write_bytes((reference / "diag.nc").read_bytes()) if not restart else None
+        pair.flip(reference / "diag.nc", "qv", 0) if not restart else None
     if mode == "silent":
         return
     if mode == "early":  # all files are there, but the loop ended a step before
@@ -618,7 +634,12 @@ def put(text):
     return text
 env = {{k: put(v) if k == "CPPMPAS_RESULT" else v for k, v in env.items() if k != "LD_PRELOAD"}}
 before = set(os.listdir(where["/port/run"]))
-process = subprocess.Popen([put(x) for x in a[i + 1:]], env=env, cwd=where["/port/run"], start_new_session=True)
+args, mode = a[i + 1:], env.get("MODE")
+if "LD_TRACE_LOADED_OBJECTS" in env:
+    print("ERROR: ld.so: object cannot be preloaded: ignored." if mode == "no_preload" else "\\t/port/preload.so (0x1)"); sys.exit(0)
+if args[1:] == ["device"]:
+    print("backend cpu\\nprecision float" + ("32" if mode == "other_precision" else "64") + "\\npending runs " + ("closed" if mode == "normal" else "open")); sys.exit(0)
+process = subprocess.Popen([put(x) for x in args], env=env, cwd=where["/port/run"], start_new_session=True)
 with open({work!r} + "/" + a[a.index("--name") + 1], "w") as f: f.write(str(process.pid))
 code = process.wait()
 if set(os.listdir(where["/port/run"])) != before:
@@ -645,6 +666,10 @@ class Pair(unittest.TestCase):
         exe = self.kit / "double" / "cppmpas"
         exe.write_text(STAND_IN.format(python=sys.executable, here=str(HERE), ci=str(HERE.parent)))
         exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
+        shutil.copyfile(exe, exe.parent / "cppmpas_mpi")
+        for kind in ("lw", "sw"):
+            for suffix in ("", "_r4"):
+                (self.kit / "rrtmg" / f"rrtmg_{kind}_tables{suffix}.bin").write_text(kind)
         for target, value in ((pair, "WORK"), (pair.ref, "WORK")):
             patch = mock.patch.object(target, value, self.work)
             patch.start()
@@ -673,7 +698,7 @@ class Pair(unittest.TestCase):
             (trial / phase).mkdir(parents=True)
         (trial / "plan.json").write_text(json.dumps(plan))
         for name in ("namelist", "streams"):
-            (trial / "init" / f"{name}.init_atmosphere").write_text(name)
+            (trial / "init" / f"{name}.init_atmosphere").write_text("<streams/>" if name == "streams" else name)
         for phase, start, length, restart, every in (("forecast", "00:00", "00:48:00", "false", "00:24:00"), ("restart", "00:24", "00:24:00", "true", "00:24:00")):
             run = trial / phase
             (run / "namelist.atmosphere").write_text(NAMELIST.format(start=f"2026-10-12_{start}:00", length=length, restart=restart))
@@ -698,7 +723,7 @@ class Pair(unittest.TestCase):
                     else:
                         start = run / ("x.init.nc" if phase == "forecast" else "restart.2026-10-12_00.24.00.nc")
                         model(run, run, parent_of(start), (second if name == "B" else first) if phase == "forecast" else None, without)
-                    (run / "log.0000.out").write_text(name)
+                    (run / ("log.init_atmosphere.0000.out" if phase == "init" else "log.atmosphere.0000.out")).write_text(name)
                     hooks.after(trial, phase)
                 hooks.validated(trial)
             for phase in ("init", "forecast", "restart"):  # as stage_trial
@@ -711,12 +736,20 @@ class Pair(unittest.TestCase):
             shutil.rmtree(replicas)
             plan, some = json.loads((target / "RG" / "plan.json").read_text()), "3" * 64
             made = {"tag": "t", "mpas": {"precision": "double", "commit": "c" * 40, "version": "8.4.2"},
-                    "build": {"asset_sha256": some, "recipe_sha256": some, "executables_sha256": {"atmosphere": some}},
+                    "build": {"asset_sha256": some, "recipe_sha256": some, "executables_sha256": dict.fromkeys(("atmosphere", "init_atmosphere", "build_tables"), some)},
                     "run": {"ld_preload": {"sha256": pair.ref.sha256(self.work / "libmvec_intel.so")}},
-                    "environment": {"cpu": {"vendor_id": vendor}, "package_versions": {"gcc": "14"}, "container_image_id": "sha256:" + some, "apt": {},
+                    "environment": {"cpu": {"vendor_id": vendor, "model name": "x"}, "package_versions": dict(line.split("=") for line in (HERE.parent / "debian-packages.txt").read_text().splitlines()), "container_image_id": "sha256:" + some, "apt": {"snapshot": "20261123T000000Z", "inrelease_sha256": "bfacad4ca61899ce20d4a0d439f29339f66541561b67506364efb88e27dee870"},
                                     "container_base": "debian@sha256:" + some}, "workflow": self.workflow(vendor),
                     "cases": {"RG": {"trials": len(trials), "plan": plan, "input_asset": "a", "input_sha256": some, "mesh": "m", "mesh_sha256": some,
                                      "partition": "none", "package_files_sha256": {"p": some}}}}
+            for key in ("make_commands", "make_options", "link_commands"):
+                made["build"][key] = {"atmosphere": "make", "init_atmosphere": "make"}
+            made["run"].update(launcher="mpiexec", mpi_environment={"pml": "ob1"}, mpi_version="5", glibc="2.41", io="CDF5",
+                               stack_limit="hard", environment={"TZ": "UTC"})
+            meta = target / "build-metadata"
+            meta.mkdir()
+            (meta / "packages.tsv").write_text((HERE.parent / "debian-packages.txt").read_text().replace("=", "\t"))
+            (meta / "build-SHA256SUMS").write_text("".join(f"{some}  ./bin/{n}\n" for n in ("build_tables", "atmosphere_model", "init_atmosphere_model")))
             (target / "provenance.json").write_text(json.dumps(made))
             (target / "SHA256SUMS").write_text("x")
         return main
@@ -759,8 +792,8 @@ class Pair(unittest.TestCase):
         self.assertEqual((result["trials"], result["compared"]["netcdf_files"], result["counts"]["netcdf"]), (2, 9, 10))
         # CPPMPAS saw its inputs and empty directories: nothing that MPAS wrote but the checkpoint it starts from, no manifest, no result
         seen = [json.loads(x) for x in (self.work / "mounts").read_text().splitlines()]
-        self.assertEqual(len(seen), 2)
-        for mounts, start in zip(seen, (["trials/RG/A/init/x.init.nc"], ["trials/RG/A/forecast/restart.2026-10-12_00.24.00.nc", "trials/RG/A/init/x.init.nc"]), strict=True):
+        self.assertEqual(len(seen), 4)  # the first two ask the loader and the program, without inputs
+        for mounts, start in zip(seen, ([], [], ["trials/RG/A/init/x.init.nc"], ["trials/RG/A/forecast/restart.2026-10-12_00.24.00.nc", "trials/RG/A/init/x.init.nc"]), strict=True):
             inputs = sorted(str(Path(s).relative_to(self.work)) for s, target, mode in mounts if target.startswith("/port/run/"))
             self.assertEqual(inputs, start)
             self.assertEqual({t: m for _, t, m in mounts if not t.startswith("/port/run/")},
@@ -784,7 +817,7 @@ class Pair(unittest.TestCase):
                 ("bit", "DIFFERENT", "restart/history.2026-10-12_00.48.00.nc: theta: values of record 0"), ("missing", "DIFFERENT", "missing"),
                 ("extra", "DIFFERENT", "more.nc: not in the reference"), ("short", "DIFFERENT", "diag.nc: numrecs 5 | 4"),
                 ("ancestor", "DIFFERENT", "global attributes ['parent_id']"), ("stamp", "DIFFERENT", "restart_timestamp: bytes"),
-                ("copy", "INCOMPLETE", "copy of the other"), ("link", "INCOMPLETE", "compared with itself"), ("touch", "INCOMPLETE", "changed while"),
+                ("copy", "INCOMPLETE", "copy of the other"), ("link", "INCOMPLETE", "compared with itself"), ("touch", "MPAS_INVALID", "not those of its digests"),
                 ("nothing", "DIFFERENT", "no NetCDF file was compared"), ("refuse", "REFUSED", "only the physics suite's"), ("crash", "CRASH", "exit status 134"),
                 ("phrase", "CRASH", "did not say how it ended"), ("silent", "CRASH", "did not say how it ended"), ("early", "CRASH", "expected 4 steps"),
                 ("zero", "CRASH", "failed not all is well"), ("variable", "DIFFERENT", "diag.nc: qv: missing, the stream holds it"),
@@ -821,7 +854,7 @@ class Pair(unittest.TestCase):
 
     def test_planted(self):
         result = self.run_one(env={"PLANT": "RG:forecast/diag.nc:qv:3"})
-        self.assertEqual(result["verdict"], "DIFFERENT")
+        self.assertEqual(result["verdict"], "PLANTED")
         self.assertIn("forecast/diag.nc: qv: values of record 3", result["reason"])
         self.assertIn("forecast/diag.nc: qv[3, 4, 4]: MPAS", result["reason"])
         self.assertNotIn("theta", result["reason"])
@@ -865,13 +898,16 @@ class Pair(unittest.TestCase):
 
     def test_replay(self):
         """After a later mismatch: MPAS again, both sides kept whatever the verdict, and MPAS's files are the accepted ones"""
-        good = self.run_one()["manifest_sha256"]
-        self.assertEqual(self.run_one(env={"EXPECT": f"RG:dbl:{good}"})["verdict"], "SAME")
+        result = self.run_one()
+        good = result["manifest_sha256"]
+        token = f"RG:dbl:{good}:{'a' * 40}"
+        self.assertEqual(self.run_one(env={"EXPECT": token})["verdict"], "SAME")
         for side in ("mpas", "cppmpas"):
             self.assertTrue(list((self.work / "failed" / "RG" / side).rglob("history.*")))
-        result = self.run_one(env={"EXPECT": f"RG:dbl:{'0' * 64}"})
+        result = self.run_one("refuse", env={"EXPECT": token.replace(good, "0" * 64), "ARCHIVE_CASES": "RG"})
         self.assertEqual(result["verdict"], "MPAS_CHANGED")
-        self.assertEqual(self.run_one("bit", env={"EXPECT": f"RG:dbl:{good}"})["verdict"], "DIFFERENT")
+        self.assertEqual(result["port_verdict"], "REFUSED")
+        self.assertTrue((self.work / "archive/RG/SHA256SUMS").exists())
         with self.assertRaisesRegex(ValueError, "EXPECT"):
             self.run_one(env={"EXPECT": "RG:dbl:1"})
 
@@ -953,6 +989,11 @@ class Pair(unittest.TestCase):
                         tar.addfile(info, io.BytesIO(data))
             return do
 
+        def change_init(path):
+            change = rewrite(lambda h: h.update({"mpas/init/namelist.init_atmosphere": b"x"}))
+            change(path)
+            change(self.work / "first")
+
         def one_run(path):
             for name in ("result.json", "provenance.json"):
                 edit(name, lambda r: r["workflow"].update(GITHUB_RUN_ID="1"))(path)
@@ -972,13 +1013,15 @@ class Pair(unittest.TestCase):
                          ("should not have", both("provenance.json", lambda r: r["cases"]["RG"].update(gocart_sha256={"a": "3" * 64}))),
                          ("another preload", both("result.json", lambda r: r.update(preload_sha256="3" * 64))),
                          ("container of its own", both("result.json", lambda r: r["cppmpas"].update(isolated=False))),
-                         ("pending", both("result.json", lambda r: r["cppmpas"].update(pending_runs=False))),
+                         ("pending", both("result.json", lambda r: r["cppmpas"]["said"].update(pending_runs=False))),
                          ("inputs of the runs", both("result.json", lambda r: r["inputs"].pop("restart"))),
                          ("another inputs", edit("result.json", lambda r: r["inputs"]["forecast"].update({"namelist.atmosphere": "5" * 64}))),
                          ("no mpas/restart/namelist", rewrite(lambda h: h.pop("mpas/restart/namelist.atmosphere"))),
+                         ("stream_list.output", rewrite(lambda h: (h.pop("mpas/forecast/stream_list.output"), h.pop("cppmpas/forecast/run/stream_list.output")))),
+                         ("recorded input", rewrite(lambda h: h.update({"mpas/forecast/stream_list.output": b"xtime", "cppmpas/forecast/run/stream_list.output": b"xtime"}))),
                          ("another plan", rewrite(lambda h: h.update({"mpas/plan.json": b"{}"}))),
                          ("not the text MPAS ran", rewrite(lambda h: h.update({"cppmpas/forecast/run/namelist.atmosphere": b"&a\n/\n"}))),
-                         ("another texts", rewrite(lambda h: h.update({"mpas/init/namelist.init_atmosphere": b"x"})))):
+                         ("recorded input", change_init)):
             first = self.work / "first"
             shutil.rmtree(first, ignore_errors=True)
             shutil.copytree(intel, first)
@@ -1081,12 +1124,15 @@ class Pair(unittest.TestCase):
         target = accept.make(self.work / "kept", [intel, self.work / "result" / "RG"])
         pins = self.work / "accepted.tsv"
         pins.write_text(f"# comment\nRG dbl {accept.sha(target / 'acceptance.json')}\n")
-        record, manifest = port.pinned(target, pins)
+        patch = mock.patch.object(port, "__file__", str(self.work / "port.py"))
+        patch.start()
+        self.addCleanup(patch.stop)
+        record, manifest = port.pinned(target)
         trial = self.work / "trial"
         self.stage(trial)
         listing = {p: sorted(x.name for x in (trial / p).iterdir()) for p in ("init", "forecast", "restart")}
         self.start_file(trial)
-        runner = lambda **k: {"exe_dir": self.kit / "double", "rrtmg": self.kit, "launcher": lambda n: [], "env": lambda n: dict(os.environ), "deadline": time.time() + 60,
+        runner = lambda **k: {"exe_dir": self.kit / "double", "rrtmg": self.kit / "rrtmg", "launcher": lambda n: [], "env": lambda n: {**os.environ, "LD_PRELOAD": LIBM}, "deadline": time.time() + 60,
                               "precision": "dbl", "preload_sha256": record["preload_sha256"], **k}
 
         def verdict(mode="", held=manifest, **k):
@@ -1101,15 +1147,19 @@ class Pair(unittest.TestCase):
             shutil.copytree(target, other)
             (other / name).write_bytes((other / name).read_bytes() + b"\n")
             with self.assertRaisesRegex(digest.Bad, "pinned" if name == "acceptance.json" else "not the accepted file"):
-                port.pinned(other, pins)
+                port.pinned(other)
         pins.write_text("RG sgl " + accept.sha(target / "acceptance.json") + "\n")
         with self.assertRaisesRegex(digest.Bad, "pinned"):
-            port.pinned(target, pins)
+            port.pinned(target)
         self.assertEqual(verdict(preload_sha256="0" * 64)[0], "INPUTS_DIFFER")
         with self.assertRaises(digest.Bad):
             verdict(precision="sgl")
         self.assertEqual(verdict("beside"), ("DIFFERENT", ["forecast/run/more.nc: written or changed outside the output directory"]))
         self.assertEqual(verdict(), ("SAME", []))
+        for change in ({"RUNS": "open"}, {"LD_PRELOAD": "/none.so"}):  # the build for pending comparisons; no preload
+            with self.assertRaises(port.Failed) as held_back:
+                verdict(env=lambda n: {**os.environ, "LD_PRELOAD": LIBM, **change})
+            self.assertEqual(held_back.exception.verdict, "INCOMPLETE")
         self.assertEqual(verdict("nothing")[0], "DIFFERENT")
         for mode, text in (("bit", "restart/history.2026-10-12_00.48.00.nc: theta: values of record 0"), ("short", "diag.nc"), ("missing", "missing"), ("extra", "more.nc")):
             kind, lines = verdict(mode)

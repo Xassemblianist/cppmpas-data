@@ -136,7 +136,7 @@ python3 ci/pair/box.py serve "$work" "$work/kit.d/kit" "$IMAGE_ID" "${cap[@]}" >
 status=0
 docker run --rm --network none --platform linux/amd64 --shm-size 1g "${cap[@]}" -v "$repo:/repo:ro" -v "$work:/work" -v "$work/kit.d/kit:/cppmpas:ro" \
     -e EXPECT -e FLAVOUR -e CASE_LIST -e BUILD_ASSET -e BUILD_SHA256 -e RECIPE_SHA256 -e BASE_IMAGE -e IMAGE_ID -e MODEL_DEADLINE -e DOCKER_SERVER \
-    -e CPPMPAS_COMMIT -e PLANT -e ARCHIVE_CASES -e ARCHIVE_NUMBER -e RUNNER_ENVIRONMENT -e RUNNER_OS -e RUNNER_ARCH -e ImageOS -e ImageVersion \
+    -e CPPMPAS_COMMIT -e PLANT -e SPOIL -e ARCHIVE_CASES -e ARCHIVE_NUMBER -e RUNNER_ENVIRONMENT -e RUNNER_OS -e RUNNER_ARCH -e ImageOS -e ImageVersion \
     -e GITHUB_REPOSITORY -e GITHUB_SHA -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT "$IMAGE_ID" bash -euo pipefail -c '
         cmp /opt/mpas-packages.tsv /work/build/metadata/packages.tsv  # the packages MPAS was built against
         python3 /repo/ci/pair/pair.py run
@@ -154,4 +154,5 @@ if [[ -d "$work/failed" ]]; then
     ls -l "$work/failed.tar.zst"
 fi
 [[ -s "$work/result/summary.json" ]] || { echo "INCOMPLETE: no summary" >&2; exit 1; }
+python3 ci/pair/history.py record "$work"
 exit "$status"

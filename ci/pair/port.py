@@ -2,14 +2,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """CPPMPAS on the inputs of a trial of ci/cases.py, and its outputs against MPAS's: files (compare_files) or digests (regress).
 
-    port.py regress --reference DIR --pins FILE --trial DIR --exe-dir DIR --rrtmg DIR --preload LIB --work DIR [--timeout S]
+    port.py regress --reference DIR --trial DIR --exe-dir DIR --rrtmg DIR --preload LIB --work DIR [--timeout S]
 
-regress is the later test. --reference is an accepted reference (accept.py make), and FILE names the SHA-256 of its acceptance.json: a reference that
+regress is the later test. --reference is an accepted reference (accept.py make), and the local accepted.tsv names the SHA-256 of its acceptance.json: a reference that
 is not pinned there is not used. DIR of --trial is prepared (ci/cases.py) with init_atmosphere_model and build_tables run, MPAS's model not. The inputs must
 have the digests of the manifest, then every phase of the port; a restart starts from the port's own checkpoint, whose digest has just been checked.
 Exit status 0 only for SAME. The results are those of ci/pair/README.md."""
 import argparse
 import filecmp
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -21,6 +22,7 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import audit
 import box
 import digest
 import inventory
@@ -28,8 +30,14 @@ import registry
 
 INPUT_PHASES = ("operators", "static", "init", "lbc", "sfc", "iau", "tables")
 MODEL_PHASES = ("steps", "suite", "forecast", "restart")
-# What a run directory holds beside outputs: the logs of the run
-LOGS = re.compile(r"(log\..*|mpiexec\.log|build_tables\.log)")
+
+
+def logs(phase):
+    """The logs of MPAS's run: what a run directory holds beside inputs and outputs. .err: only of a phase that may report errors (ci/ref.py launch)"""
+    if phase == "tables":
+        return {"build_tables.log"}
+    core = "init_atmosphere" if phase in INPUT_PHASES else "atmosphere"
+    return {"mpiexec.log", f"log.{core}.0000.out", f"log.{core}.0000.err"}
 
 
 class Unsupported(ValueError):
@@ -97,10 +105,8 @@ def contents(directory, plan, phase):
     return out
 
 
-def check_contents(files, wanted, directory, start, precision, phase):
+def check_contents(files, wanted, nml, origin, precision, phase):
     """Every header against contents(). directory: the run's texts; start: the file the run started from"""
-    nml = inventory.options((directory / "namelist.atmosphere").read_text())
-    origin = digest.header(start)
     return [f"{phase}/{name}: {line}" for name, fields in wanted.items() if name in files
             for line in registry.problems(digest.header(files[name]), fields, {"dbl": 6, "sgl": 5}[precision], origin, nml)]
 
@@ -121,9 +127,26 @@ def command(exe_dir, run, out, plan, phase, rrtmg, launcher, texts=None):
 
 
 def written(directory, before=()):
-    """{relative name: path} of the regular files in a run directory that were not there before the run, without the logs"""
-    return {name: path for path in sorted(directory.rglob("*")) if path.is_file() and not path.is_symlink()
-            and (name := path.relative_to(directory).as_posix()) not in before and not LOGS.fullmatch(path.name)}
+    """Only unchanged, staged inputs and the named run logs are exempt."""
+    out = {}
+    for name in before:
+        if not (directory / name).exists():
+            raise Failed("MPAS_INVALID", f"{directory}/{name}: missing input")
+    for path in sorted(directory.rglob("*")):
+        name = path.relative_to(directory).as_posix()
+        if name in before or path.is_dir() and not path.is_symlink():
+            continue
+        if path.is_symlink() or not path.is_file():
+            raise Failed("MPAS_INVALID", f"{path}: unexpected link or special file")
+        if name in logs(directory.name):
+            with path.open("rb") as log:
+                magic = log.read(3)
+            if magic == b"CDF":
+                raise Failed("MPAS_INVALID", f"{path}: data in log")
+            print(f"run log {directory.name}/{name}: {path.stat().st_size} bytes", flush=True)
+            continue
+        out[name] = path
+    return out
 
 
 def produced(out):
@@ -235,6 +258,40 @@ def snapshot(directory):
     return {p.relative_to(directory).as_posix(): (os.readlink(p) if p.is_symlink() else digest.plain(p)["content_sha256"] if p.is_file() else "") for p in directory.rglob("*")}
 
 
+def program(port, ranks, work):
+    """What the program that will run says of itself, in the environment of the runs: precision, whether runs not yet compared are open; and the libraries that
+    the loader gives it, with the preload library among them"""
+    boxed = port.get("boxed")
+    exe = (box.KIT / port["exe_dir"].name if boxed else port["exe_dir"]) / ("cppmpas" if ranks == 1 else "cppmpas_mpi")
+    texts = []
+    for i, (more, tail) in enumerate((({"LD_TRACE_LOADED_OBJECTS": "1"}, []), ({}, ["device"]))):
+        run, out, end = (work / "program" / f"{name}{i}" for name in ("run", "out", "end"))
+        for path in (run, out, end):
+            path.mkdir(parents=True)
+        log, line = work / "program" / f"log{i}", [str(exe), *tail]
+        if boxed:
+            env = {**port["env"](ranks), "LD_PRELOAD": str(box.PRELOAD), **more}
+            status, _ = box.request(boxed, {"run": str(run), "out": str(out), "end": str(end), "inputs": {}, "log": str(log), "preload": str(port["preload"]), "env": env,
+                                            "command": line, "timeout": 120}, 120)
+        else:
+            env = {**port["env"](ranks), **more}
+            status, _ = execute(line, run, log, env, 120)
+        texts.append(log.read_text(errors="replace"))
+        if status:
+            raise Failed("INCOMPLETE", f"{' '.join(line)}: exit status {status}: {texts[-1][-300:]}")
+    if not loaded(texts[0], env["LD_PRELOAD"]):
+        raise Failed("INCOMPLETE", f"{exe}: the loader does not take the preload library: {texts[0][:300]}")
+    found = dict(re.findall(r"^(precision|pending runs) (\w+)$", texts[1], re.M))
+    if set(found) != {"precision", "pending runs"}:
+        raise Failed("INCOMPLETE", f"{exe} device: {texts[1][:300]}")
+    return {"precision": {"float64": "dbl", "float32": "sgl"}[found["precision"]], "pending_runs": {"open": True, "closed": False}[found["pending runs"]]}
+
+
+def loaded(text, library):
+    """Does the list of LD_TRACE_LOADED_OBJECTS name the library? One that cannot be preloaded is only warned of, and the program runs without it"""
+    return any(line.split()[:1] == [str(library)] for line in text.splitlines())
+
+
 def run_phase(port, plan, phase, source, names, work, replace=None):
     """Runs one phase of the port in work/<phase>: ({name: path} of its files, [what it should not have written]).
     port: exe_dir, rrtmg, launcher, env, deadline, limit; boxed: the work directory of box.py, for a container that does not see MPAS's files"""
@@ -332,14 +389,21 @@ def compare_files(phase, reference, candidate, same):
     return out, count
 
 
-def pinned(reference, pins):
+def pinned(reference):
     """(acceptance record, manifest) of an accepted reference. pins: lines `case precision sha256-of-acceptance.json`; everything else hangs on that sum"""
+    pins = Path(__file__).resolve().with_name("accepted.tsv")
+    if pins.is_symlink():
+        raise digest.Bad("accepted.tsv is a link")
     text = (reference / "acceptance.json").read_bytes()
     record = json.loads(text)
     rows = [line.split() for line in pins.read_text().splitlines() if line.strip() and not line.startswith("#")]
+    if any(len(row) != 3 for row in rows):
+        raise digest.Bad("bad pin list")
     held = [row[2] for row in rows if row[:2] == [record["case"], record["precision"]]]
-    if held != [digest.plain(reference / "acceptance.json")["content_sha256"]]:
+    if held != [hashlib.sha256(text).hexdigest()]:
         raise digest.Bad(f"{record['case']} {record['precision']}: this reference is not the one pinned in {pins.name}")
+    if "mpas.json.gz" not in record["files"]:
+        raise digest.Bad("manifest is not pinned")
     for name, value in record["files"].items():
         if digest.plain(reference / name)["content_sha256"] != value:
             raise digest.Bad(f"{name} is not the accepted file")
@@ -349,9 +413,10 @@ def pinned(reference, pins):
     return record, manifest
 
 
-def precision_of(exe_dir, env):
+def precision_of(exe_dir, env, ranks=1):
     """dbl or sgl, as the executable says it"""
-    text = subprocess.run([str(exe_dir / "cppmpas"), "device"], env=env, capture_output=True, text=True, timeout=60, check=True).stdout
+    exe = "cppmpas" if ranks == 1 else "cppmpas_mpi"
+    text = subprocess.run([str(exe_dir / exe), "device"], env=env, capture_output=True, text=True, timeout=60, check=True).stdout
     return {"float64": "dbl", "float32": "sgl"}[re.search(r"^precision (\w+)$", text, re.M)[1]]
 
 
@@ -367,46 +432,56 @@ def regress(trial, record, manifest, port, work, listing):
         raise digest.Bad("the manifest has other phases than the case")
     if port["preload_sha256"] != record["preload_sha256"]:
         return "INPUTS_DIFFER", ["another preload library"]
-    now = inputs_of(trial, plan, models, listing)
+    if plan != record["plan"] or {p.name: digest.plain(p)["content_sha256"] for p in port["rrtmg"].iterdir()} != record["rrtmg"]:
+        return "INPUTS_DIFFER", ["another plan or RRTMG tables"]
+    now = {}
+    for phase in models:
+        current = now[phase] = {}
+        for name in listing[phase]:
+            path = trial / phase / name
+            want = record["inputs"].get(phase, {}).get(name, "")
+            if want.startswith("trial:"):
+                if path.is_symlink() and path.resolve() == (trial / want[6:]).resolve():
+                    current[name] = want
+            else:
+                with path.open("rb") as source:
+                    current[name] = hashlib.file_digest(source, "sha256").hexdigest()
     found = [f"{phase}/{name}: {record['inputs'].get(phase, {}).get(name)} | {now.get(phase, {}).get(name)}" for phase in {*now, *record["inputs"]}
              for name in sorted({*now.get(phase, {}), *record["inputs"].get(phase, {})}) if now.get(phase, {}).get(name) != record["inputs"].get(phase, {}).get(name)]
     if found:
         return "INPUTS_DIFFER", found
-    known = ancestors(trial, plan)
-    listed = [item for phase in inputs for item in entries(phase, written(trial / phase, listing[phase]), known)]
-    found = digest.compare(manifest, digest.manifest(plan["case"], precision, ranks, listed), inputs)
+    known = audit.parents(trial, plan)
+    found = [line for phase in inputs for line in audit.compare(manifest, phase, written(trial / phase, listing[phase]), known)]
     if found:
         return "INPUTS_DIFFER", found
+    if (says := program(port, ranks, work)) != {"precision": precision, "pending_runs": False}:
+        raise Failed("INCOMPLETE", f"not the normal build of {precision}: {says}")
     replace = {}
     for phase in models:
         files, lines = run_phase(port, plan, phase, trial / phase, listing[phase], work, replace if phase == "restart" else None)
         lines += check_inventory(files, expected(trial / phase, plan, phase), plan, phase, (trial / phase / "streams.atmosphere").read_text())
-        items = entries(phase, files, known)
-        if any(name.endswith(".nc") for name in files):
-            lines += digest.compare(manifest, digest.manifest(plan["case"], precision, ranks, items), [phase])
-        else:
-            lines.append(f"{phase}: no NetCDF file")
+        lines += audit.compare(manifest, phase, files, known)
         if lines:
             return "DIFFERENT", lines
-        listed += items
         if phase == "forecast" and plan.get("restart_run"):
             name = plan["restart_run"]["input_restart"]
-            replace[name], known[digest.random_id(files[name])] = files[name], f"forecast/{name}"
-    found = digest.compare(manifest, digest.manifest(plan["case"], precision, ranks, listed))
-    return ("DIFFERENT", found) if found else ("SAME", [])
+            replace[name] = files[name]
+            if key := audit.identifier(files[name]):
+                known[key] = f"forecast/{name}"
+    return "SAME", []
 
 
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     cli.add_argument("mode", choices=("regress",))
-    for name in ("reference", "pins", "trial", "exe-dir", "rrtmg", "preload", "work"):
+    for name in ("reference", "trial", "exe-dir", "rrtmg", "preload", "work"):
         cli.add_argument(f"--{name}", type=lambda p: Path(p).resolve(), required=True)
     cli.add_argument("--timeout", type=int, default=7200)
     args = cli.parse_args(argv)
-    record, manifest = pinned(args.reference, args.pins)
+    record, manifest = pinned(args.reference)
     mpi = lambda ranks: [] if ranks == 1 else ["mpiexec", "--allow-run-as-root", "--oversubscribe", "-n", str(ranks)]
     env = lambda ranks: {**os.environ, "LD_PRELOAD": str(args.preload), "OMPI_MCA_pml": "ob1", "OMPI_MCA_btl": "self,sm" if ranks > 1 else "self"}
-    port = {"exe_dir": args.exe_dir, "rrtmg": args.rrtmg, "launcher": mpi, "deadline": time.time() + args.timeout, "precision": precision_of(args.exe_dir, env(1)),
+    port = {"exe_dir": args.exe_dir, "rrtmg": args.rrtmg, "launcher": mpi, "deadline": time.time() + args.timeout, "precision": precision_of(args.exe_dir, env(manifest["ranks"]), manifest["ranks"]),
             "env": env, "preload_sha256": digest.plain(args.preload)["content_sha256"]}
     if args.work.exists():
         raise digest.Bad(f"{args.work} exists: a result must be this run's")
@@ -418,7 +493,8 @@ def main(argv=None):
         verdict, lines = error.verdict, [error.reason]
     print(*lines[:200], f"{verdict} {manifest['case']} {manifest['precision']} {manifest['sha256']}", sep="\n")
     if verdict != "SAME":  # CPPWRF's term: MPAS runs again for this case, with the files of both sides kept
-        print(f"To see both sides: in cppmpas-data, REPLAY={args.reference} ci/pair/submit.sh NAME CPPMPAS_REPOSITORY COMMIT OUT {manifest['case']}")
+        print(f"REPLAY={args.reference} bash ci/pair/submit.sh NAME CPPMPAS_REPOSITORY COMMIT OUT --vendor GenuineIntel "
+              f"--flavours {'double' if manifest['precision'] == 'dbl' else 'single'} {manifest['case']}")
     return 0 if verdict == "SAME" else 1
 
 
