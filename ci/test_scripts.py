@@ -106,7 +106,7 @@ several = Path.cwd().name.endswith("4")
 wrong = os.environ.get("WRONG", "")  # both programs do the same wrong thing
 files = inventory.states("x1.2562", FLAVOUR, 900 if wrong == "time" else 1800, steps(), CP)
 if mpas:
-    Path("log.atmosphere.0000.out").write_text(" Timing for integration step: 1.0 s\\n" * steps())
+    Path("log.atmosphere.0000.out").write_text(" Timing for integration step: 0.1200E+03 s\\n" * steps())
 for step, (file, table) in enumerate(files.items()):
     stamp = file[6:-3].replace(".", ":")
     if wrong == "xtime" and step == 1:
@@ -475,6 +475,7 @@ class Scripts(unittest.TestCase):
         self.assertEqual((self.path / "results" / "KEPT").read_text(), "")
         for ranks, steps in ((1, 1), (4, 2)):
             record = json.loads((self.path / "results" / "x480" / f"double{ranks}.json").read_text())
+            self.assertEqual(record["mpas"]["step_seconds"], [120.0] * steps)
             self.assertEqual((record["steps"], len(record["files"]), record["different"]), (steps, steps + 1, 0))
         files = {x.split()[0] for x in (self.path / "results" / "x480" / "digests.txt").read_text().splitlines()}
         self.assertEqual(files, {"init_double/x1.2562.init.nc", *(f"double{r}/{c}{state(n)}" for r, k in ((1, 2), (4, 3)) for n in range(k) for c in ("", "cppmpas/"))})
@@ -656,6 +657,8 @@ class Scripts(unittest.TestCase):
         def cut(process, seen):
             seen(f"single4 {state(0)}: the same")
             process.kill()
+            process.wait()
+            self.assertIn(f"single4 {state(0)}: the same", (self.path / "out").read_text())
             self.assertFalse((self.path / "results" / "x480s" / "single4.json").exists())
         self.large_session("x480pa", meanwhile=cut, PACE="0.05")
         done = self.again()
@@ -1018,6 +1021,7 @@ exit 0
         for command in ("x480", "x480 again"):
             self.assertEqual(self.shell(f"bash run.sh {command}").returncode, 3)
         self.assertFalse((self.path / "dockers" / "killed").exists())
+        self.assertEqual(self.shell("bash run.sh limit 30").returncode, 1)
         self.until((self.path / "dockers" / name / "code").exists, 20)
         self.shell(f"rm -r {self.path / 'lock'}")  # as the refusal says
         self.assertEqual(self.shell("bash run.sh x480 again").returncode, 0)
@@ -1060,6 +1064,210 @@ exit 0
         self.assertTrue((self.path / "dockers" / "another").is_dir())
         self.assertFalse((self.path / "lock").exists())
 
+    def complete(self):
+        """Small results with the real names, shapes and times, without running a program."""
+        sys.path.insert(0, str(CI / "large"))
+        self.addCleanup(sys.path.remove, str(CI / "large"))
+        import large
+        import inventory as inv
+        name, label = "x480d90", "double1"
+        results = self.path / "results"
+        part = results / name
+        (part / "digests").mkdir(parents=True)
+        files = inv.names_of(name, "double", 1)
+        row = dict(seconds=4, peak_gib=1, ranks_with_library=1, between_files=[1] * 3)
+        record = dict(part=name, run=label, steps=3, files=dict.fromkeys(files, True), status="same", different=0, problems=[], errors=[],
+                      mpas=dict(row, step_seconds=[1] * 3), cppmpas=row)
+        (part / "double1.json").write_text(json.dumps(record))
+        (part / "init_double.json").write_text(json.dumps(dict(row, ranks=1, between_files=[])))
+        for program, prefix in (("mpas_double1", "double1/"), ("cppmpas_double1", "double1/cppmpas/"), ("init_double", "init_double/")):
+            want = files if program != "init_double" else {"x1.2562.init.nc": inv.initial("x1.2562", "double")}
+            text = "".join(f"{prefix}{file} {v} {kind} {shape} {digest or 'a' * 64}\n"
+                           for file, fields in want.items() for v, (kind, shape, digest) in fields.items())
+            (part / "digests" / f"{program}.txt").write_text(text)
+            (part / f"{program}.log").write_text("program log\n")
+        (part / "table.txt").write_text(large.table([record]) + "\n")
+        (part / "session.log").write_text("part log\n")
+        bad, line = large.verdict(name, part)
+        self.assertFalse(bad, bad)
+        last = f"ALL OF {name}: 1 of 1 parts with every file the same, COMPLETE"
+        (results / "verdicts.txt").write_text(f"{line}\n{last}\n")
+        (results / "KEPT").touch()
+        for log in ("container.log", "run.log", "session.log"):
+            (results / log).write_text(f"12:00:00 {last}\n")
+        (results / "STATUS").write_text(f"2026-12-29T12:00:00Z {name} ended with 0; limit 1798526745 2026-12-29T06:45:45Z; session {name} ended with 0; {last}\n")
+        (self.path / "SOURCE").write_text("CPPMPAS " + "a" * 40 + "\ncppmpas-data " + "b" * 40 + "\n")
+        shutil.copy(self.path / "SOURCE", results)
+        return part
+
+    def test_large_records(self):
+        part = self.complete()
+        import inventory as inv
+        path = part / "double1.json"
+        original = json.loads(path.read_text())
+        for key, value in (("steps", 1), ("different", 1), ("errors", ["lost"]), ("problems", ["wrong"]),
+                           ("mpas", {"step_seconds": []}), ("cppmpas", {"seconds": -1}), ("mpas", {"between_files": [1]}),
+                           ("cppmpas", {"peak_gib": None}), ("mpas", {"ranks_with_library": None})):
+            row = copy.deepcopy(original)
+            if isinstance(value, dict):
+                row[key].update(value)
+            else:
+                row[key] = value
+            path.write_text(json.dumps(row))
+            self.assertTrue(inv.pair(part.name, "double1", part)[0], (key, value))
+        path.write_text(json.dumps(original))
+        (part / "table.txt").write_text("wrong\n")
+        self.assertTrue(inv.judge(part.name, part)[0])
+
+    def test_large_durable(self):
+        sys.path.insert(0, str(CI / "large"))
+        self.addCleanup(sys.path.remove, str(CI / "large"))
+        import digests
+        out = self.path / "piece"
+        events = []
+        def sync(fd):
+            events.append((os.path.isdir(fd), out.exists()))
+        with mock.patch.object(os, "fsync", sync):
+            digests.write(self.path, out, [])
+        self.assertEqual(events, [(False, False), (True, True)])
+
+    def test_large_deletion(self):
+        part = self.complete()
+        import large
+        run = self.path / "double1"
+        run.mkdir()
+        state_file = run / state(0)
+        state_file.touch()
+        with mock.patch.object(os, "fsync", side_effect=OSError("cannot sync")):
+            with self.assertRaises(OSError):
+                large.together(self.path, part.name, "double1", part)
+        self.assertTrue(state_file.exists())
+        large.together(self.path, part.name, "double1", part)
+        self.assertFalse(state_file.exists())
+        self.assertIn("evidence verified on disk", (part / "session.log").read_text())
+
+    def test_large_combined(self):
+        part = self.complete()
+        import large
+        path = part / "digests.txt"
+        before = path.read_bytes()
+        path.unlink()
+        block = part / "digests.txt.new"
+        block.mkdir()
+        self.assertIn("no digests.txt", large.verdict(part.name, part)[0])
+        block.rmdir()
+        work = self.path / "work"
+        run = work / part.name / "double1"
+        run.mkdir(parents=True)
+        for program in ("mpas", "cppmpas"):
+            (run / f"{program}_double1.done.json").touch()
+        with mock.patch.object(large, "TOP", [work, part.parent]):
+            self.assertEqual(large.again(part.name, work, part.parent), 0)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_large_submission(self):
+        """The dispatch and the search for its run both use this data revision."""
+        for name, script in {
+                "git": 'case "${!#}" in HEAD) echo "$DATA" ;; *) echo "$CODE" ;; esac',
+                "gh": 'echo "$*" >> requests; if [ "$2" = list ]; then echo 123; fi',
+                "sleep": 'exit 0'}.items():
+            path = self.path / name
+            path.write_text("#!/bin/bash\n" + script)
+            path.chmod(0o755)
+        data = "b" * 40
+        env = dict(os.environ, DATA=data, CODE="a" * 40, PATH=f"{self.path}:{os.environ['PATH']}", TMPDIR=str(self.path))
+        subprocess.run(["bash", CI / "large/submit.sh", "x480p", ".", "main"], cwd=self.path, env=env, check=True, capture_output=True)
+        dispatch, search = (self.path / "requests").read_text().splitlines()
+        self.assertIn(f"data_commit={data}", dispatch)
+        self.assertIn(f'.headSha == "{data}"', search)
+
+    def test_large_receipt(self):
+        part = self.complete()
+        import inventory as inv
+        results = part.parent
+        def check():
+            inv.receipt(part.name, results, self.path / "SOURCE")
+        check()
+        for name in ("SOURCE", "KEPT", "STATUS", "verdicts.txt", "session.log", "run.log", "container.log", "x480d90/session.log", "x480d90/table.txt"):
+            path = results / name
+            text = path.read_text()
+            path.unlink()
+            with self.assertRaises((SystemExit, OSError), msg=name):
+                check()
+            path.write_text("wrong\n")
+            if name in ("SOURCE", "KEPT", "STATUS", "verdicts.txt", "session.log", "x480d90/table.txt"):
+                with self.assertRaises(SystemExit, msg=name):
+                    check()
+            path.write_text(text)
+        with self.assertRaises(SystemExit):
+            inv.receipt("x480pa", results, self.path / "SOURCE")
+
+    def test_large_first10(self):
+        """On the collector, a short provider window or a missing rank stops admission."""
+        kit, data = self.path / "kit", "a" * 40
+        (kit / "evidence").mkdir(parents=True)
+        (kit / "evidence/workflow.txt").write_text(f"headSha {data}\n")
+        (kit / "SOURCE").write_text(f"CPPMPAS f5b29137b95126535afb9a04baee1d2a5d3a34df\ncppmpas-data {data}\n")
+        shutil.copy(kit / "SOURCE", kit / "evidence")
+        (kit / "docker-static.tgz").write_text("sample")
+        (kit / "LIBRARIES").write_text("".join(f"{'a' * 64}  libmvec_{f}.so\n" for f in ("double", "single")))
+        for script in ("admit.sh", "first10.sh"):
+            shutil.copy(CI / "large" / script, self.path)
+        (self.path / "df").write_text("#!/bin/sh\necho 999999999999\n")
+        (self.path / "ssh").write_text("""#!/bin/bash
+case "${!#}" in
+    'cat kit/docker-static.tgz') cat kit/docker-static.tgz ;;
+    *NO_STOP=1*) test -f before || exit 1; touch started ;;
+    *) cat >/dev/null ;;
+esac
+""")
+        for name in ("ssh", "df"):
+            (self.path / name).chmod(0o755)
+        (self.path / "fetch.sh").write_text("""#!/bin/bash
+mkdir -p "$3/results/x30cp"
+touch "$3/results/MANIFEST"
+if [ ! -e started ]; then touch before; exit 0; fi
+echo "T $4 running; limit 1" > "$3/results/STATUS"
+while read -r sum lib; do echo "$lib is loaded, SHA-256 $sum"; done < kit/LIBRARIES > "$3/results/session.log"
+for f in $RANKS; do echo "init_$f: 1 ranks, each with libmvec_$f.so"; done > "$3/results/x30cp/session.log"
+echo "RECEIVED: 4 files, T $4 running;"
+""")
+        def run(dest, seconds, ranks):
+            now = int(time.time())
+            return subprocess.run(["bash", "first10.sh", "x442b", "machine", "kit", dest, data, str(now), str(now + seconds)],
+                                  cwd=self.path, env={**os.environ, "RANKS": ranks, "PATH": f"{self.path}:{os.environ['PATH']}"},
+                                  text=True, capture_output=True, timeout=5)
+        self.assertIn("STOP set the provider", run("short", 20000, "single").stdout)
+        self.assertFalse((self.path / "started").exists())
+        stopped = run("missing", 22000, "single").stdout
+        self.assertIn("STOP", stopped)
+        self.assertIn("fetch.sh mirror machine missing x442b kit/SOURCE", stopped)
+        (self.path / "started").unlink()
+        done = run("both", 22000, "double single")
+        self.assertIn("GO x442b", done.stdout, done.stdout + done.stderr)
+
+    def test_large_save(self):
+        """A failed rehearsal copy must fail the step before cleanup."""
+        home = self.path / "machine"
+        (home / "results").mkdir(parents=True)
+        (home / "results/STATUS").write_text("ended")
+        (self.path / "results").mkdir()
+        (home / "cp").write_text("#!/bin/sh\nexit 1\n")
+        (home / "cp").chmod(0o755)
+        done = subprocess.run(["bash", CI / "large/save.sh", "case", "0", "0"], cwd=home, capture_output=True, text=True,
+                              env={**os.environ, "LOCK": str(home / "lock"), "PATH": f"{home}:{os.environ['PATH']}"})
+        self.assertEqual((done.returncode, "could not be copied" in done.stdout), (1, True))
+        self.assertTrue((home / "results/STATUS").is_file())
+
+    def test_large_source_copy(self):
+        machine = self.machine()
+        cp = machine / "bin/cp"
+        cp.write_text("#!/bin/sh\nexit 1\n")
+        cp.chmod(0o755)
+        done = self.shell("bash run.sh x480")
+        self.assertEqual((done.returncode, "SOURCE cannot be copied" in self.status()), (4, True), done.stdout)
+        self.assertFalse((machine / "kit").exists())
+
     def test_large_fetch(self):
         """fetch.sh against a stand-in for ssh: before the start, through an outage, a cut transfer, the kept files; the last good copy stays."""
         machine, away = self.machine(), self.path / "away"
@@ -1067,7 +1275,9 @@ exit 0
         (machine / "bin" / "ssh_here").write_text(f"""#!/bin/bash
 [ ! -e {away} ] || exit 255
 [ ! -e {self.path}/nosum ] || [[ "$2" != *" sum "* ]] || exit 255
-cd {self.path}; [ ! -e {self.path}/flip ] || {{ bash -c "$2" | sed s/twotwo/twoTwo/; exit 0; }}
+cd {self.path}
+if [ -e stale ] && [[ "$2" == *" manifest" ]]; then echo stale; exit 0; fi
+[ ! -e {self.path}/flip ] || {{ bash -c "$2" | sed s/twotwo/twoTwo/; exit 0; }}
 [ ! -e {self.path}/cut ] || {{ bash -c "$2" | head -c 5000; exit 0; }}
 exec bash -c "$2"
 """)
@@ -1081,34 +1291,64 @@ exec {shutil.which('cp')} "$@"
 [ ! -e {self.path}/stuck ] || [[ "$1" != *.incoming ]] || exit 1
 exec {shutil.which('mv')} "$@"
 """)
-        for name in ("sudo", "ssh_here", "cp", "mv"):
+        (machine / "bin/rm").write_text(f"""#!/bin/bash
+[ ! -e {self.path}/sticky ] || [[ "$2" != *state.*.nc ]] || exit 1
+exec {shutil.which('rm')} "$@"
+""")
+        for name in ("sudo", "ssh_here", "cp", "mv", "rm"):
             (machine / "bin" / name).chmod(0o755)
         here = self.path / "here"
-        fetch = lambda what, *more: self.shell(f"bash {CI / 'large' / 'fetch.sh'} {what} machine {here} {' '.join(more)}", SSH="ssh_here", EVERY="1", AGAIN="1")
+        def fetch(what, run="x480 SOURCE"):
+            return self.shell(f"bash {CI / 'large/fetch.sh'} {what} machine {here} {run}", SSH="ssh_here", EVERY="0.1", AGAIN="0.1")
         done = fetch("once")
         self.assertEqual((done.returncode, "no session yet" in done.stdout), (0, True), done.stdout + done.stderr)
         results, run = machine / "results", machine / "work" / "x480s" / "single4"
         (run / "cppmpas").mkdir(parents=True)
         results.mkdir()
+        shutil.copy(machine / "SOURCE", results)
+        (results / "run.log").write_text("log")
         (results / "a").write_text("one")
-        (results / "STATUS").write_text("x480 running; limit 1\n")
+        (results / "STATUS").write_text("T x480 running; limit 1 UTC\n")
         self.assertEqual(fetch("once").returncode, 0)
+        memory = results / "memory.log"
+        memory.write_text("12:00:00 1024\n")
+        self.assertNotIn("WARNING", fetch("once").stdout)
+        with self.subTest("stale running status"):
+            done = fetch("once")
+            self.assertEqual(done.returncode, 0)
+            self.assertIn("WARNING", done.stdout)
+            self.assertIn("memory.log", done.stdout)
+        memory.write_text(memory.read_text() + "12:00:10 1024\n")
+        self.assertNotIn("WARNING", fetch("once").stdout)
         (results / "a").write_text("two" * 9000)
-        for trouble in (away, self.path / "cut", self.path / "flip", self.path / "lose", self.path / "stuck"):
+        for trouble in (away, self.path / "cut", self.path / "flip", self.path / "stuck"):
             trouble.touch()
             done = fetch("once")
             self.assertEqual((done.returncode, (here / "results" / "a").read_text()), (1, "one"), done.stdout)
             trouble.unlink()
         (self.path / "late").touch()  # the end comes during the copy: the copy does not say so, the next one does
         self.assertEqual(fetch("once").returncode, 0)
-        self.assertEqual((here / "results" / "STATUS").read_text(), "x480 running; limit 1\n")
+        self.assertEqual((here / "results" / "STATUS").read_text(), "T x480 running; limit 1 UTC\n")
         (self.path / "late").unlink()
-        (results / "STATUS").write_text("T x480 ended with 0; limit 1\n")  # but there is no evidence at all
+        (results / "STATUS").write_text("T x480 ended with 0; limit 1 UTC\n")  # but there is no evidence at all
         done = fetch("once")
-        self.assertEqual((done.returncode, "DO NOT DELETE" in done.stdout, (here / "results" / "STATUS").read_text()), (1, True, "x480 running; limit 1\n"), done.stdout)
+        self.assertEqual((done.returncode, "DO NOT DELETE" in done.stdout, (here / "results" / "STATUS").read_text()), (1, True, "T x480 running; limit 1 UTC\n"), done.stdout)
+        with self.subTest("refused evidence survives the next outage"):
+            away.touch()
+            self.assertEqual(fetch("once").returncode, 1)
+            away.unlink()
+            self.assertTrue((here / "refused/run.log").is_file())
+            self.assertEqual((here / "refused/run.log").read_text(), "log")
+            self.assertEqual((here / "refused/STATUS").read_bytes(), (results / "STATUS").read_bytes())
+            self.assertIn(" running;", (here / "results/STATUS").read_text())
+        (results / "STATUS").write_text("T x480 ended with 8; limit 1 UTC; killed\n")
+        for trouble in ("lose", "stale", "stuck"):
+            (self.path / trouble).touch()
+            done = fetch("once")
+            self.assertEqual((done.returncode, (here / "results/a").read_text()), (1, "two" * 9000), trouble)
+            (self.path / trouble).unlink()
         away.touch()
-        threading.Timer(3, away.unlink).start()
-        (results / "STATUS").write_text("T x480 ended with 1; limit 1\n")
+        threading.Timer(0.5, away.unlink).start()
         (results / "KEPT").write_text("0.01 GiB x480s/single4\n")
         done = fetch("mirror")
         self.assertEqual((done.returncode, "NOT RECEIVED" in done.stdout, "ARE KEPT THERE" in done.stdout), (0, True, True), done.stdout + done.stderr)
@@ -1117,13 +1357,22 @@ exec {shutil.which('mv')} "$@"
             path.write_bytes(os.urandom(20000))
         (run / "x1.2562.init.nc").symlink_to("/work/nowhere")
         (self.path / "cut").touch()
-        threading.Timer(4, (self.path / "cut").unlink).start()
+        threading.Timer(0.5, (self.path / "cut").unlink).start()
         done = fetch("kept", "x480s/single4")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         for name in (state(0), f"cppmpas/{state(0)}"):
             self.assertEqual((here / "work" / "x480s" / "single4" / name).read_bytes(), (run / name).read_bytes())
         (here / "work" / "x480s" / "single4" / state(0)).write_bytes(b"x" * 20000)  # of an earlier machine, or damaged
+        (self.path / "sticky").touch()
         done = fetch("kept", "x480s/single4")
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertNotIn(f"single4/{state(0)}: 20000 bytes", done.stdout)
+        (self.path / "sticky").unlink()
+        done = fetch("kept", "x480s/single4")
+        self.assertEqual(done.stdout.count("SHA-256 right"), 2)
+        for path in (run / state(0), run / "cppmpas" / state(0)):
+            sha = hashlib.sha256(path.read_bytes()).hexdigest()
+            self.assertIn(f"{path.relative_to(machine / 'work')}: 20000 bytes, remote {sha} local {sha}", done.stdout)
         self.assertEqual((done.returncode, "has other bytes" in done.stdout), (0, True), done.stdout + done.stderr)
         self.assertEqual((here / "work" / "x480s" / "single4" / state(0)).read_bytes(), (run / state(0)).read_bytes())
         (self.path / "nosum").touch()  # what cannot be checked now is neither right nor deleted
@@ -1131,6 +1380,14 @@ exec {shutil.which('mv')} "$@"
         self.assertEqual((done.returncode, "right" in done.stdout), (1, False))
         self.assertTrue((here / "work" / "x480s" / "single4" / state(0)).is_file())
         self.assertEqual(list(machine.glob("snapshot.*[!h]")), [])
+        # A terminal success must have its own complete receipt, even with valid checksums.
+        shutil.rmtree(results)
+        self.complete().parent.rename(results)
+        done = fetch("once", "x480d90 ../SOURCE")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        (results / "SOURCE").unlink()
+        self.assertEqual(fetch("once", "x480d90 ../SOURCE").returncode, 1)
+        self.assertEqual((here / "results/SOURCE").read_bytes(), (self.path / "SOURCE").read_bytes())
 
     def test_too_late(self):
         log = self.path / "log"

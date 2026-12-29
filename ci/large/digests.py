@@ -47,13 +47,27 @@ def write(root, out, files):
     out = Path(out)
     if bad and out.exists():
         return bad
-    new = out.with_name(out.name + ".new")
-    with new.open("w") as f:
-        f.write("".join(text))
-        f.flush()
-        os.fsync(f.fileno())
-    new.rename(out)
+    publish(out, "".join(text))
     return bad
+
+
+def publish(path, text):
+    """A small file whole or not at all, and on the disk when this returns."""
+    new = path.with_name(path.name + ".new")
+    with new.open("w") as out:
+        out.write(text)
+        out.flush()
+        os.fsync(out.fileno())
+    new.rename(path)
+    sync_directory(path.parent)
+
+
+def sync_directory(path):
+    directory = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 
 def read(paths):

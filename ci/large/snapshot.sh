@@ -7,7 +7,11 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 inside() { [[ "$1" != /* && "$1" != *..* && "$1" == *state.*.nc ]] || { echo "Not a state file: $1" >&2; exit 2; }; }
+manifest() {
+    LC_ALL=C find . -type f ! -name MANIFEST ! -name '*.new' -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum
+}
 case ${1:-} in
+    manifest) cd "${2:-$here/results}"; manifest ;;
     kept) cd "$here/work" && find "${2:-.}" -name 'state.*.nc' -type f -printf '%s %P\n' | sed "s| | ${2:+$2/}|" | sort -k 2 ;;
     sum) inside "$2"; cd "$here/work" && sha256sum < "$2" | cut -d' ' -f1 ;;
     file) inside "$2"; exec cat "$here/work/$2" ;;
@@ -29,7 +33,8 @@ case ${1:-} in
             sleep 1
         done
         cd "$copy/results"
-        find . -type f ! -name MANIFEST ! -name '*.new' -print0 | sort -z | xargs -0 -r sha256sum > ../MANIFEST
+        find . -name '*.new' -type f -delete
+        manifest > ../MANIFEST
         mv ../MANIFEST MANIFEST
         tar -cf - . ;;
     *) exit 2 ;;

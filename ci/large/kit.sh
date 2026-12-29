@@ -29,7 +29,7 @@ mkdir "$kit" "$kit"/{inputs,rrtmg,mpas,cppmpas,repo} "$work"  # both must be new
 git -C "$root" archive HEAD ci | tar -xf - -C "$kit/repo"
 git -C "$root" rev-parse HEAD > "$kit/repo/COMMIT"
 echo "$commit" > "$kit/cppmpas/COMMIT"
-bash "$root/ci/large/source.sh" "$work/src" "$commit" "$bundle" "$bundle_sha"  # first: it needs no download but main
+bash "$root/ci/large/source.sh" "$work/src" "$commit" "$bundle" "$bundle_sha" 2>&1 | tee "$work/bundle.log"
 [[ -z "$bundle" ]] || cp "$bundle" "$out/cppmpas.bundle"
 
 # inputs: pinned in ci/upstream.sha256; a mesh that the `inputs` release does not have yet comes from its source in ci/upstream.tsv
@@ -50,10 +50,12 @@ recipe=$(cd "$root" && {
     grep -E '  (mpas-v8|mmm-physics|ugwp-|mpas-data-)[^ ]*\.tar\.gz$' ci/upstream.sha256
 } | sha256sum | cut -d' ' -f1)  # as ci/host.sh
 for flavour in double single; do
+    echo "MPAS mpas-8.4.2-$flavour-$recipe.tar.zst"
     gh release download mpas-build --repo "$data" --pattern "mpas-8.4.2-$flavour-$recipe.tar.zst" --dir "$work"
     zstd -q -dc "$work/mpas-8.4.2-$flavour-$recipe.tar.zst" | tar -xf - -C "$work"
     mv "$work/build" "$kit/mpas/$flavour"
     (cd "$kit/mpas/$flavour" && sha256sum --quiet -c SHA256SUMS)
+    echo "MPAS $flavour verified"
 done
 
 bash "$work/src/ci/data.sh" fetch common "$work/common" > /dev/null
@@ -67,7 +69,7 @@ in_image bash -euo pipefail -c '
     cp /build/b/cppmpas /build/b/cppmpas_mpi /kit/cppmpas/double/
     cp /build/b/cppmpas_fp32 /kit/cppmpas/single/cppmpas
     cp /build/b/cppmpas_fp32_mpi /kit/cppmpas/single/cppmpas_mpi
-    python3 /kit/repo/ci/large/large.py preload /kit'
+    python3 /kit/repo/ci/large/large.py preload /kit | tee /build/preload.log'
 for mesh in $meshes; do
     in_image python3 /kit/repo/ci/large/large.py partition "/kit/inputs/$mesh.static.nc" "$ranks" "/kit/inputs/$mesh.graph.info.part.$ranks"
 done
@@ -75,16 +77,24 @@ case $session in
     x442|x480p)  # convection_permitting: the tables of the Thompson scheme, made as ci/ref.py makes them; they must be the published references'
         in_image bash -euo pipefail -c '
             ulimit -s unlimited
-            pids=()
+            declare -A pids
             for flavour in double single; do
                 mkdir -p "/kit/thompson/$flavour" "/build/thompson/$flavour"
                 (cd "/build/thompson/$flavour" && LD_PRELOAD=/kit/libmvec_$flavour.so "/kit/mpas/$flavour/bin/build_tables" > build_tables.log 2>&1) &
-                pids+=($!)
+                pids[$flavour]=$!
             done
-            for pid in "${pids[@]}"; do wait "$pid"; done  # each must end with 0
+            failed=0
+            for flavour in double single; do
+                code=0
+                wait "${pids[$flavour]}" || code=$?
+                echo "$flavour exit $code" | tee -a /build/producers.log
+                if [ "$code" != 0 ]; then failed=1; fi
+            done
+            [ "$failed" = 0 ]
             for flavour in double single; do mv "/build/thompson/$flavour"/MP_THOMPSON_*.DBL "/kit/thompson/$flavour/"; done
-            cd /kit/thompson && sha256sum --strict -c /kit/repo/ci/large/thompson.sha256' ;;
+            cd /kit/thompson && sha256sum --strict -c /kit/repo/ci/large/thompson.sha256 | tee /build/thompson.log' ;;
 esac
+(cd "$kit" && sha256sum libmvec_*.so) > "$out/LIBRARIES"
 docker save cppmpas-large > "$kit/image.tar"
 cp "$root/ci/large/run.sh" "$root/ci/large/snapshot.sh" "$out/"
 in_image chown -R "$(id -u):$(id -g)" /kit /build  # the container wrote as root
@@ -101,7 +111,7 @@ else
     printf 'CPPMPAS %s\non main of https://github.com/Xassemblianist/CPPMPAS\n' "$commit" > SOURCE
 fi
 printf 'cppmpas-data %s\n' "$(cat "$kit/repo/COMMIT")" >> SOURCE
-sha256sum "large-$session.tar.zst.part"* docker-static.tgz run.sh snapshot.sh SOURCE "${sources[@]}" > SHA256SUMS
+sha256sum "large-$session.tar.zst.part"* docker-static.tgz run.sh snapshot.sh SOURCE LIBRARIES "${sources[@]}" > SHA256SUMS
 ls -l
 cat SHA256SUMS
 echo "The kit is every file of $out. The directories $kit and $work can be deleted."

@@ -23,3 +23,4 @@ elif ! git -C "$dir" merge-base --is-ancestor "$commit" HEAD 2> /dev/null; then
 fi
 git -C "$dir" checkout --quiet --detach "$commit"
 [[ "$(git -C "$dir" rev-parse HEAD)" == "$commit" ]]
+echo "Checked out CPPMPAS $commit"

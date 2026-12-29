@@ -148,6 +148,9 @@ itself writes in pieces of less than 2 GiB (`smiol.c:2650, 2824`).
 
 ## Commands
 
+Run `submit.sh` from the reviewed data checkout after its commit reaches main. The workflow checks the requested revision against its own revision and the checkout.
+The preparation logs and revision record are under `evidence/` in the artifact.
+
 First the rehearsal, which makes the 480-km kit and runs `run.sh` on a GitHub runner, then the kits. In this repository, with `$CPPMPAS` a local clone or worktree that has the commit:
 
 ```bash
@@ -175,13 +178,44 @@ gh workflow run static.yml -R Xassemblianist/cppmpas-data --ref main
 gh run view <run> -R Xassemblianist/cppmpas-data --log | grep -oE '[0-9a-f]{64}  x1\.2621442_static\.tar\.gz' | sort -u >> ci/upstream.sha256    # one line; then commit it
 ```
 
+### First ten minutes of x442a or x442b
+
+Before renting, inspect the rehearsal and production artifacts, check both source commits and run
+`(cd kit-x442 && sha256sum --strict -c SHA256SUMS)`. Keep this approved directory in place until collection ends.
+Use a separate new destination for each session. Reserve 127 or 511 GiB for all retained states and logs.
+
+At rental start set the independent provider cutoff. Give the actual rental start and confirmed cutoff as epoch seconds.
+Allow 425 or 355 minutes **from launch**, plus the time before it. From the external collector run
+
+```bash
+bash ci/large/first10.sh x442a "$HOST" kit-x442 got-x442a "$DATA_COMMIT" "$START" "$END"
+```
+
+This starts the real session and the four-minute mirror. It expects AMD, Ubuntu 24.04 and cgroup v2.
+`GO` means initialization and collection were observed. See `first10.log`, `mirror.log` and `mirror.pid` in the destination.
+`STOP` can come after launch. Check the log, lock and remote status before acting. The timer stops the checks only.
+Test a twenty-minute outage separately during initialization with another way to watch the machine.
+
+Start collecting a mismatch as soon as it appears. While the session runs, give `fetch.sh kept` the mismatched `RUN` from `KEPT` to skip unfinished files. If more time is needed, extend the provider first, then use `run.sh limit` above.
+Wait for the mirror's terminal receipt, check the received manifest and verdict, and decide about every entry of `KEPT` before release.
+
+```bash
+bash ci/large/fetch.sh kept "$HOST" got-x442a "$RUN"  # omit "$RUN" after the session ends to collect all
+(cd got-x442a/results && sha256sum --strict -c MANIFEST)
+python3 ci/large/inventory.py x442a got-x442a/results kit-x442/SOURCE
+```
+
+The last command checks consistency. Read the exit code in `STATUS` for the scientific outcome. Interrupted runs may have only diagnostics.
+
+### Manual commands
+
 On the rented machine (Ubuntu 24.04, x86 with AVX2 and FMA). `$HOST` is `user@address`; an artifact needs a GitHub login, so it goes through this computer. `x30i` in place of `x15` for the other session:
 
 ```bash
 tar -C kit-x15 -cf - . | ssh "$HOST" 'mkdir -p kit && tar -xf - -C kit'
-bash ci/large/fetch.sh once "$HOST" got-x15      # BEFORE the start: this way of fetching works with this user and sudo
+bash ci/large/fetch.sh once "$HOST" got-x15 x15 kit-x15/SOURCE      # BEFORE the start: this way of fetching works with this user and sudo
 ssh -n "$HOST" 'cd kit && sudo env NO_STOP=1 nohup bash run.sh x15 >> nohup.log 2>&1 < /dev/null &'
-bash ci/large/fetch.sh mirror "$HOST" got-x15    # every 4 min until the session has ended; each copy is checked against its SHA-256, outages are waited out
+bash ci/large/fetch.sh mirror "$HOST" got-x15 x15 kit-x15/SOURCE    # every 4 min until the session has ended; each copy is checked against its SHA-256, outages are waited out
 bash ci/large/fetch.sh kept "$HOST" got-x15      # what a mismatch left, if anything (62 GiB for x15s, 149 for the FP64 pair of x30cp on 48 ranks)
 python3 ci/large/digests.py compare got-x30i/results/x30i/digests.txt "$AMD"    # after x30i; $AMD: the file AMD_30km.digests
 ```

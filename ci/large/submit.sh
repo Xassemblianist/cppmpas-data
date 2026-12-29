@@ -39,17 +39,19 @@ if [[ -n "${BUNDLE_ONLY:-}" ]]; then
     mv "$file" "$BUNDLE_ONLY"
     exit 0
 fi
+revision=$(git -C "$(dirname "$0")" rev-parse HEAD)
+echo "cppmpas-data $revision"
 if [[ -n "$sha" ]]; then
     name=$(basename "$file")
     gh release upload jobs "$file" --repo "$data"
 fi
 started=$(date -u +%FT%TZ)
-gh workflow run largekit.yml --repo "$data" -f session="$session" -f commit="$commit" -f bundle="$name" -f bundle_sha256="$sha"
+gh workflow run largekit.yml --repo "$data" --ref main -f data_commit="$revision" -f session="$session" -f commit="$commit" -f bundle="$name" -f bundle_sha256="$sha"
 run=''
 for _ in $(seq 30); do
     sleep 5
-    run=$(gh run list --repo "$data" --workflow largekit.yml --limit 20 --json databaseId,displayTitle,createdAt \
-        --jq "[.[] | select(.displayTitle == \"$session $commit\" and .createdAt >= \"$started\")][0].databaseId // empty")
+    run=$(gh run list --repo "$data" --workflow largekit.yml --limit 20 --json databaseId,displayTitle,createdAt,headSha \
+        --jq "[.[] | select(.headSha == \"$revision\" and .displayTitle == \"$session $commit\" and .createdAt >= \"$started\")][0].databaseId // empty")
     [[ -z "$run" ]] || break
 done
 [[ -n "$run" ]] || { echo "The run did not appear" >&2; exit 1; }

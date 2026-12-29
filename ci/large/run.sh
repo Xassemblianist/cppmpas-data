@@ -28,7 +28,10 @@ put() {  # put FILE TEXT: whole or not at all
 }
 if [ "$session" = limit ]; then
     [[ "$mode" =~ ^[1-9][0-9]*$ ]] || { echo "run.sh limit SECONDS" >&2; exit 2; }
-    runs() { grep -qsF " $here " "$LOCK/owner"; }
+    runs() {
+        local pid
+        read -r _ pid _ 2>/dev/null < "$LOCK/owner" && grep -qsF " $here " "$LOCK/owner" && [ -n "$pid" ] && [ -d "/proc/$pid" ]
+    }
     runs || { echo "NOT TAKEN: no session of $here holds $LOCK" >&2; exit 1; }
     new=$(($(date +%s) + mode))
     put "$LIMIT_END" "$new" || { echo "$LIMIT_END cannot be written" >&2; exit 1; }
@@ -57,7 +60,7 @@ limit=${LIMIT_SECONDS:-$limit}
 # From here on this start owns the machine's lock, or it ends without having touched anything.
 if ! mkdir "$LOCK" 2> /dev/null; then
     echo "REFUSED, nothing was changed: another session holds $LOCK: $(cat "$LOCK"/* 2> /dev/null | tr '\n' ' ')" >&2
-    echo "It goes on. Only if its run.sh and its container are gone: rm -r $LOCK" >&2
+    echo "The lock may be stale. Only if its run.sh and its container are gone: rm -r $LOCK" >&2
     exit 3
 fi
 refuse() { echo "REFUSED, nothing was started: $1" >&2; rm -rf "$LOCK"; exit 3; }
@@ -137,7 +140,7 @@ space() {  # space WHERE GIB WHEN: free bytes and inodes; what cannot be read is
     local free inodes
     free=$(df --output=avail -B1 "$1" 2> /dev/null | tail -1 | tr -dc 0-9); inodes=$(df --output=iavail "$1" 2> /dev/null | tail -1 | tr -dc 0-9)
     [ "${free:-0}" -ge $(($2 * 1073741824)) ] || finish "Less than $2 GiB free in $1 $3: nothing was run" 3
-    [ -z "$inodes" ] || [ "$inodes" = 0 ] || [ "$inodes" -ge 10000 ] || finish "Fewer than 10000 inodes free in $1: nothing was run" 3
+    [ "${inodes:-0}" -ge 10000 ] || finish "Fewer than 10000 inodes free in $1: nothing was run" 3
 }
 if [ "$mode" = run ]; then
     if [ -n "${REQUIRE_CPU_VENDOR:-}" ] && ! grep -q "$REQUIRE_CPU_VENDOR" /proc/cpuinfo; then finish "Not $REQUIRE_CPU_VENDOR: nothing was run" 3; fi
@@ -156,7 +159,7 @@ prepare() {  # each step of the preparation is over after half an hour, and the 
     wait "$step"; local code=$?; step=''; return "$code"
 }
 prepare sha256sum --strict -c SHA256SUMS || finish "SHA256SUMS: a damaged or missing file" 4
-cat SOURCE | tee -a "$RESULTS/run.log"; cp SOURCE "$RESULTS/"  # the commit, and where its source is
+cat SOURCE | tee -a "$RESULTS/run.log"; cp SOURCE "$RESULTS/" || finish "SOURCE cannot be copied" 4
 if [ "$mode" = run ]; then
     prepare bash -o pipefail -c 'cat large-*.tar.zst.part* | zstd -q -dc | tar -xf -' || finish "The kit cannot be unpacked" 4
 fi

@@ -26,8 +26,9 @@ import xml.etree.ElementTree as ET
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
 import cases  # noqa: E402
+from digests import publish, sync_directory  # noqa: E402
 import inventory  # noqa: E402
-from inventory import CONVECTION_PERMITTING, PARTS, SESSIONS, inits_of, names_of, plan, runs_of, split, steps_of, wanted  # noqa: E402
+from inventory import CONVECTION_PERMITTING, PARTS, SESSIONS, inits_of, names_of, plan, runs_of, split, steps_of, table, wanted  # noqa: E402
 
 # Measured at 30 km on an AMD EPYC 7H12 with 60 CPUs, 28 December 2026: peak GiB (resident, the sum over the ranks), seconds to the first
 # state file, of steps 1, 2 and 3, and after the last file. Other meshes: in proportion to the cells.
@@ -83,21 +84,6 @@ def say(results, text):
 def add(path, text):
     with path.open("a") as log:
         log.write(text)
-
-
-def publish(path, text):
-    """A small file whole or not at all, and on the disk when this returns."""
-    new = path.with_name(path.name + ".new")
-    with new.open("w") as out:
-        out.write(text)
-        out.flush()
-        os.fsync(out.fileno())
-    new.rename(path)
-    directory = os.open(path.parent, os.O_RDONLY)
-    try:
-        os.fsync(directory)
-    finally:
-        os.close(directory)
 
 
 class Evidence:
@@ -504,13 +490,15 @@ def cgroup_gib():
     return None
 
 
-def cpus_here():
+def cpus_here(strict=False):
     """CPUs that this container may use: its affinity, and its quota."""
     count = len(os.sched_getaffinity(0))
     try:
         quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()
         return count if quota == "max" else min(count, max(1, int(quota) // int(period)))
     except (OSError, ValueError):
+        if strict:
+            raise SystemExit("Cannot read the CPU quota")
         return count
 
 
@@ -647,7 +635,7 @@ def keep(run, results, program):
     beside.mkdir(exist_ok=True)
     for path in {printed, *own, *run.glob("log.*.err"), *run.glob("namelist.*"), *run.glob("streams.*")}:
         shutil.copy(path, beside)
-    shutil.copy((own or [printed])[0], results / f"{program}.log")
+    publish(results / f"{program}.log", (own or [printed])[0].read_text(errors="replace"))
 
 
 def finished(run, label, record, evidence):
@@ -693,7 +681,7 @@ def mpas(kit, work, inits, session, flavour, ranks, results, times, stop, eviden
         if whole:
             evidence.later(f"digests of mpas_{label}", lambda: digest(work, results, f"mpas_{label}", whole))
     try:
-        record["step_seconds"] = [float(x) for x in re.findall(r"Timing for integration step:\s*([0-9.]+)", log.read_text(errors="replace"))]
+        record["step_seconds"] = [float(x) for x in re.findall(r"Timing for integration step:\s*([0-9.]+(?:[Ee][+-]?\d+)?)", log.read_text(errors="replace"))]
     except (OSError, ValueError) as error:
         record["step_seconds"] = []
         say(results, f"mpas_{label}: {error}")
@@ -756,7 +744,17 @@ def together(work, session, label, results):
     there and the same."""
     run, (flavour, ranks) = work / label, split(label)
     want, sides = names_of(session, flavour, ranks), {"mpas": run, "cppmpas": run / "cppmpas"}
-    remove = lambda: [path.unlink() for directory in sides.values() for path in directory.glob("state.*.nc")]
+    def remove():
+        files = [p for directory in sides.values() for p in directory.glob("state.*.nc")]
+        if files:
+            # A previous try may have failed just after the rename.
+            sync_directory(results / "digests")
+            sync_directory(results)
+            say(results, f"{label}: evidence verified on disk, deleting {len(files)} states")
+            for path in files:
+                path.unlink()
+            say(results, f"{label}: deleted {len(files)} states")
+
     proven = lambda: not inventory.pair(session, label, results)[0]
     if proven():
         remove()
@@ -814,21 +812,6 @@ def together(work, session, label, results):
         raise RuntimeError("; ".join(errors))
 
 
-def table(records):
-    """Seconds a step and peak memory of both programs, one line a run."""
-    lines = [f"{'run':10} {'program':8} {'s between files, by step':34} {'mean':>7} {'whole run s':>12} {'peak GiB':>9}"]
-    for record in records:
-        for program in ("mpas", "cppmpas"):
-            if program not in record:
-                continue
-            row = record[program]
-            steps = row["between_files"]
-            mean = f"{sum(steps) / len(steps):.1f}" if steps else "-"
-            lines.append(f"{record['run']:10} {program:8} {' '.join(map(str, steps)):34} {mean:>7} {row['seconds']:>12} {row['peak_gib']:>9}")
-        lines.append(f"{record['run']:10} MPAS's own timer, without output: " + " ".join(f"{x:.1f}" for x in record["mpas"]["step_seconds"]))
-    return "\n".join(lines)
-
-
 TOP = [None, None]  # work and results of the whole session
 
 
@@ -852,7 +835,8 @@ def kept(over=False):
 
 
 def verdict(name, results):
-    """inventory.judge() of a part, after digests.txt is made from its pieces."""
+    """inventory.judge() of a part, after rebuilding the summaries from their pieces."""
+    write_table(runs_of(name), results)
     try:
         publish(results / "digests.txt", inventory.combined(results))
     except OSError as error:
@@ -869,9 +853,7 @@ def conclude(name, results):
         lines = kept(over=True)
     except OSError as error:
         lines = [f"KEPT could not be written: {error}", "", ""]
-    last = (f"ALL OF {name}: {done} of {len(rows)} parts with every file the same" + (", COMPLETE" if done == len(rows) else ", NOT COMPLETE OR DIFFERENT")
-            + "".join(f"; {part}: {', '.join(bad[:8])}" for part, (bad, _) in rows.items() if bad)
-            + (f"; files kept in work: {', '.join(' '.join(x.split()) for x in lines[:-2])}" if lines else ""))
+    last = inventory.aggregate(name, rows, lines)
     written = False
     for _ in range(Evidence.TRIES):
         try:
@@ -882,7 +864,7 @@ def conclude(name, results):
             say(results, f"verdicts.txt: {error}")
             time.sleep(Evidence.RETRY)
     say(results, last)
-    return 0 if written and done == len(rows) else 1
+    return 0 if written and not lines and done == len(rows) else 1
 
 
 LIVE = []  # (thread, what stops its program) of every program of the session
@@ -944,7 +926,6 @@ def again(name, work, results):
             if status_of(b, label) != "different":
                 book.later(f"comparison of {label}", lambda label=label: together(a, part, label, b))
         book.queue.join()
-        write_table(runs_of(part), b)
         say(b, verdict(part, b)[1])
     return conclude(name, results)
 
@@ -1060,7 +1041,7 @@ def write_table(runs, results):
         if text:
             publish(results / "table.txt", text + "\n")
         return text
-    except (OSError, ValueError, KeyError) as error:
+    except (OSError, ValueError, KeyError, TypeError) as error:
         say(results, f"table.txt: {error}")
         return ""
 
@@ -1078,7 +1059,7 @@ if __name__ == "__main__":
         need = max(SESSIONS[p][6] or 0 for p in PARTS[name])
         if mode == "session" and need and (cgroup_gib() or 0) < need + 10:  # not known: no start either
             sys.exit(f"The container has less than {need + 10} GiB, or its limit cannot be read")
-        if name.startswith("x442") and mode == "session" and cpus_here() < SESSIONS[PARTS[name][0]][4]:
+        if name.startswith("x442") and mode == "session" and cpus_here(strict=True) < SESSIONS[PARTS[name][0]][4]:
             sys.exit(f"The container has {cpus_here()} CPUs, fewer than the ranks")
         TOP[:] = [Path(work).resolve(), Path(results).resolve()]
         sys.exit(again(name, *TOP) if mode == "again" else parts(name, Path(kit).resolve(), *TOP))
