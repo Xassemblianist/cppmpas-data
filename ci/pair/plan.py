@@ -99,11 +99,16 @@ def main(argv=None):
         raise ValueError("plant needs its case and one precision, without --done")
     if any((f, v) not in COLUMNS for f in flavours for v in vendors):
         raise ValueError("unknown flavour or vendor")
+    spoiled = {word.split("@")[-1].split(":")[0] for word in os.environ.get("SPOIL", "").split()}
+    if spoiled and (args.done or spoiled != set(args.cases)):
+        raise ValueError(f"a batch with SPOIL has the cases that it names, {' '.join(sorted(spoiled))}, and no other, without --done")
     done = finished(args.done, *args.commits) if args.done else ()
     jobs = pack(args.cases, flavours, vendors, table(args.minutes), done, args.number)
     if plant := os.environ.get("PLANT"):
         if sum(plant.split(":")[0] in j["cases"].split() for j in jobs) != 1:
             raise ValueError("plant needs exactly one scheduled case")
+    if not {(c, f) for c in spoiled for f in flavours} <= {(c, j["flavour"]) for j in jobs for c in j["cases"].split()}:
+        raise ValueError("SPOIL: a case has no job in one of the precisions")
     print(json.dumps(jobs))
 
 

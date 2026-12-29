@@ -31,6 +31,7 @@ import ref
 
 WORK = ref.WORK
 VERDICTS = ("SAME", "PLANTED", "DIFFERENT", "REFUSED", "CRASH", "TIMEOUT", "MPAS_INVALID", "NONDETERMINISTIC", "MPAS_CHANGED", "UNSUPPORTED", "INCOMPLETE", "NOT_RUN")
+SPOILS = {"value": 3, "reference": 3, "without": 2, "lose": 1, "extra": 1, "short": 0}  # kinds of SPOIL: how many of file, variable, record they name
 RESERVE = 300  # seconds a new case must find before the deadline
 
 
@@ -82,15 +83,28 @@ def flip(path, variable, record, element=-1):
 
 
 def spoils_of(text):
-    """[(kind, case, phase, file, variable, record, element)] of SPOIL: value@CASE:PHASE/FILE:VARIABLE:RECORD[:ELEMENT] (one bit of CPPMPAS's file),
-    without@CASE:PHASE/FILE:VARIABLE (CPPMPAS's file lacks it), reference@... (one bit of MPAS's file, after its comparison)"""
+    """[(kind, case, phase, file, variable, record, element)] of SPOIL (README.md, Spoiled runs). What a kind does not name is None"""
     out = []
     for word in text.split():
-        match = re.fullmatch(r"(value|reference|without)@(\w+):(\w+)/([^:]+):(\w+)(?::(\d+)(?::(\d+))?)?", word)
-        if not match or match[2] not in cases.CASES or (match[1] == "without") != (match[6] is None):
+        match = re.fullmatch(r"(\w+)@(\w+):(\w+)(?:/([^:]+)(?::(\w+)(?::(\d+)(?::(\d+))?)?)?)?", word)
+        if not match or match[2] not in cases.CASES or sum(x is not None for x in match.groups()[3:6]) != SPOILS.get(match[1]):
             raise ValueError(f"SPOIL {word!r}")
         out.append((*match.groups()[:5], int(match[6] or 0), int(match[7]) if match[7] else -1))
+    if len(set(out)) != len(out):
+        raise ValueError("SPOIL: a change twice")
     return out
+
+
+def shorten(run):
+    """The run ends one step early: its namelist says so"""
+    path = run / "namelist.atmosphere"
+    text = path.read_text()
+    _, length, dt = port.inventory.clock(port.inventory.options(text))
+    rest = length - dt
+    text, n = re.subn(r"(?m)^(\s*config_run_duration\s*=\s*).*$", rf"\g<1>'{rest // 3600:02d}:{rest // 60 % 60:02d}:{rest % 60:02d}'", text)
+    if n != 1 or rest <= 0:
+        raise ValueError("SPOIL: no config_run_duration of two steps")
+    path.write_text(text)
 
 
 def drop(path, variable):
@@ -137,6 +151,9 @@ class Pair(ref.Hooks):
         self.frozen, self.staged_inputs, self.origins = {}, {}, {}
         self.precision = {"double": "dbl", "single": "sgl"}[ref.FLAVOUR]
         self.result = {"stage": "preparing"}
+        self.spoils = [s for s in spoils_of(environ.get("SPOIL", "")) if s[1] == case]
+        if environ.get("SPOIL"):  # the whole batch is a test, whatever happens to this case
+            self.result["spoiled"] = []
         self.failed = WORK / "failed" / case
         self.planted, self.failure = 0, None
         self.difference, self.reasons = None, {}
@@ -285,14 +302,14 @@ class Pair(ref.Hooks):
         said = self.result["cppmpas"]["said"] = port.program(runner, plan.get("mpi_ranks", 1), work)
         if said != {"precision": self.precision, "pending_runs": True}:
             raise port.Failed("INCOMPLETE", f"not the build for pending comparisons in {self.precision}: {said}")
-        spoils = [s for s in spoils_of(self.environ.get("SPOIL", "")) if s[1] == self.case]
+        runner["change"] = self.shorten
         compared, by_phase, outputs = 0, {}, {}
         try:
             for phase in models:
                 self.stage(f"CPPMPAS {phase}")
                 files, odd = port.run_phase(runner, plan, phase, trial / phase, self.listing["A"][phase], work)
                 outputs[phase] = files
-                self.spoil(spoils, phase, files, ("value", "without"))
+                self.spoil(phase, files, ("value", "without", "lose", "extra"))
                 self.stage(f"comparison {phase}")
                 lines, count = port.compare_files(phase, reference[phase], files, nc_same.compare)
                 self.note(lines + odd, phase)  # at once: what follows can fail
@@ -301,7 +318,7 @@ class Pair(ref.Hooks):
                 lines += odd + self.check(trial, plan, phase, files)
                 lines += audit.compare(expected, phase, files, known)
                 self.note(lines, phase)
-                self.spoil(spoils, phase, reference[phase], ("reference",))  # after the comparison of this phase
+                self.spoil(phase, reference[phase], ("reference",))  # after the comparison of this phase
                 print(f"{phase}: {count} NetCDF files compared directly and by digest, {len(lines)} differences", *lines[:100], sep="\n", flush=True)
         finally:
             self.result["cppmpas"].update(seconds=runner.get("seconds", {}), commands=runner.get("commands", {}))
@@ -311,10 +328,12 @@ class Pair(ref.Hooks):
                 self.result.pop("differed", None)
                 (self.out / "difference.json").unlink(missing_ok=True)
                 raise port.Failed("MPAS_INVALID", "MPAS's files are not those of its digests: " + "; ".join(changed[:20]))
-        if len(spoils) != len(self.result.get("spoiled", [])):
-            raise port.Failed("INCOMPLETE", f"SPOIL: only {self.result.get('spoiled')} happened")
+        if len(self.spoils) != len(self.result.get("spoiled", [])):
+            raise port.Failed("INCOMPLETE", f"SPOIL: only {self.result['spoiled']} happened")
         if self.difference:
             raise self.difference
+        if "spoiled" in self.result:
+            raise port.Failed("INCOMPLETE", f"SPOIL: {self.result['spoiled']}, and no difference was seen")
         # once more over all phases: nothing was left out
         if set(outputs) != set(models) or compared != sum(name.endswith(".nc") for files in reference.values() for name in files):
             raise port.Failed("INCOMPLETE", f"{compared} files compared")
@@ -324,17 +343,27 @@ class Pair(ref.Hooks):
         if spec and spec[0] == self.case and spec[1] in outputs:
             self.plant(spec, outputs, reference, expected, known)
 
-    def spoil(self, spoils, phase, files, kinds):
+    def shorten(self, phase, run):
+        if any((s[0], s[2]) == ("short", phase) for s in self.spoils):
+            shorten(run)
+            self.result["spoiled"].append(f"short {phase}")
+
+    def spoil(self, phase, files, kinds):
         """A wrong port or a damaged reference, for the proof that this route sees them (README.md, Spoiled runs)"""
-        for kind, _, where, name, variable, record, element in spoils:
+        for kind, _, where, name, variable, record, element in self.spoils:
             if where == phase and kind in kinds:
-                if name not in files:
-                    raise port.Failed("INCOMPLETE", f"SPOIL: no file {phase}/{name}")
+                if (name in files) == (kind == "extra"):
+                    raise port.Failed("INCOMPLETE", f"SPOIL: {phase}/{name} is {'there' if kind == 'extra' else 'not there'}")
                 if kind == "without":
                     drop(files[name], variable)
+                elif kind == "lose":
+                    files.pop(name).unlink()
+                elif kind == "extra":
+                    some = next(path for key, path in files.items() if key.endswith(".nc"))
+                    files[name] = Path(shutil.copyfile(some, some.with_name(name)))
                 else:
                     flip(files[name], variable, record, element)
-                self.result.setdefault("spoiled", []).append(f"{kind} {phase}/{name}:{variable}")
+                self.result["spoiled"].append(f"{kind} {phase}/{name}" + (f":{variable}" if variable else ""))
 
     def note(self, lines, phase):
         """The difference as far as it is known, by phase, also on disk for the parent if this process dies"""
@@ -511,6 +540,8 @@ def run_all(selected, start=None):
                 cpu = json.loads((WORK / "cpu.json").read_text())
                 result.update(verdict="DIFFERENT", differed=True, reason=saved["reason"] + " then " + result["reason"], cpu=cpu,
                               precision=Pair(case, out).precision, workflow={"GITHUB_RUN_ID": os.environ["GITHUB_RUN_ID"]})
+        if os.environ.get("SPOIL"):  # known before the case ran: a process that died cannot make its difference a real one
+            result.setdefault("spoiled", [])
         result["wall_seconds"] = round(time.time() - began)
         reference = WORK / "reference"
         # never the archive of files that are no longer what MPAS wrote

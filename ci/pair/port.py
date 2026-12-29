@@ -277,7 +277,7 @@ def program(port, ranks, work):
             env = {**port["env"](ranks), **more}
             status, _ = execute(line, run, log, env, 120)
         texts.append(log.read_text(errors="replace"))
-        if status:
+        if status != 0:  # None: stopped for its time
             raise Failed("INCOMPLETE", f"{' '.join(line)}: exit status {status}: {texts[-1][-300:]}")
     if not loaded(texts[0], env["LD_PRELOAD"]):
         raise Failed("INCOMPLETE", f"{exe}: the loader does not take the preload library: {texts[0][:300]}")
@@ -294,11 +294,13 @@ def loaded(text, library):
 
 def run_phase(port, plan, phase, source, names, work, replace=None):
     """Runs one phase of the port in work/<phase>: ({name: path} of its files, [what it should not have written]).
-    port: exe_dir, rrtmg, launcher, env, deadline, limit; boxed: the work directory of box.py, for a container that does not see MPAS's files"""
+    port: exe_dir, rrtmg, launcher, env, deadline, limit; change: what a spoiled run does to its directory before it starts; boxed: the work directory of box.py, for a container that does not see MPAS's files"""
     boxed, mounts = port.get("boxed"), {}
     run = run_directory(source, names, work / phase / "run", replace, mounts if boxed else None)
     out, end, log = work / phase / "out", work / phase / "end", work / phase / "cppmpas.log"
     out.mkdir(), end.mkdir()
+    if "change" in port:
+        port["change"](phase, run)
     ranks, before = plan.get("mpi_ranks", 1), snapshot(run)
     limit = max(1, port["deadline"] - time.time())
     if boxed:

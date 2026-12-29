@@ -19,7 +19,7 @@ are for every case whose files are inputs of other tests.
 | `digest.py`, `vectors.json` | the digests; the same files are in CPPMPAS, `tests/digests` |
 | `accept.py` | `collect`: every planned case has its result; `make`: the kept reference from an Intel and an AMD run |
 | `audit.py` | a second reader: checks the digests, and files against them, without the code that wrote them |
-| `receipt.py` | what one side of an acceptance must hold: build, environment, texts, inputs, commands |
+| `receipt.py` | what one side of an acceptance must hold: build, environment, texts, the inputs that the plan names, commands |
 | `history.py`, `replay.py` | receipts of real differences; the request for a replay of a pinned reference |
 | `test_pair.py`, `test_fixes.py` | tests with stand-ins, no model needed |
 
@@ -72,9 +72,12 @@ Collection requires exactly one `PLANTED` with the requested location and bits. 
 
 - `value@CASE:PHASE/FILE:VARIABLE:RECORD[:ELEMENT]`: one bit of CPPMPAS's file, before its comparison. Must end DIFFERENT, with each such value named.
 - `without@CASE:PHASE/FILE:VARIABLE`: CPPMPAS's file lacks the variable. Must end DIFFERENT.
-- `reference@CASE:PHASE/FILE:VARIABLE:RECORD[:ELEMENT]`: one bit of MPAS's file, after its comparison. Must end MPAS_INVALID.
+- `lose@CASE:PHASE/FILE`, `extra@CASE:PHASE/FILE`: CPPMPAS's file is not there; there is one more, a copy of another. Must end DIFFERENT.
+- `short@CASE:PHASE`: CPPMPAS's namelist ends one step early. Must end CRASH, with the number of steps.
+- `reference@CASE:PHASE/FILE:VARIABLE:RECORD[:ELEMENT]`: one bit of MPAS's file, after its comparison. Must end MPAS_INVALID, whatever else is wrong.
 
-A spoiled run is never accepted, publishes no archive and leaves no receipt.
+The batch has exactly the cases that SPOIL names. A spoiled run is never SAME and never accepted, publishes no archive and leaves no receipt, also when its
+process dies: the parent process marks it.
 
 ## What it cannot do
 
