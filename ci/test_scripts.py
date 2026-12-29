@@ -287,6 +287,9 @@ class Scripts(unittest.TestCase):
         runs = {"RGSCA": 2, "RGVEL": 2, "RGNL101": 12, "RGCPNL101": 12, "RGTH": 12, "RGINTOK": 12,
                 "RGR24TS": 144, "RGSTRAEX": 24, "RGR24MULT": 73, "MWSTR": 10,
                 "RGSUSROT": 38, "RGSUSREF": 38, "RGSUSDATE": 38, "RGSSTROT": 65, "RGSSTREF": 35, "RGSSTTOK": 12}
+        whole = ["x1.10242.sfc_update.nc"]
+        names = {"RGSUSDATE": ["sfc.2026-10-12.nc"], "RGSUSROT": [f"sfc.2026-10-12_{h}.00.00.nc" for h in ("00", "06")],
+                 "RGSSTROT": [f"surface.{h}.nc" for h in ("00", "06", "12")], "RGSUSREF": whole, "RGSSTREF": whole, "RGSSTTOK": whole}
         for case, steps in runs.items():
             with self.subTest(case):
                 trial = root / case
@@ -335,6 +338,7 @@ class Scripts(unittest.TestCase):
                     for run in (cold, resume) if resume.exists() else (cold,):
                         cases.before_phase(trial, run.name)
                         surface = cases.stream(ET.parse(run / "streams.atmosphere").getroot(), "surface")
+                        self.assertEqual(sorted(p.name for p in run.glob("*.nc") if p.name.startswith(("sfc.", "surface.")) or "sfc_update" in p.name), names[case])
                         for i in range(3 if case in cases.FORM_EARLY else 1 + steps * dt // 21600):
                             moment = times[i] - timedelta(seconds=cases.FORM_EARLY.get(case, 0))
                             path = run / cases.expand(surface.get("filename_template"), moment)

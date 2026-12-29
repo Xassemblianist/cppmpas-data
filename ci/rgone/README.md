@@ -21,6 +21,9 @@ One change each to a case that has been run. Not run yet.
 | RGCAMD | RGN | `config_mpas_cam_coef = 0.2` | the least horizontal viscosity of the upper 4 levels (`mpas_atm_time_integration.F:6390-6408`) |
 | RGCAMD8 | RGN | the same with `config_number_cam_damping_levels = 8` | the same in 8 levels |
 | RGPDF | RGN | `config_monotonic = false`, `config_positive_definite = true` | the monotonic transport by the second option, with `rqvdynten` = 0 (`mpas_atm_time_integration.F:2782-2786`, 3044) |
+| RGSCA, RGVEL | RGLOG, RG | two steps with the log's extrema of the scalars alone and of the winds alone | six lines `scalar` or the lines `w` and `u` a step, and no others (`mpas_atm_time_integration.F:8873-8928`) |
+| RGTH | RGMPTH | 12 steps, with `rthmpten` in the history | Thompson's scheme in the suite `mesoscale_reference`; all eight scalars are nonzero |
+| RGNL101, RGCPNL101 | RGNL100, RGCPNL100 | `config_nvertlevels = 101`, 12 steps, with the tendencies of convection and longwave radiation (and `qke`) in the history | one level more than the schemes' arrays of 100 |
 | MWRK3, SCRK3 | MW, SC | `config_time_integration_order = 3` | the first Runge-Kutta step of a third, in one acoustic step, and the implicit coefficients made again (`mpas_atm_time_integration.F:2066-2078`, 2210-2223) |
 | RGLRK3 | RGL, with RGDYL's phases | the same | the lateral boundaries at a third of the step (2329-2332, 2451-2468, 2704) and the split transport's density weight of a third (4752) |
 | SCMPT | SC | `config_microphysics_top = 8000.0` | Kessler's `qc`, `qr` and `rt_diabatic_tend` set to 0 above it (`mpas_atmphys_interface.F:938-946`) |
@@ -47,9 +50,6 @@ are left out, so a factor above 1 does not prove that MPAS fails on that mesh, n
 | RGCPVL | 0.20 to 1.00 | -2.55 | 2.46 | 1.07 | -1.92 | 0.85 |
 | a region of 1,465 cells of x5.30210 | 0.31 to 0.96 | -2.37 | 1.90 | 0.78 | -1.66 | 0.43 |
 | RGLTW | 0.20 to 0.81 | -2.08 | 1.17 | 0.42 | -1.93 | 0.86 |
-| RGSCA, RGVEL | RGLOG, RG | two steps with the log's extrema of the scalars alone and of the winds alone | six lines `scalar` or the lines `w` and `u` a step, and no others (`mpas_atm_time_integration.F:8873-8928`) |
-| RGTH | RGMPTH | 12 steps, with `rthmpten` in the history | Thompson's scheme in the suite `mesoscale_reference`; all eight scalars are nonzero |
-| RGNL101, RGCPNL101 | RGNL100, RGCPNL100 | `config_nvertlevels = 101`, 12 steps, with the tendencies of convection and longwave radiation (and `qke`) in the history | one level more than the schemes' arrays of 100 |
 | **RGLTC**, and three more regions where x5.30210 is coarse | 0.20 to 0.25 | **-0.60**, -0.52 to -0.50 | **0.53**, 0.58 to 0.60 | 0.54, 0.59 to 0.61 | -0.47, -0.43 to -0.35 | 0.61, 0.64 to 0.70 |
 
 So with 6.0 the filter alone is unstable at order 2 on 25 of these 29 meshes and stable on the 4 last: RGLUSC runs there with the default. The global runs without the split (MW, SC) have no such zone.
