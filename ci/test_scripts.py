@@ -844,6 +844,9 @@ class Scripts(unittest.TestCase):
             self.assertGreaterEqual(every * (len(files) - 1), forecast, case)
             self.assertNotIn(case, cases.NO_STEPS_CASES)
         self.assertEqual((cases.PARALLEL_CASES["RGCPLP2"], cases.SIZED_PARTITIONS["RGCPLP2"]), (("RGCPL", 2), cases.SIZED_PARTITIONS["RGLRP2"]))
+        self.assertEqual((cases.PARALLEL_CASES["RGLF30IP4"], cases.CASES["RGLF30IP4"]), (("RGLF30I", 4), cases.CASES["RGLF30I"]))
+        self.assertRegex(inputs, r"[ |]RGLF30IP4[|)][^\n]*ids=\(RG RGL RG30\)")
+        self.assertNotIn("RGLF30IP4", (*cases.SIZED_PARTITIONS, *cases.METIS_PARTITIONS, *cases.RANGE_PARTITIONS))  # rg_partition's sectors
 
     def test_deep_soil_year_end(self):
         """RGSSTYE*: a day has ended before the last step of the year divides by their number (physics_update_deepsoiltemp), but for RGSSTYEM60."""

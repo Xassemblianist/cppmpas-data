@@ -66,7 +66,7 @@ case "$mode" in
                 RGYC|RGCPYC|RGCPLY|RGCPSTR|RGFEB|RGCPFEB|RGJUL|RGCPJUL) ids=(RG) ;;
                 RG60R) ids=(RG RG60) ;;
                 RGVRHR|RGCPVRHR) ids=(RG RGVR GEOG) ;;
-                RGLF30|RGLF30I|RGCPLF30|RGCPLF30I) ids=(RG RGL RG30) ;;
+                RGLF30|RGLF30I|RGLF30IP4|RGCPLF30|RGCPLF30I) ids=(RG RGL RG30) ;;
                 RGLF15|RGLF15I|RGCPLF15|RGCPLF15I) ids=(RG RGL RG15) ;;
                 RGLSTR|RGCPLSTR|RGCPLP2|RGCPLRP2) ids=(RG RGL) ;;
                 RGPOM480|RGPOP480) ids=(RG RG480) ;;

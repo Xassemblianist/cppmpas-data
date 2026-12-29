@@ -20,6 +20,9 @@ weather is that of the first guess, 2026-10-12_00.
   `config_len_disp`, as in RGL.
 - **Runs:** steps 0-10; 6 h with history every hour and a checkpoint at 3 h; a restart run from there to 6 h. Boundaries at 00 and 06 UTC. The restart run reads them from the forecast's start on (`check_boundaries`). One rank, two
   trials a job.
+- **RGLF30IP4:** RGLF30I with every model run on 4 ranks, on the longitude sectors of `rg_partition` (1,176 cells each), which meet at the pole. The
+  five-sided cell is rank 1's; its neighbours are on ranks 0, 1, 2, 2 and 3, so the transport's limiter and the mixing there use halo values from every
+  rank. Its five edges are rank 1's, and every rank sends and receives edges (read from the cut static file).
 - **Inputs:** the job takes the parent (`x1.655362_static.tar.gz`, 387 MB, or `x1.2621442_static.tar.gz`, 1.4 GB) from the release `inputs`, checks its
   SHA-256 and cuts it with the unmodified MPAS-Limited-Area tool; the cut files must have the SHA-256 in `ci/cases.py`. The archives hold the cut files, not
   the parents.
@@ -35,7 +38,7 @@ Estimates for a job of two trials on the slower CPU, scaled by cells and steps f
 
 | Cases | Minutes FP64 / FP32 | Archive GB FP64 / FP32 |
 | --- | --- | --- |
-| RGLF30, RGLF30I | 35 / 30 | 1.1 / 0.5 |
+| RGLF30, RGLF30I, RGLF30IP4 | 35 / 30 | 1.1 / 0.5 |
 | RGLF15, RGLF15I | 50 / 45 | 1.1 / 0.5 |
 | RGCPLF30, RGCPLF30I | 45 / 40 | 1.3 / 0.7 |
 | RGCPLF15, RGCPLF15I | 60 / 55 | 1.3 / 0.7 |

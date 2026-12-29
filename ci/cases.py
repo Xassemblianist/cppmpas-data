@@ -2277,7 +2277,9 @@ for _km, (_mesh, _dt, _radius, _places) in FIVE_MESHES.items():
             if _case.startswith("RGCP"):
                 CP_CASES += (_case,)
                 THOMPSON_CASES += (_case,)
-AXIS_CASES = (*START_CASES, *FIVE_CASES, "RG60R", "RGVRHR", "RGCPVRHR", "RGLSTR", "RGCPLSTR", "RGPOM480", "RGPOP480", "RGPOMV48", "RGPOPV48", *PLANE_CASES, "RGIAUS15", "RGIAUDT20", "RGCPTHAGS15", "RGCPTHAGDT20", "RGTHAGP2", "RGCPLP2", "RGCPLRP2", "RGCPSTR", *JW_GRIDS, "MWNL41")
+# RGLF30I on rg_partition's four longitude sectors, which meet at the five-sided cell: it is rank 1's, its neighbours are on all four ranks
+PARALLEL_CASES["RGLF30IP4"], CASES["RGLF30IP4"], SWAP_GIB["RGLF30IP4"] = ("RGLF30I", 4), CASES["RGLF30I"], SWAP_GIB["RGLF30I"]
+AXIS_CASES = (*START_CASES, *FIVE_CASES, "RGLF30IP4", "RG60R", "RGVRHR", "RGCPVRHR", "RGLSTR", "RGCPLSTR", "RGPOM480", "RGPOP480", "RGPOMV48", "RGPOPV48", *PLANE_CASES, "RGIAUS15", "RGIAUDT20", "RGCPTHAGS15", "RGCPTHAGDT20", "RGTHAGP2", "RGCPLP2", "RGCPLRP2", "RGCPSTR", *JW_GRIDS, "MWNL41")
 for _short, _base in SET_FORMS.items():
     if _base in SET_STARTS:
         START_CASES[_short], RG_MET_NAMES[_short] = f"{SET_STARTS[_base]:%Y-%m-%d_%H}:00:00", f"FILE:{SET_STARTS[_base]:%Y-%m-%d_%H}"
