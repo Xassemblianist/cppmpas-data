@@ -14,8 +14,8 @@ Definitions: `NEW_STEPS` in `ci/cases.py`. Each case differs from its base in `c
 | RGDT25, RGCPDT25 | RGN, RGCPN | 1500 | 12 | a step above 1200 |
 | RGKFDT3 | RGKF | 180 | 21 | Kain-Fritsch with a short step |
 | RGTHADT6, RGTHADT10 | RGTHA | 360, 600 | 12 | 4 and 7 calls of the aerosol-aware Thompson scheme in `mesoscale_reference` (the references: 1, 8 and 13) |
-| RGCPTHAS90, RGCPTHADT2 | RGCPTHA | 90, 120 | 22, 17 | one call of 90 s and one of 120 s, the longest that is not above the limit of `module_mp_thompson.F:2558` |
-| RGCPTHAS135 | RGCPTHA | 135 | 16 | the shortest step with two calls |
+| RGCPTHAS90, RGCPTHADT2 | RGCPTHA | 90, 120 | 22, 18 | one call of 90 s and one of 120 s, the longest that is not above the limit of `module_mp_thompson.F:2558` |
+| RGCPTHAS135 | RGCPTHA | 135 | 18 | the shortest step with two calls |
 | RGCPTHADT5, RGCPTHADT15 | RGCPTHA | 300, 900 | 12 | 3 and 10 calls |
 | RGCPTHAD315, RGCPTHAD585 | RGCPTHA | 315, 585 | 12 | 3.5 and 6.5 times 90 s: NINT gives 4 and 7 |
 

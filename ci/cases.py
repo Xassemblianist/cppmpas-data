@@ -2358,6 +2358,7 @@ NEW_STEPS = {
     "RGCPTHAS90": ("RGCPTHA", 90), "RGCPTHADT2": ("RGCPTHA", 120), "RGCPTHAS135": ("RGCPTHA", 135), "RGCPTHADT5": ("RGCPTHA", 300), "RGCPTHAD315": ("RGCPTHA", 315),
     "RGCPTHAD585": ("RGCPTHA", 585), "RGCPTHADT15": ("RGCPTHA", 900)}
 STEP_LENGTH = {_dt: max(12, -(-1800 // _dt) + 2) for _, _dt in NEW_STEPS.values()}
+STEP_LENGTH.update({120: 18, 135: 18})  # RGCPTHADT2, RGCPTHAS135
 for _case, (_base, _dt) in NEW_STEPS.items():
     if _case in CASES:
         raise ValueError(f"{_case} is already a case")

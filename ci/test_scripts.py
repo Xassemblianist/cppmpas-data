@@ -788,6 +788,7 @@ class Scripts(unittest.TestCase):
             if base == "RGCPTHA":
                 calls[dt] = max(1, int(dt / 90 + 0.5))
         self.assertEqual(calls, {90: 1, 120: 1, 135: 2, 300: 3, 315: 4, 585: 7, 900: 10})
+        self.assertEqual([cases.LONG_CASES[c][0] // cases.NEW_STEPS[c][1] for c in ("RGCPTHADT2", "RGCPTHAS135")], [18, 18])
         self.assertEqual(cases.NCA_CASES["RGKFDT3"], 1800)
 
     def test_ideal_cases(self):
