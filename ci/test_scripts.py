@@ -1471,6 +1471,56 @@ exec {shutil.which('mv')} "$@"
                     want = 3 if name in whole else np.pi if name == "areaCell" else 0.5
                     self.assertTrue(np.allclose(data[name][:], want, rtol=1e-12), name)
 
+    def test_run_cases(self):
+        """ci/rgruns: what each case changes, its lengths, its inputs, its ranks and the files of its streams."""
+        inputs = (CI / "inputs.sh").read_text()
+        lengths = {"RG12L240": "240000.0", "RG642L240": "240000.0", "RGCP642L240": "240000.0", "RGRE12L240": "240000.0", "RGLEN16": "16000.0", "RGCPLEN20": "20000.0"}
+        steps = {"RGRE12L240": 1200, "RG60DT20": 1200, "RGV48S150": 150, "RGTHA120F12": 720}
+        for case, (base, _, _) in cases.ONE_RUNS.items():
+            dt = steps.get(case, 600)
+            seconds = dt * (25 if "SND2" in case else 12)
+            self.assertEqual((cases.LONG_CASES[case], cases.FORECAST_RESTART_SECONDS[case]), ((seconds, seconds), seconds), case)
+            self.assertNotIn(case, cases.RESTART_CASES)
+            mesh, options = cases.MESH_CASES.get(case), dict(cases.INTERVAL_CASES.get(case, ()))
+            self.assertEqual((mesh[1] if mesh else options["config_dt"]), f"{dt}.0", case)
+            self.assertEqual(mesh[2] if mesh else options.get("config_len_disp"), lengths.get(case, cases.MESH_CASES[base][2] if mesh else None), case)
+            for table in ("CP_CASES", "THOMPSON_CASES", "RG_CASES"):
+                self.assertEqual(case in getattr(cases, table), base in getattr(cases, table), (case, table))
+            for table in ("OPTION_CASES", "CAM_CASES", "RG_PACKAGES", "CASES"):
+                self.assertEqual(getattr(cases, table).get(case), getattr(cases, table).get(base), (case, table))
+        for case, met in {"RGAPR": "FILE:2026-04-15_23", "RGCPSEP": "FILE:2026-09-22_23", "RGCAM1869": "FILE:1869-02-28_00"}.items():
+            self.assertEqual((cases.RG_MET_NAMES[case], cases.START_CASES[case][:13]), (met, met[5:]))
+        self.assertEqual([cases.LONG_CASES[case] for case in cases.LONGER_RUNS], [(21600, 10800), (259200, 10800), (259200, 10800)])
+        window = int(21600 / 595 + 0.5)  # atm_iau: NINT(window / config_dt)
+        last, first = cases.LONG_CASES["RGIAUD595"][0] // 595, cases.FORECAST_RESTART_SECONDS["RGIAUD595"] // 595
+        self.assertTrue(first < window < last)
+        self.assertEqual(cases.RESTART_CASES["RGIAUD595"][0] // 595, last - first)
+        for case, (base, ranks) in cases.MORE_PARALLEL.items():
+            self.assertEqual((cases.PARALLEL_CASES[case], cases.CASES[case]), ((base, ranks), cases.CASES[base]), case)
+        for case in ("RGPOM720P2", "RGPOMTP4", "RGPOPTP4"):
+            self.assertEqual(len(cases.CHECKED_STREAMS_CASES[case]), 1 if case in cases.STREAMS_COLD else 2)
+        for base in ("RGNT4", "RGCPNT4"):
+            self.assertEqual(sum(cases.SIZED_PARTITIONS[base]), 10242)
+        unlisted = {"RGTHA120F12", "RGNT4", "RGCPNT4"}  # only the cases on them run
+        for case in {*cases.ONE_RUNS, *cases.LONGER_RUNS, *cases.MORE_PARALLEL, "RGIAUD595", "RGPOM720P2", "RGPOMTP4", "RGPOPTP4"} - unlisted:
+            self.assertRegex(inputs, rf"[ |]{case}[|)]")
+
+    def test_rank0_aerosol(self):
+        """The aerosol stays in the cells of rank 0 and goes everywhere else; a field that is zero on either side already is refused."""
+        path, partition = self.path / "init.nc", self.path / "part"
+        partition.write_text("0\n1\n0\n3\n")
+        for held, good in (([1, 2, 3, 4], True), ([1, 0, 3, 0], False), ([0, 2, 0, 4], False)):
+            with nc.Dataset(path, "w") as data:
+                for name, n in (("Time", 1), ("nCells", 4), ("nVertLevels", 2)):
+                    data.createDimension(name, n)
+                data.createVariable("nifa", "f4", ("Time", "nCells", "nVertLevels"))[:] = np.array(held)[None, :, None]
+            if not good:
+                self.assertRaisesRegex(ValueError, "zero already", cases.keep_on_rank0, path, "nifa", partition)
+                continue
+            cases.keep_on_rank0(path, "nifa", partition)
+            with nc.Dataset(path) as data:
+                self.assertEqual(data["nifa"][0].tolist(), [[1, 1], [0, 0], [3, 3], [0, 0]])
+
     def test_outside_sets(self):
         """ci/rgone: the options of &damping are in that group, once and in every run of the case; the others in &nhyd_model."""
         inputs = (CI / "inputs.sh").read_text()
@@ -1507,6 +1557,8 @@ exec {shutil.which('mv')} "$@"
             if case in cases.RG_CASES:
                 self.assertEqual([case in t for t in (cases.CP_CASES, cases.THOMPSON_CASES)], [case.startswith("RGCP")] * 2, case)
         for case, start in cases.START_CASES.items():
+            if case in cases.ONE_RUNS:  # no restart run: test_run_cases
+                continue
             if case in cases.SET_FORMS:
                 continue
             self.assertEqual(cases.RG_MET_NAMES[case], f"FILE:{start[:13]}")

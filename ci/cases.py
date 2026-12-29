@@ -2411,6 +2411,64 @@ DISK_GIB.update({case: 40 for case in JW_SPHERES})
 IDEAL_PARALLEL = {"JWDTP2": ("JWDT", 2), "JWDTP8": ("JWDT", 8), "MWDT3P4": ("MWDT3", 4), "SCDT6P4": ("SCDT6", 4), "SCSEDP4": ("SCSED", 4)}  # NCAR's own partitions
 PARALLEL_CASES.update(IDEAL_PARALLEL)
 CASES.update({case: CASES[base] for case, (base, _) in IDEAL_PARALLEL.items()})
+# ---- Diffusion lengths, durations, dates, soundings, ranks and streams (ci/rgruns/README.md); none has run --------------------
+# One run without a restart, of 12 steps (the soundings 25): the state after steps 1, 2 and 10, the usual files at its end
+ONE_RUNS = {  # case: the case whose set-up it takes, config_dt in s, config_len_disp in m or None for the base's own
+    "RG12L240": ("RG12", 600, 240000), "RG642L240": ("RG642", 600, 240000), "RGCP642L240": ("RGCP642", 600, 240000), "RGRE12L240": ("RGRE12C", 1200, 240000),
+    "RGLEN16": ("RGN", 600, 16000), "RGCPLEN20": ("RGCPN", 600, 20000), "RG60DT20": ("RG60L", 1200, None), "RGV48S150": ("RGV48B", 150, None),
+    "RGAPR": ("RGN", 600, None), "RGCPSEP": ("RGCPN", 600, None), "RGCAM1869": ("RGCAM", 600, None), "RGSND2": ("RGSND", 600, None), "RGCPSND2": ("RGCPSND", 600, None),
+    "RGTHA120F12": ("RGTHA120", 720, None)}
+for _case, (_base, _dt, _length) in ONE_RUNS.items():
+    if _case in CASES:
+        raise ValueError(f"{_case} is already a case")
+    same_set_up(_case, _base)
+    LONG_CASES[_case] = ((25 if _base in SOUNDING_CASES else 12) * _dt,) * 2
+    FORECAST_RESTART_SECONDS[_case] = LONG_CASES[_case][0]
+    RESTART_CASES.pop(_case, None)
+    if _base in MESH_CASES:
+        MESH_CASES[_case] = (MESH_CASES[_base][0], f"{_dt}.0", f"{_length}.0" if _length else MESH_CASES[_base][2])
+        if _base in TINY_CASES:
+            TINY_CASES[_case] = TINY_CASES[_base]
+    else:
+        INTERVAL_CASES[_case] = (*INTERVAL_CASES.get(_base, ()), ("config_dt", f"{_dt}.0"), *((("config_len_disp", f"{_length}.0"),) if _length else ()))
+ONE_TRIAL_CASES += ("RG60DT20",)
+DISK_GIB["RG60DT20"] = 40
+CAM_CASES["RGCAM1869"] = CAM_CASES["RGCAM"]
+START_CASES.update({"RGAPR": "2026-04-15_23:30:00", "RGCPSEP": "2026-09-22_23:30:00", "RGCAM1869": "1869-02-28_00:00:00"})
+RG_MET_NAMES.update({case: f"FILE:{START_CASES[case][:13]}" for case in ("RGAPR", "RGCPSEP", "RGCAM1869")})
+STOP_CASES = ("RGAPR",)  # config_run_duration = 'none' and config_stop_time, the end of the last step
+for _case in ("RGSND2", "RGCPSND2"):
+    SOUNDING_CASES[_case], SOUNDING_DIRS[_case] = ("'02:00:00'", SOUNDING_CASES["RGSND"][1]), "rgsnd"
+# Longer forecasts, with the usual files every 3 h and the checkpoint one step after the middle; their first hours have steps 0-10 already
+LONGER_RUNS = {"RG60L6": ("RG60L", 6), "RG72": ("RG24", 72), "RGCP72": ("RGCP24", 72)}
+for _case, (_base, _hours) in LONGER_RUNS.items():
+    same_set_up(_case, _base)
+    LONG_CASES[_case] = (_hours * 3600, 3 * 3600)
+NO_STEPS_CASES += ("RG72", "RGCP72")
+ONE_TRIAL_CASES += tuple(LONGER_RUNS)
+DISK_GIB.update({"RG60L6": 40, "RG72": 20, "RGCP72": 20})  # estimates
+# The increment's window of 6 h with a step that does not divide it: NINT(21600 / 595) = 36 steps have it, and the run started again after step 35 counts from 0
+same_set_up("RGIAUD595", "RGIAU")
+IAU_CASES["RGIAUD595"], INTERVAL_CASES["RGIAUD595"] = IAU_CASES["RGIAU"], (("config_dt", "595.0"),)
+LONG_CASES["RGIAUD595"], FORECAST_RESTART_SECONDS["RGIAUD595"], RESTART_CASES["RGIAUD595"] = (39 * 595,) * 2, 35 * 595, (4 * 595,) * 3
+# One-rank cases that only their case on several ranks uses. RGDT20H: RGDT20 with the checkpoint after step 9; RGLD6: RGL for 12 steps of 360 s
+same_set_up("RGDT20H", "RGDT20")
+FORECAST_RESTART_SECONDS["RGDT20H"], RESTART_CASES["RGDT20H"] = 9 * 1200, (9 * 1200,) * 3
+same_set_up("RGLD6", "RGL")
+LBC_CASES["RGLD6"], INTERVAL_CASES["RGLD6"], LONG_CASES["RGLD6"] = (21600, LBC_CASES["RGL"][1][:2]), (("config_dt", "360.0"),), (4320, 2160)
+LBC_SIX_HOURS = (*LBC_SOUNDING_CASES, "RGLD6")  # one interval of boundary files
+MORE_PARALLEL = {"RGDT20P2": ("RGDT20H", 2), "RGLD6P4": ("RGLD6", 4), "RGTHA120P4": ("RGTHA120F12", 4), "RGTHAD10P4": ("RGTHADT10", 4), "RGCP480P4": ("RGCP480", 4),
+                 "DT130P4": ("DT130", 4), "RGTHAIP4": ("RGTHAI", 4), "RGTHAWP4": ("RGTHAW", 4), "RGNT4": ("RGN", 4), "RGCPNT4": ("RGCPN", 4)}
+PARALLEL_CASES.update(MORE_PARALLEL)
+CASES.update({case: CASES[base] for case, (base, _) in MORE_PARALLEL.items()})
+RANK0_AEROSOL = {"RGTHAIP4": "nifa", "RGTHAWP4": "nwfa"}  # the aerosol the init file holds, in the cells of rank 0 only: MPAS asks for its maximum over all ranks
+# ci/rgpop4's streams: RGPOMP2's with 720 s, RGPOMP4's and RGPOPP4's on blocks of other sizes (RGPOPTP4: the cold start only)
+SIZED_PARTITIONS.update({"RGNT4": (2558, 2559, 2562, 2563), "RGCPNT4": (2558, 2559, 2562, 2563)})
+for _case, _base in {"RGPOM720P2": "RGNE2", "RGPOMTP4": "RGNT4", "RGPOPTP4": "RGCPNT4"}.items():
+    POOL_RANK_CASES[_case] = STREAMS_CASES[_case] = _base
+    CASES[_case] = CASES[_base]
+STREAMS_DT["RGPOM720P2"] = 720
+STREAMS_COLD += ("RGPOPTP4",)
 # The step enters Kessler's scheme: there must be cloud water at the end (validate_cloud)
 CLOUD_CASES = ("SCDT1", "SCDT2", "SCDT6", "SCDT6P4", "SCLESDT6", "SCTKEDT6")
 
@@ -2546,7 +2604,7 @@ def stage_rg(case, downloads, package):
         path.write_text(set_nml(path.read_text(), "config_dt", REGION_DT[case]))
         path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
         path.write_text(set_nml(path.read_text(), "config_stop_time", "'2026-10-12_06:00:00'"))
-    if case in LBC_SOUNDING_CASES:  # the lbc phase to the end of the 6 h forecast
+    if case in LBC_SIX_HOURS:  # the lbc phase to the first boundary file after the start
         path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
         path.write_text(set_nml(path.read_text(), "config_stop_time", "'2026-10-12_06:00:00'"))
     if case in LBC_EDGE_CASES:
@@ -2895,6 +2953,24 @@ def zero_field(path, name):
         data.variables[name][...] = 0
 
 
+def keep_on_rank0(path, name, partition):
+    """Set the variable `name` of a file to zero in the cells that `partition` does not give to rank 0; both parts must have held something."""
+    import netCDF4 as nc
+    import numpy as np
+
+    other = np.array([int(line) for line in partition.read_text().split()]) != 0
+    with nc.Dataset(path, "r+") as data:
+        data.set_auto_maskandscale(False)
+        variable = data.variables[name]
+        if variable.dimensions[:2] != ("Time", "nCells"):
+            raise ValueError(f"{path} {name} has the dimensions {variable.dimensions}")
+        values = variable[...]
+        if not values[:, other].any() or not values[:, ~other].any():
+            raise ValueError(f"{path} {name} is zero already on rank 0 or on all the others")
+        values[:, other] = 0
+        variable[...] = values
+
+
 def rg_partition(mesh_path, ranks):
     """A partition of RG's mesh into `ranks` blocks for config_block_decomp_file_prefix (one 0-based block ID per cell,
     in cell order, the graph.info.part.N format mpas_block_decomp.F:107-250 reads): the cells sorted by lonCell (ties
@@ -3233,7 +3309,8 @@ def prepare_streams(case, trial):
 # The cases whose output check_streams_written requires complete and finite. The ones published before it only printed what they held
 # (files, variables and records of each run, as the published 4-rank cases with the same active packages: RGPODP4 and RGPOFP4, RGPOPP4)
 CHECKED_STREAMS_CASES = {"RGPOMP2": ((11, 1459, 20), (9, 1251, 18)), "RGPOPP2": ((11, 1587, 20), (9, 1377, 18)),
-                         "RGPOMP4": ((11, 1459, 20), (9, 1251, 18))}
+                         "RGPOMP4": ((11, 1459, 20), (9, 1251, 18)), "RGPOM720P2": ((11, 1459, 20), (9, 1251, 18)),
+                         "RGPOMTP4": ((11, 1459, 20), (9, 1251, 18)), "RGPOPTP4": ((11, 1587, 20),)}  # the last: STREAMS_COLD
 
 
 def check_streams_written(trial):
@@ -3247,7 +3324,7 @@ def check_streams_written(trial):
     plan = json.loads((trial / "plan.json").read_text())
     dt = plan["dt_seconds"]
     run_seconds = plan["steps_per_run"] * dt
-    for phase, totals in zip((STREAMS_PHASE, RESTART_PHASE), CHECKED_STREAMS_CASES[plan["case"]], strict=True):
+    for phase, totals in zip((STREAMS_PHASE, RESTART_PHASE)[:1 if plan["case"] in STREAMS_COLD else 2], CHECKED_STREAMS_CASES[plan["case"]], strict=True):
         run = trial / phase
         variables = times = 0
         begin = datetime.strptime(nml_value((run / "namelist.atmosphere").read_text(), "config_start_time"), "%Y-%m-%d_%H:%M:%S")
@@ -3851,7 +3928,7 @@ def prepare_one(case, downloads, build, trial):
         plan.update(phases=sorted(plan_phases(plan), key=("tables", "static", "init", LBC_PHASE, SFC_PHASE, IAU_PHASE, "steps", "forecast",
                                                           RESTART_PHASE).index))
         del plan["initdump_template"], plan["initdump_fields"]  # the mesh's own case has it: it is written before the first step
-    one_phase = case in SET_FORMS or case in NEW_STEPS or case in JW_SPHERES or (case in OFF_CASES and case not in (*OFF_ALL_PHASES, *YE_DAY))
+    one_phase = case in SET_FORMS or case in NEW_STEPS or case in ONE_RUNS or case in JW_SPHERES or (case in OFF_CASES and case not in (*OFF_ALL_PHASES, *YE_DAY))
     if case in NO_STEPS_CASES or one_phase:
         plan.update(phases=[phase for phase in plan_phases(plan) if phase != "steps"])
         for key in ("bisection_steps", "bisection_template", "bisection_fields", "initdump_template",
@@ -3914,6 +3991,10 @@ def prepare_one(case, downloads, build, trial):
                 begin = datetime.strptime(nml_value(atm_text, "config_start_time"), "%Y-%m-%d_%H:%M:%S")
                 text = add_nml(text, "config_run_duration", "config_stop_time", f"'{stamp_of(begin + timedelta(seconds=length))}'")
                 text = set_nml(text, "config_run_duration", "'none'")
+        if case in STOP_CASES:
+            begin = datetime.strptime(nml_value(atm_text, "config_start_time"), "%Y-%m-%d_%H:%M:%S")
+            text = add_nml(text, "config_run_duration", "config_stop_time", f"'{stamp_of(begin + timedelta(seconds=seconds))}'")
+            text = set_nml(text, "config_run_duration", "'none'")
         if case in CLOCK_CASES and phase in ("forecast", RESTART_PHASE):
             begin = restart_run["start_time"] if phase == RESTART_PHASE else nml_value(atm_text, "config_start_time")
             stop = datetime.strptime(begin, "%Y-%m-%d_%H:%M:%S") + timedelta(seconds=seconds)
@@ -4192,8 +4273,10 @@ def before_phase(trial, phase):
     if plan.get("base_case", plan["case"]) in RAIN_CASES and phases.index(phase) == phases.index("init") + 1:
         make_rain(trial / "init" / plan["init_file"])
         check_rain(trial / "init" / plan["init_file"], plan["dt_seconds"], plan["case"])
-    if plan["case"] in ZERO_AEROSOL and phases.index(phase) == phases.index("init") + 1:
-        zero_field(trial / "init" / plan["init_file"], ZERO_AEROSOL[plan["case"]])
+    if plan.get("base_case", plan["case"]) in ZERO_AEROSOL and phases.index(phase) == phases.index("init") + 1:
+        zero_field(trial / "init" / plan["init_file"], ZERO_AEROSOL[plan.get("base_case", plan["case"])])
+        if plan["case"] in RANK0_AEROSOL:
+            keep_on_rank0(trial / "init" / plan["init_file"], RANK0_AEROSOL[plan["case"]], trial / "package" / plan["partition_file"])
     if phase == RESTART_PHASE and plan["case"] in STREAM_FORMS and plan["case"] != "RGSTRP48":
         # the restart run in a directory that holds every file of the first run
         for path in sorted((trial / STREAMS_PHASE).iterdir()):
