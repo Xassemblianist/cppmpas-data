@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """SHA-256 of the raw values of every variable, one line each: `file variable type shape sha256` (file: relative to ROOT).
-    digests.py write ROOT OUT FILE...        writes OUT whole; not 0 if a file could not be read, OUT then holds the others
+    digests.py write ROOT OUT FILE...        writes OUT whole; not 0 if a file could not be read: OUT then holds the others, or stays as it was
     digests.py compare NEW REFERENCE...      variable by variable; 0 only if both sides hold the same files and variables with equal digests
     digests.py common:N NEW REFERENCE...     the same for the files that both sides hold; the others are named and do not count; at least N variables
 compare leaves out what CPPMPAS wrote (directories cppmpas), and a leading extra/ of a file's name (the 30-km session of 28 December 2026)."""
@@ -35,7 +35,8 @@ def lines_of(path, name):
 
 
 def write(root, out, files):
-    """OUT whole or not at all: a temporary name, fsync, rename. A file that cannot be read is named and does not keep the others away."""
+    """OUT whole or not at all: a temporary name, fsync, rename. A file that cannot be read is named and does not keep the others away, but an
+    OUT that is there already stays then: it may hold the only digests of files that are gone."""
     text, bad = [], 0
     for path in files:
         try:
@@ -44,6 +45,8 @@ def write(root, out, files):
             print(f"{path}: {error}", file=sys.stderr)
             bad += 1
     out = Path(out)
+    if bad and out.exists():
+        return bad
     new = out.with_name(out.name + ".new")
     with new.open("w") as f:
         f.write("".join(text))

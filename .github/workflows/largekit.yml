@@ -93,9 +93,9 @@ jobs:
               chmod +x /tmp/ssh_here; ln -s machine ../kit-link; mv ../kit ../kit-made; mv ../kit-link ../kit  # as on the machine: the directory `kit`
               export SSH=/tmp/ssh_here EVERY=10 AGAIN=5
               $fetch once machine ../mirror  # before the start
-              # 1. a limit of 60 s, shorter than the session, is moved; a second start is refused meanwhile; the mirror has an outage of a minute
+              # 1. a limit of 20 s, shorter than the session (49 s on a fast runner), is moved; a second start is refused meanwhile; the mirror has an outage of a minute
               began=$(date +%s)
-              LIMIT=60 go bash run.sh x480pa & first=$!
+              LIMIT=20 go bash run.sh x480pa & first=$!
               await STATUS ' preparing;| running;'
               sudo bash run.sh limit 1800
               await STATUS ' running;'
@@ -105,7 +105,7 @@ jobs:
               timeout 1500 $fetch mirror machine ../mirror | tee ../results/mirror.log
               grep -q 'NOT RECEIVED' ../results/mirror.log
               code=0; wait "$first" || code=$?
-              [ "$(sudo stat -c %Y results/STATUS)" -gt $((began + 60)) ]  # it ran on past its first limit
+              [ "$(sudo stat -c %Y results/STATUS)" -gt $((began + 20)) ]  # it ran on past its first limit
               keep x480pa 0 "$code"
               said x480pa 'ALL OF x480pa: 2 of 2 parts with every file the same, COMPLETE'
               cmp ../mirror/results/verdicts.txt ../results/x480pa/verdicts.txt
@@ -142,10 +142,12 @@ jobs:
               said x480pa-killed 'ALL OF x480pa: 1 of 2 parts'
               # 5. one byte of one variable differs: everything stays, KEPT names it, and it can be copied
               go bash run.sh x480pa & first=$!
-              await x480s/session.log ' cppmpas_single4: starts'
+              await x480s/session.log ' mpas_single4: starts'
               docker exec "$(sudo cat "$LOCK/container")" python3 -c '
-          import netCDF4
+          import netCDF4, time
           from pathlib import Path
+          while not Path("/work/x480s/single4/mpas_single4.done.json").exists():  # MPAS has ended; CPPMPAS takes 3 s
+              time.sleep(0.05)
           with netCDF4.Dataset(sorted(Path("/work/x480s/single4").glob("state.*.nc"))[1], "a") as data:
               data["theta"][0, 7, 7] += 1'
               code=0; wait "$first" || code=$?

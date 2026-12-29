@@ -614,6 +614,22 @@ class Scripts(unittest.TestCase):
         self.assertRegex(log, r"[1-9] pieces of evidence failed at first")
         self.assertEqual(list((self.path / "work").glob("**/state.*.nc")), [])
 
+    def test_large_evidence_late(self):
+        """The digests of MPAS's files have used up their tries when writing works again: the comparison takes them itself and deletes the files, and
+        the last try, after that, must not replace them."""
+        block = self.path / "results" / "x480s" / "digests"
+
+        def for_a_time(process, seen):
+            self.until(block.parent.is_dir)
+            block.touch()
+            seen("EVIDENCE digests of mpas_single4: failed (3)")
+            seen("EVIDENCE comparison of single4: failed (1)")
+            block.unlink()
+        code, log = self.large_session("x480pa", meanwhile=for_a_time, PACE="3", EVIDENCE_RETRY_SECONDS="1")
+        self.assertEqual(code, 0, log)
+        self.assertLess(log.index("EVIDENCE comparison of single4: worked now"), log.index("EVIDENCE digests of mpas_single4: worked now"))
+        self.assertRegex(log, r"ALL OF x480pa: 2 of 2 parts with every file the same, COMPLETE\n")
+
     def test_large_evidence_again(self):
         """It never works: every program runs, the last line says it, every file stays; `again` compares them without a program."""
         block = self.path / "results" / "x480s" / "digests"
@@ -839,6 +855,8 @@ class Scripts(unittest.TestCase):
         run = lambda *a: subprocess.run([sys.executable, str(CI / "large" / "digests.py"), *map(str, a)], capture_output=True, text=True)
         self.assertEqual(run("write", self.path, new, self.path / "a.nc").returncode, 0)
         text = new.read_text()
+        self.assertEqual((run("write", self.path, new, self.path / "gone.nc").returncode, new.read_text()), (1, text))  # digests that are there stay
+        self.assertEqual((run("write", self.path, old, self.path / "gone.nc", self.path / "a.nc").returncode, old.read_text()), (1, text))
         self.assertEqual(text.splitlines()[1], "a.nc u float64 1x4 " + hashlib.sha256(np.ones(4).tobytes()).hexdigest())
         for changed, code, found in ((text, 0, "3 variables the same, 0"), (text + "double1/cppmpas/b.nc u f 1 " + "0" * 64 + "\n", 0, "3 variables the same, 0"),
                                      ("".join("extra/" + x for x in text.splitlines(True)), 0, "3 variables"),
@@ -876,7 +894,7 @@ exit 0
         (machine / "kit" / "image.tar").write_text("x")
         env = {**os.environ, "PATH": f"{machine / 'bin'}:{os.environ['PATH']}", "NO_STOP": "1", "LOCK": str(self.path / "lock"), "LOOK_SECONDS": "1",
                "DOCKERS": str(self.path / "dockers"), "LASTS": "1.5"}
-        self.shell = lambda code, **more: subprocess.run(["bash", "-c", code], cwd=machine, capture_output=True, text=True, timeout=60, env={**env, **more})
+        self.shell = lambda code, **more: subprocess.run(["bash", "-c", code], cwd=machine, capture_output=True, text=True, timeout=300, env={**env, **more})
 
         def start(name="x480", **more):
             process = subprocess.Popen(["bash", "run.sh", *name.split()], cwd=machine, stdout=(self.path / "nohup").open("a"), stderr=subprocess.STDOUT,
@@ -929,7 +947,7 @@ exit 0
     def test_large_run_twice(self):
         """A second start while the first runs, from its own directory or another one, changes nothing, and kills nothing."""
         self.machine()
-        first = self.start(LASTS="7")
+        first = self.start(LASTS="20")
         self.until(lambda: " running;" in self.status())
         files = lambda: {p.name: p.read_bytes() for p in (self.path / "kit").glob("*") if p.is_file()} | {"STATUS": self.status()}
         before = files()
@@ -941,16 +959,17 @@ exit 0
         self.assertEqual(files(), before)
         self.assertFalse((other / "results").exists())
         self.assertFalse((self.path / "dockers" / "killed").exists())
-        self.assertEqual(first.wait(30), 0)
+        self.assertEqual(first.wait(120), 0)
 
     def test_large_run_limit(self):
-        """The one deadline: it strikes; it is moved, by hand and by `run.sh limit`; nothing unreadable or senseless in its file changes it."""
+        """The one deadline: it strikes; it is moved, by hand and by `run.sh limit`; nothing unreadable or senseless in its file changes it.
+        How it ended says what struck: the container outlives every wait here, so the times need no upper bound, which a loaded machine would break."""
         machine = self.machine()
-        begin = time.monotonic()
-        done = self.shell("bash run.sh x480; c=$?; rm -r results work kit; exit $c", LASTS="45", LIMIT_SECONDS="4")
+        begin = time.time()
+        done = self.shell("bash run.sh x480; c=$?; rm -r results work kit; exit $c", LASTS="900", LIMIT_SECONDS="4")
         self.assertEqual((done.returncode, "the time limit" in done.stdout), (6, True), done.stdout)
-        self.assertTrue(3 <= time.monotonic() - begin <= 15)
-        running = self.start(LASTS="60", LIMIT_SECONDS="25")
+        self.assertGreaterEqual(time.time() - begin, 3)
+        running = self.start(LASTS="900", LIMIT_SECONDS="800")
         self.until(lambda: " running;" in self.status())
         file, log = machine / "LIMIT_END", lambda: (machine / "results" / "run.log").read_text()
         end = file.read_text()
@@ -958,36 +977,35 @@ exit 0
                                              (lambda: file.write_text(""), "missing, empty or no time"), (lambda: file.write_text("9999999999\n"), "two days"),
                                              (lambda: file.write_text("0123456789\n"), "no time"), (lambda: (file.unlink(), file.mkdir()), "")), 1):
             change()
-            self.until(lambda: log().count("the last good limit stays") >= min(n, 5) and words in log(), 10)
+            self.until(lambda: log().count("the last good limit stays") >= min(n, 5) and words in log())
             self.assertIn(f"limit {end.strip()} ", self.status())
         time.sleep(2)
         self.assertIsNone(running.poll())
         file.rmdir()
-        done = self.shell("bash run.sh limit 6")
+        done = self.shell("bash run.sh limit 15")
         self.assertEqual(done.returncode, 0, done.stderr)
-        begin = time.monotonic()
-        self.assertEqual(running.wait(30), 6)
-        self.assertTrue(3 <= time.monotonic() - begin <= 12)
         end = file.read_text()
+        self.assertEqual(running.wait(120), 6)
+        self.assertGreaterEqual(time.time(), int(end))  # not before the new limit, and long before the old one
         done = self.shell("bash run.sh limit 60")  # nothing runs: never `taken`, and nothing is written
         self.assertEqual((done.returncode, "NOT TAKEN" in done.stderr, file.read_text()), (1, True, end))
 
     def test_large_run_limit_early(self):
         """The limit holds while the kit is prepared, and can be moved then; one that cannot be written ends the start before any container."""
         machine = self.machine()
-        (machine / "bin" / "zstd").write_text(f"#!/bin/bash\nsleep 6\nexec {shutil.which('zstd')} \"$@\"\n")
+        (machine / "bin" / "zstd").write_text(f"#!/bin/bash\nsleep 10\nexec {shutil.which('zstd')} \"$@\"\n")
         (machine / "bin" / "zstd").chmod(0o755)
-        begin = time.monotonic()
         self.assertEqual(self.shell("bash run.sh x480; c=$?; rm -rf results work kit; exit $c", LIMIT_SECONDS="2").returncode, 6)
-        self.assertLess(time.monotonic() - begin, 5)
-        running = self.start(LIMIT_SECONDS="4")
+        self.assertEqual(list((self.path / "dockers").glob("*c*")), [])  # no container, not even one that is gone: it did not wait for the end of the preparation
+        running = self.start(LIMIT_SECONDS="8")
         self.until(lambda: " preparing;" in self.status())
-        self.assertEqual(self.shell("bash run.sh limit 50").returncode, 0)
-        self.assertEqual(running.wait(30), 0)
+        self.assertEqual(self.shell("bash run.sh limit 500").returncode, 0)
+        self.assertEqual(running.wait(120), 0)
         self.shell("rm -rf results work kit LIMIT_END; mkdir LIMIT_END")
+        made = len(list((self.path / "dockers").glob("*c*")))
         done = self.shell("bash run.sh x480")
         self.assertEqual((done.returncode, "LIMIT_END cannot be written" in done.stdout), (3, True), done.stdout)
-        self.assertEqual(len(list((self.path / "dockers").glob("c*"))), 0)
+        self.assertEqual(len(list((self.path / "dockers").glob("*c*"))), made)
 
     def test_large_run_launcher_lost(self):
         """run.sh itself is killed, its container lives: a second start is refused and ends nothing; when it is over, `again` has the results."""

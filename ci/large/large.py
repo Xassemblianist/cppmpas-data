@@ -545,6 +545,8 @@ def digest(root, results, name, files):
     read; the others are there then."""
     pieces = results / "digests"
     pieces.mkdir(exist_ok=True)
+    if (pieces / f"{name}.txt").is_file() and not any(path.exists() for path in files):
+        return  # a late repetition: the comparison has taken them itself, and the files were deleted after it
     done = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "digests.py"), "write", str(root), str(pieces / f"{name}.txt"),
                            *map(str, files)], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=SECONDS)
     if done.returncode:
