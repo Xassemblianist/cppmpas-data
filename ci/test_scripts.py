@@ -2476,10 +2476,10 @@ exec {shutil.which('rm')} "$@"
                     data.createVariable(field if values else "other", "f4", ("Time", "n"))[:] = [[0, x] for x in values or [1]]
             cases.check_convection(self.path, "RGPOK")
         low, high = "mesoscale_reference", "convection_permitting"
-        for good in ((low, None, [0, 1, 1], [1]), (low, "suite", [0, -1, 1], [1]), (low, "cu_kain_fritsch", [0, 0, 0], [1]), (high, None, [0, 0, 0], [1]), (low, "off", [0, 0, 0], [0])):
+        for good in ((low, None, [0, 1, 1], [1]), (low, "suite", [0, -1, 1], [1]), (low, "cu_kain_fritsch", [0, 0, 0], [1]), (high, None, [0, 0, 0], [1]), (low, "off", [0, 0, 0], None)):
             check(*good)
         for bad, message in (((low, None, [0, 1, 0], [1]), "as cu_ntiedtke"), ((low, None, [1, 1, 1], [1]), "as cu_ntiedtke"), ((low, "cu_kain_fritsch", [0, 1, 0], [1]), "as cu_kain"),
-                             ((low, "cu_kain_fritsch", [0, 0, 0], [0]), "0 cells"), ((high, "off", [0, 0, 0], [1]), "1 cells"), ((low, None, None, [1]), "no rucuten_Edge"), ((low, None, [0, 1], None), "no rainc")):
+                             ((low, "cu_kain_fritsch", [0, 0, 0], [0]), "0 cells"), ((high, "off", [0, 0, 0], [0]), "rainc is there"), ((low, "off", [0, 1, 1], None), "as off"), ((low, None, None, [1]), "no rucuten_Edge"), ((low, None, [0, 1], None), "no rainc")):
             with self.assertRaisesRegex(ValueError, message):
                 check(*bad)
 

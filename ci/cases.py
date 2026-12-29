@@ -3882,7 +3882,8 @@ def check_streams_written(trial):
 
 def check_convection(trial, case):
     """The cold start of a case of _POOLS has the edge tendency of its convection scheme: MPAS always writes rucuten_Edge, and only the two Tiedtke
-    schemes fill it (mpas_atmphys_todynamics.F:450-463), after the first step. The others hold 0. Convective rain tells whether a scheme ran."""
+    schemes fill it (mpas_atmphys_todynamics.F:450-463), after the first step. The others hold 0. Convective rain tells whether a scheme ran;
+    without one MPAS has no rainc at all (Registry.xml: its packages are the three schemes')."""
     import netCDF4 as nc
     import numpy as np
 
@@ -3895,14 +3896,17 @@ def check_convection(trial, case):
     with nc.Dataset(pool) as data, nc.Dataset(end) as last:
         for file, name in ((data, "rucuten_Edge"), (last, "rainc")):
             file.set_auto_maskandscale(False)
-            if name not in file.variables:
+            if name == "rainc" and scheme == "off":
+                if name in file.variables:
+                    raise ValueError(f"{case}: rainc is there without a convection scheme")
+            elif name not in file.variables:
                 raise ValueError(f"{case}: no {name}")
         edges = [int(np.count_nonzero(record)) for record in data.variables["rucuten_Edge"]]
-        rain = int((last.variables["rainc"][-1] > 0).sum())
+        rain = 0 if scheme == "off" else int((last.variables["rainc"][-1] > 0).sum())
     print(f"{case}: {scheme}; values of rucuten_Edge that are not 0, by record: {edges}; cells with convective rain at the end: {rain}", flush=True)
     if edges[0] or (not all(edges[1:]) if scheme in ("cu_tiedtke", "cu_ntiedtke") else any(edges)):
         raise ValueError(f"{case}: rucuten_Edge is not as {scheme} leaves it")
-    if bool(rain) == (scheme == "off"):
+    if not rain and scheme != "off":
         raise ValueError(f"{case}: {rain} cells with convective rain, with the scheme {scheme}")
 
 
