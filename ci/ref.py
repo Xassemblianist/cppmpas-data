@@ -21,6 +21,7 @@ import threading
 import time
 
 import cases
+from cases import levels
 import nc_same
 
 MPAS_COMMIT = "f34984b2c89353cf31c235b08d3b4acd96b37bb3"
@@ -36,6 +37,8 @@ MPI_ENV_RANKS = {"OMPI_MCA_pml": "ob1", "OMPI_MCA_btl": "self,sm"}
 def mpiexec(ranks):
     return MPIEXEC if ranks == 1 else ("mpiexec", "--allow-run-as-root", "--oversubscribe", "-n", str(ranks))
 WORK = Path("/work")
+LEVEL_WORK = WORK / "levels"  # ci/sclev: the patched init_atmosphere_model
+LEVEL_INIT = LEVEL_WORK / "build" / "bin" / "init_atmosphere_model"
 # glibc libmvec's SSE4 vector log and log10 take an approximate reciprocal (rcpps) whose bits the hardware defines,
 # so physics loops gfortran vectorises give different last bits on Intel and AMD runners (rg-003 Intel vs rg-001/002
 # AMD differed from the first step). As CPPWRF does for WRF's references, every MPAS run preloads CPPWRF's
@@ -287,6 +290,15 @@ def apt_snapshot():
     return {"snapshot": snapshot[1], "inrelease_sha256": release[1]}
 
 
+def level_init(trial, plan, build):
+    """Build the patched init_atmosphere_model once a job and prove it on this case's mesh; what the receipt says of it."""
+    if not LEVEL_INIT.exists():
+        levels.build(LEVEL_WORK, FLAVOUR, build / "metadata")
+    published = build / "bin" / "init_atmosphere_model"
+    proof = levels.prove(trial, plan["init_file"], plan["layers"], launch, {"published": published, "patched": LEVEL_INIT}, nc_same.compare, WORK / "level-proof")
+    return {"patch_sha256": sha256(levels.PATCH), "executable_sha256": sha256(LEVEL_INIT), "phase": "init", "proof": proof}
+
+
 def main():
     downloads, build, target = WORK / "downloads", WORK / "build", WORK / "reference"
     target.mkdir()
@@ -352,7 +364,10 @@ def main():
             trial_path = replicas / trial
             cases.prepare(case, downloads, build, trial_path)
             timings[trial], peaks[trial] = {}, {}
-            phases = cases.plan_phases(json.loads((trial_path / "plan.json").read_text()))
+            plan = json.loads((trial_path / "plan.json").read_text())
+            phases = cases.plan_phases(plan)
+            if "layers" in plan and trial == "A":  # an init with level heights of our own (ci/sclev)
+                level_receipt = level_init(trial_path, plan, build)
             for phase in phases:
                 if phase == "tables":
                     print(f"{case}/{trial}/{phase}: build_tables", flush=True)
@@ -365,7 +380,7 @@ def main():
                 ranks = 1 if core == "init_atmosphere" else plan_ranks(trial_path)
                 print(f"{case}/{trial}/{phase} on {ranks} MPI rank{'s' if ranks > 1 else ''}", flush=True)
                 timings[trial][phase], peaks[trial][phase] = launch(
-                    trial_path / phase, build / "bin" / f"{core}_model", ranks,
+                    trial_path / phase, LEVEL_INIT if phase == "init" and "layers" in plan else build / "bin" / f"{core}_model", ranks,
                     phase in json.loads((trial_path / "plan.json").read_text()).get("allow_errors", []),
                     0 if core == "init_atmosphere" else phase_steps(json.loads((trial_path / "plan.json").read_text()), phase))
                 cases.after_phase(trial_path, phase)
@@ -396,6 +411,8 @@ def main():
                 p.relative_to(case_path / "package").as_posix(): sha256(p) for p in package_files(case_path / "package")},
             "trials": len(trials), "seconds": timings, "peak_rss_kib": peaks, "plan": plan,
         }
+        if "layers" in plan:
+            receipt["cases"][case]["level_init"] = level_receipt
         # a multi-rank case's inputs are its one-rank case's
         base = cases.FORM_CASES[case][0] if case in cases.FORM_CASES else cases.STREAMS_CASES.get(case, case)
         base = cases.PARALLEL_CASES.get(base, (base, 1))[0]

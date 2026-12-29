@@ -25,6 +25,8 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "rgcpf"))
 import make_mesh
+sys.path.insert(0, str(Path(__file__).resolve().parent / "sclev"))
+import levels
 
 # ID: (config_init_case, package tarball, mesh file in the package)
 CASES = {
@@ -2554,6 +2556,37 @@ DISK_GIB["RGPOM60"] = 40
 # The step enters Kessler's scheme: there must be cloud water at the end (validate_cloud)
 CLOUD_CASES = ("SCDT1", "SCDT2", "SCDT6", "SCDT6P4", "SCLESDT6", "SCTKEDT6")
 
+# ---- The supercell with 40 thin or uneven layers (ci/sclev/README.md); none has run ------
+# case: the case whose set-up it takes, the thicknesses in m from the surface up. Its init runs a patched init_atmosphere_model (levels.py)
+THIN_250 = (250, 750, *[500] * 38)
+THIN_450 = (450, 550, *[500] * 38)
+LAYER_CASES = {
+    "SCDZ20": ("SC", (20, 980, *[500] * 38)), "SCLESDZ250": ("SCLES", THIN_250), "SCTKEDZ250": ("SCTKE", THIN_250), "SCY2DZ250": ("SCY2", THIN_250),
+    "SCDZ": ("SC", (*[500] * 19, 250, 750, *[500] * 19)), "SCSEDU": ("SCSED", (400, 600) * 20), "SCDZ450": ("SC", THIN_450),
+    "SCM2DZ450": ("SC", THIN_450), "SCSEDDZ450": ("SCSED", THIN_450)}
+for _case, (_base, _layers) in LAYER_CASES.items():
+    if _case in CASES:
+        raise ValueError(f"{_case} is already a case")
+    levels.interfaces(_layers)
+    same_set_up(_case, _base)
+    if _base in LES_CASES:
+        LES_CASES[_case] = LES_CASES[_base]
+    LONG_CASES[_case] = (900, 300)
+PLANE_CASES["SCY2DZ250"] = PLANE_CASES["SCY2"]
+PLANE_SIZES = {"SCM2DZ450": (158, 181)}  # columns and cells in a column: 28,598 cells
+# rain in the initial state on SC's own mesh with SC's step: SCSED's, its radius 20 times smaller as the mesh is
+THIN_RAIN = ("SCDZ20", "SCLESDZ250", "SCTKEDZ250", "SCY2DZ250", "SCDZ")
+RAIN_CASES.update({case: None for case in THIN_RAIN})
+RAIN_SCALES.update({case: 1 for case in THIN_RAIN})
+RAIN_RADIUS = {case: 15.0e3 for case in THIN_RAIN}
+# 3 s and 250 m: Kessler splits a fall faster than 62.5 m/s, which no rain has (README); there must be rain, not a split
+RAIN_WHOLE = ("SCLESDZ250", "SCTKEDZ250", "SCY2DZ250P4", "SCY2DZ250", "SCDZP4", "SCDZ")
+LAYER_PARALLEL = {"SCY2DZ250P4": ("SCY2DZ250", 4), "SCDZ450P4": ("SCDZ450", 4), "SCDZP4": ("SCDZ", 4)}
+PARALLEL_CASES.update(LAYER_PARALLEL)
+CASES.update({case: CASES[base] for case, (base, _) in LAYER_PARALLEL.items()})
+RANGE_PARTITIONS["SCY2DZ250P4"] = 4  # NCAR's partition is for 28,080 cells
+CLOUD_CASES += ("SCDZ450", "SCDZ450P4", "SCM2DZ450")
+
 
 def stage_rg(case, downloads, package):
     """RG cases: the static (or grid) file and its graph partition file from NCAR's archive, the met file, and the
@@ -2871,6 +2904,8 @@ def stage_package(case, downloads, package):
     if case in SC_LEVEL_CASES:
         path = package / "namelist.init_atmosphere"
         path.write_text(set_nml(path.read_text(), "config_nvertlevels", str(SC_LEVEL_CASES[case])))
+    if case in PLANE_SIZES:
+        levels.tile_plane(package / mesh, *PLANE_SIZES[case])
     if case in PLANE_CASES:
         scale = PLANE_CASES[case][1]
         if scale == 1:
@@ -2985,7 +3020,7 @@ def double_plane(path, copies=2):
     old.unlink()
 
 
-def make_rain(path):
+def make_rain(path, radius=300.0e3):
     """Write rain into the initial state: 15 g/kg up to 12 km, less above, 1 g/kg at 20 km, times cos(pi/2 r / R)**2 inside
     R = 300 km around the mean of the cell centres."""
     import netCDF4 as nc
@@ -2996,7 +3031,7 @@ def make_rain(path):
         x, y = (np.asarray(data.variables[name][:], "f8") for name in ("xCell", "yCell"))
         z = np.asarray(data.variables["zgrid"][:], "f8")
         z = 0.5 * (z[:, 1:] + z[:, :-1])
-        r = np.minimum(np.hypot(x - x.mean(), y - y.mean()) / 300.0e3, 1.0)
+        r = np.minimum(np.hypot(x - x.mean(), y - y.mean()) / radius, 1.0)
         rain = np.interp(z, (0.0, 12.0e3, 20.0e3), (0.015, 0.015, 0.001)) * (np.cos(0.5 * np.pi * r) ** 2 * (r < 1.0))[:, None]
         qr = data.variables["qr"]
         if qr[:].any():
@@ -3020,7 +3055,7 @@ def rain_parts(path, dt):
 def check_rain(path, dt, case):
     parts = rain_parts(path, dt)
     print(f"{case}: Kessler splits the first fall of the rain into up to {parts} parts", flush=True)
-    if parts < 2:
+    if parts < 2 and case not in RAIN_WHOLE:
         raise ValueError(f"{case}: the rain falls less than 0.75 of a layer in a step")
 
 
@@ -4024,6 +4059,9 @@ def prepare_one(case, downloads, build, trial):
         "restart_template": restart_template, "restart_seconds": restart_seconds,
         "restart_timestamp_file": timestamp_file,
     }
+    if case in LAYER_CASES:
+        plan["layers"] = list(LAYER_CASES[case][1])
+        levels.write_heights(init / levels.HEIGHTS, plan["layers"])
     if case in UGWP_CASES:
         options = dict(UGWP_CASES[case])
         init_streams_root = ET.parse(init / "streams.init_atmosphere").getroot()
@@ -4456,8 +4494,10 @@ def before_phase(trial, phase):
         stage_forms(trial, phase)
     if plan["case"] in INIT_CHANGES and phases.index(phase) == phases.index("init") + 1:
         rewrite_init(trial / "init" / plan["init_file"], **INIT_CHANGES[plan["case"]])
+    if "layers" in plan and phases.index(phase) == phases.index("init") + 1:
+        levels.check_file(trial / "init" / plan["init_file"], plan["layers"])
     if plan.get("base_case", plan["case"]) in RAIN_CASES and phases.index(phase) == phases.index("init") + 1:
-        make_rain(trial / "init" / plan["init_file"])
+        make_rain(trial / "init" / plan["init_file"], RAIN_RADIUS.get(plan.get("base_case", plan["case"]), 300.0e3))
         check_rain(trial / "init" / plan["init_file"], plan["dt_seconds"], plan["case"])
     if plan.get("base_case", plan["case"]) in ZERO_AEROSOL and phases.index(phase) == phases.index("init") + 1:
         zero_field(trial / "init" / plan["init_file"], ZERO_AEROSOL[plan.get("base_case", plan["case"])])

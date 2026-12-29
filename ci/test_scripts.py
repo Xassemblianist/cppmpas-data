@@ -26,6 +26,7 @@ CI = Path(__file__).resolve().parent
 sys.path[:0] = [str(CI), str(CI / "kcount")]
 import acceptance
 import cases
+from cases import levels
 import count
 import warm
 import ref
@@ -1428,6 +1429,136 @@ exec {shutil.which('mv')} "$@"
             self.assertRegex(inputs, rf"[ |]{case}[|)]")
         self.assertEqual(cases.PLANE_COPIES, {"SCY6": 6})
         self.assertLessEqual(set(cases.JW_SPHERES), set(cases.ONE_TRIAL_CASES) & set(cases.SWAP_GIB) & set(cases.DISK_GIB))
+
+    def test_layer_cases(self):
+        """ci/sclev: the thicknesses, set-up, rain, ranks and inputs of the supercell cases with thin or uneven layers."""
+        inputs = (CI / "inputs.sh").read_text()
+        first = {"SCDZ20": (20, 980), "SCDZ": (500, 500), "SCSEDU": (400, 600), **{c: (250, 750) for c in ("SCLESDZ250", "SCTKEDZ250", "SCY2DZ250")},
+                 **{c: (450, 550) for c in ("SCDZ450", "SCM2DZ450", "SCSEDDZ450")}}
+        self.assertEqual(set(first), set(cases.LAYER_CASES))
+        for case, (base, layers) in cases.LAYER_CASES.items():
+            self.assertEqual((len(layers), sum(layers), layers[:2]), (40, 20000, first[case]), case)
+            self.assertEqual((cases.CASES[case], cases.LONG_CASES[case]), (cases.CASES[base], (900, 300)), case)
+            self.assertEqual(cases.LES_CASES.get(case), cases.LES_CASES.get(base), case)
+            self.assertEqual(cases.PLANE_CASES.get(case), cases.PLANE_CASES.get(base), case)
+            self.assertIn(case, cases.SUPERCELL_CASES)
+            self.assertNotIn(case, cases.SC_LEVEL_CASES)
+            self.assertEqual(case in cases.RAIN_CASES, base == "SCSED" or case in cases.THIN_RAIN, case)
+        self.assertEqual(cases.LAYER_CASES["SCDZ"][1][18:22], (500, 250, 750, 500))
+        self.assertEqual(cases.LAYER_CASES["SCSEDU"][1], (400, 600) * 20)
+        for case in (*cases.LAYER_CASES, *cases.LAYER_PARALLEL):
+            self.assertRegex(inputs, rf"[ |]{case}[|)][^\n]*ids=\(SC build\)")
+        for case in cases.THIN_RAIN:
+            self.assertEqual((cases.RAIN_SCALES[case], cases.RAIN_RADIUS[case]), (1, 15.0e3), case)
+        for case, (base, ranks) in cases.LAYER_PARALLEL.items():
+            self.assertEqual((cases.PARALLEL_CASES[case], ranks, case in cases.RANGE_PARTITIONS), ((base, 4), 4, base == "SCY2DZ250"), case)
+
+    def test_level_heights(self):
+        """The list of heights, and an initial file whose heights or metrics are not the list's."""
+        for wrong in ((500,) * 39, (500,) * 39 + (501,), (0, 1000) + (500,) * 38, (250.5, 749.5) + (500,) * 38):
+            self.assertRaises(ValueError, levels.interfaces, wrong)
+        layers = (20, 980) + (500,) * 38
+        levels.write_heights(self.path / "z.txt", layers)
+        self.assertEqual([float(z) for z in (self.path / "z.txt").read_text().split()], [0, 20, *range(1000, 20001, 500)])
+        path = self.path / "init.nc"
+        for kind in ("f4", "f8"):
+            for spoil in (None, "zgrid", "rdzw", "rdzu"):
+                z, thick = np.array(levels.interfaces(layers), "f8"), np.array(layers, "f8")
+                fields = {"zgrid": np.array([z, z]), "rdzw": 1 / thick, "rdzu": np.append(0, 2 / (thick[1:] + thick[:-1]))}
+                if spoil:
+                    fields[spoil].flat[-1] *= 1.0001
+                with nc.Dataset(path, "w") as data:
+                    for name, n in (("nCells", 2), ("nVertLevels", 40), ("nVertLevelsP1", 41)):
+                        data.createDimension(name, n)
+                    for name, value in fields.items():
+                        data.createVariable(name, kind, ("nCells", "nVertLevelsP1") if value.ndim == 2 else ("nVertLevels",))[:] = value
+                if spoil:
+                    self.assertRaisesRegex(ValueError, spoil, levels.check_file, path, layers)
+                else:
+                    levels.check_file(path, layers)
+
+    def test_level_build(self):
+        """The build script of the patched init: ci/build.sh's, the patch before it, one core, another directory for the result."""
+        text = (CI / "build.sh").read_text()
+        ours = levels.build_script(text, "/work/levels/build")
+        self.assertEqual(subprocess.run(["bash", "-n"], input=ours, text=True).returncode, 0)
+        whole = text.splitlines()
+        changed = [line for line in ours.splitlines() if line not in whole]
+        self.assertEqual(changed, ["out=/work/levels/build", f'patch -d "$source" -p1 --fuzz=0 < "{levels.PATCH}"', "for core in init_atmosphere; do"])
+        self.assertNotIn("zstd", ours)
+        self.assertRaisesRegex(ValueError, "0 times", levels.build_script, text.replace("out=/work/build", "out=/work/b"), "/x")
+        lines = levels.PATCH.read_text().splitlines()
+        self.assertEqual([x for x in lines if x.startswith("-") and not x.startswith("---")], ["-            zc(k) = zt*(real(k-1)*dz/zt)**str "])
+
+    def test_level_proof(self):
+        """The proof runs both builds on even layers in the case's own directory and stops at any difference."""
+        layers = [20, 980] + [500] * 38
+        trial = self.path / "A"
+        (trial / "package").mkdir(parents=True)
+        (trial / "init").mkdir()
+        (trial / "package" / "mesh").write_text("mesh")
+        (trial / "init" / "mesh").symlink_to("../package/mesh")
+        levels.write_heights(trial / "init" / levels.HEIGHTS, layers)
+        for spoil in (False, True):
+            seen = []
+
+            def run(directory, binary):
+                heights = directory / levels.HEIGHTS
+                seen.append((binary, heights.read_text() if heights.exists() else None, (directory / "mesh").read_text()))
+                (directory / "init.nc").write_text(binary if spoil else "same")
+
+            def compare(left, right):
+                return ["differs"] if left.read_text() != right.read_text() else []
+
+            args = (trial, "init.nc", layers, run, {"published": "p", "patched": "q"}, compare, self.path / "proof")
+            if spoil:
+                self.assertRaisesRegex(ValueError, "differs from the published", levels.prove, *args)
+            else:
+                self.assertIn("bit for bit", levels.prove(*args))
+                self.assertFalse((self.path / "proof").exists())
+            self.assertEqual(seen, [("p", None, "mesh"), ("q", "".join(f"{500 * k}.0\n" for k in range(41)), "mesh")])
+        self.assertIn("20.0", (trial / "init" / levels.HEIGHTS).read_text())
+
+    def test_tile_plane(self):
+        """A plane made again with its own size is itself; with another size every link goes both ways and no cell is its own neighbour."""
+        def plane(path, columns, rows):
+            n = columns * rows
+            at = lambda c, r: c % columns * rows + r % rows + 1
+            with nc.Dataset(path, "w") as data:
+                data.on_a_sphere = "NO"
+                for name, size in (("nCells", n), ("nEdges", 3 * n), ("nVertices", 2 * n), ("maxEdges", 6), ("TWO", 2)):
+                    data.createDimension(name, size)
+                c, r = (a.ravel() for a in np.meshgrid(np.arange(columns), np.arange(rows), indexing="ij"))
+                near = [[at(c - 1, r + c % 2 - 1), at(c, r - 1), at(c + 1, r + c % 2 - 1), at(c + 1, r + c % 2), at(c, r + 1), at(c - 1, r + c % 2)]
+                        for c, r in zip(c, r)]
+                data.createVariable("xCell", "f8", ("nCells",))[:] = 2.0 * (c + 1)
+                data.createVariable("yCell", "f8", ("nCells",))[:] = r + 0.5 * (c % 2) + 0.5
+                data.createVariable("indexToEdgeID", "i4", ("nEdges",))[:] = np.arange(1, 3 * n + 1)
+                data.createVariable("cellsOnCell", "i4", ("nCells", "maxEdges"))[:] = near
+                data.createVariable("cellsOnEdge", "i4", ("nEdges", "TWO"))[:] = [(near[i][k], i + 1) for i in range(n) for k in range(3)]
+                data.createVariable("dcEdge", "f8", ("nEdges",))[:] = 1.0
+        path, want = self.path / "a.nc", self.path / "b.nc"
+        for size in ((12, 10), (10, 13), (8, 7)):
+            plane(path, 12, 10)
+            plane(want, *size)
+            levels.tile_plane(path, *size)
+            with nc.Dataset(path) as a, nc.Dataset(want) as b:
+                for name in b.variables:
+                    self.assertTrue(np.allclose(a[name][:], b[name][:], rtol=0, atol=1e-10), (size, name))
+        self.assertRaisesRegex(ValueError, "whole columns", levels.tile_plane, path, 9, 8)
+
+    def test_thin_rain(self):
+        """Rain that Kessler does not split is accepted only where the README says so."""
+        path = self.path / "init.nc"
+        with nc.Dataset(path, "w") as data:
+            for name, n in (("Time", 1), ("nCells", 2), ("nVertLevels", 2), ("nVertLevelsP1", 3)):
+                data.createDimension(name, n)
+            data.createVariable("zgrid", "f8", ("nCells", "nVertLevelsP1"))[:] = [[0, 250, 1000]] * 2
+            for name, value in (("rho", 1.1), ("qr", 0.015)):
+                data.createVariable(name, "f8", ("Time", "nCells", "nVertLevels"))[:] = value
+        for case in cases.RAIN_WHOLE:
+            cases.check_rain(path, 3, case)
+        self.assertRaisesRegex(ValueError, "less than 0.75", cases.check_rain, path, 3, "SCDZ20")
 
     def test_rain_parts(self):
         """The parts of Kessler's first fall: nint(0.5 + Courant number / 0.75), from the fastest column and layer."""
