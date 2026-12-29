@@ -148,11 +148,12 @@ if (( swap_gib > 0 )); then
     sudo rm -f /swapfile.pair
 fi
 sudo chown -R "$(id -u):$(id -g)" "$work/result" "$work/archive" "$work/failed" 2> /dev/null || true
+# before the packing, which can fail or be cancelled
+[[ -s "$work/result/summary.json" ]] || { echo "INCOMPLETE: no summary" >&2; status=1; }
+python3 ci/pair/history.py record "$work" || { echo "The receipt of a difference is missing" >&2; status=1; }
 if [[ -d "$work/failed" ]]; then
     tar -C "$work" -cf - failed | zstd -q -T0 -3 -o "$work/failed.tar.zst"
     rm -rf "$work/failed"
     ls -l "$work/failed.tar.zst"
 fi
-[[ -s "$work/result/summary.json" ]] || { echo "INCOMPLETE: no summary" >&2; exit 1; }
-python3 ci/pair/history.py record "$work"
 exit "$status"
