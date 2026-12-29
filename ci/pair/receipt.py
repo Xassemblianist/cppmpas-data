@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """What one side of an acceptance must hold beside its digests: the build and the environment (environment), and the texts, inputs and commands of its runs
-against the plan (recipe). A value that is missing is a refusal. That the inputs of a phase are the right files is what cases.validate checks in the job."""
+against the plan (recipe). A value that is missing is a refusal."""
 import hashlib
 import json
 from pathlib import Path
@@ -39,6 +39,24 @@ def environment(made, result):
     for key in ("launcher", "mpi_environment", "mpi_version", "glibc", "io", "stack_limit", "environment"):
         if not made["run"].get(key):
             raise Refused(f"MPAS run {key}")
+
+
+def needed(plan, phase, case):
+    """{name: what the ledger must say} of the files that a model run cannot do without, from the plan and MPAS's own provenance"""
+    out = {plan["init_file"]: "trial:init/" + plan["init_file"]}
+    if phase == "restart":
+        out[plan["restart_run"]["input_restart"]] = "trial:forecast/" + plan["restart_run"]["input_restart"]
+    out.update({name: "trial:lbc/" + name for name in plan.get("lbc", {}).get("files", [])})
+    if plan.get("sfc"):
+        out[plan["sfc"]["file"]] = "trial:sfc/" + plan["sfc"]["file"]
+    if plan.get("iau"):
+        out[plan["iau"]["restart_name" if phase == "restart" else "name"]] = "trial:iau/" + plan["iau"]["file"]
+    if plan.get("ugwp"):
+        out[plan["ugwp"]["oro_file"]] = "trial:init/" + plan["ugwp"]["oro_file"]
+    out.update({name: case["thompson_tables_sha256"].get(name) for name in plan.get("thompson_tables", [])})
+    if plan.get("partition_file"):
+        out[plan["partition_file"]] = case["partition"]["sha256"]
+    return out
 
 
 def recipe(path, plan, phases, models, result, made):
@@ -81,6 +99,9 @@ def recipe(path, plan, phases, models, result, made):
                 raise Refused(f"{phase}/{name}: not the recorded input")
     mpiexec = lambda ranks: [] if ranks == 1 else ["mpiexec", "--allow-run-as-root", "--oversubscribe", "-n", str(ranks)]
     for phase in models:
+        for name, value in needed(plan, phase, made["cases"][result["case"]]).items():
+            if value is None or result["inputs"][phase].get(name) != value:
+                raise Refused(f"{phase}/{name}: missing, or not the input that the plan names")
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "namelist.atmosphere").write_bytes(held[f"mpas/{phase}/namelist.atmosphere"])
             line = port.command(port.box.KIT / made["mpas"]["precision"], port.box.RUN, port.box.OUT, plan, phase, port.box.KIT / "rrtmg", mpiexec, Path(tmp))
