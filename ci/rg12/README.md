@@ -13,7 +13,16 @@ RG60's package (`ci/rg60`) on the coarse end of MPAS's icosahedral meshes. **Non
 | 12, 7054 km | RG12S15, RG12S300, RG12 | RGCP12S15, RGCP12S300, RGCP12 | 15 s, 300 s, 1800 s |
 | 12 | RGRE12C: `config_microp_re = true` | | 1200 s |
 
-One rank, both precisions, each with steps 0-10, a forecast and a restart run:
+Between NCAR's meshes (`BETWEEN_MESHES`; 12 steps, states after steps 1, 2 and 10, no restart run, the surface of x1.10242's nearest cells):
+
+| Cells | Case | `config_dt`, `config_len_disp` | Mesh |
+| --- | --- | --- | --- |
+| 4002 | RG384 | 600 s, 384 km | the icosahedron's edges cut into 20 parts |
+| 368642 | RG40 | 240 s, 40 km | into 192 parts; one trial a job, 76 GiB of swap |
+| 23042 | RGCP160D11 | 660 s, 160 km | into 48 parts |
+| 10243 | RGN10243 | 480 s, 240 km | into 32 parts and one cell more; the 283 cells around it moved to the centres of their areas (`x1.10243.points`): 15 cells with 5, 3 with 7 neighbours; 181 to 283 km between cells; the number of cells leaves 3 when divided by 4 |
+
+The others: one rank, both precisions, each with steps 0-10, a forecast and a restart run:
 
 | `config_dt` | Forecast | Restart run |
 | --- | --- | --- |

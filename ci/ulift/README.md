@@ -6,6 +6,7 @@ Defined and staged with stand-in inputs; **none of these cases has run yet**. De
 | --- | --- | --- |
 | RG30, RG30P4 | RG60's package on NCAR's 30-km x1.655362 (655,362 cells), `config_dt` 180 s; on 4 ranks (longitude sectors). FP32 only | 12 |
 | RGL30 | RGL60's circle cut out of the 30-km static file, `config_dt` 180 s | 12 |
+| RGCPL30 | RGL30 with `convection_permitting`; the state after steps 1, 2 and 10 too | 12 |
 | RGVRH, RGCPVRH | `ci/rgvr`'s package on x4.163842 (92-25 km), either suite, `config_dt` 150 s | 14 |
 | RG480, RGCP480 | RG60's package on x1.2562 (480 km), either suite, `config_dt` 1800 s: steps 0-10, 6 h, a restart from 03:30 | 10, 12, 5 |
 | RGDT20P4, RGCPDT20P4 | `config_dt` 1200 s on 4 ranks of x1.10242; RGCPDT20's phases | 10, 18, 8 |

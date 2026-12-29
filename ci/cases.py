@@ -2136,6 +2136,29 @@ def cut_region(case, downloads, package, check=True):
             shutil.move(work / name, package / name)
 
 
+def cut_made(package, case):
+    """The region of a case whose global mesh the job made itself: cut in the package, the global static file removed."""
+    import netCDF4 as nc
+
+    source_name, points, *_ = REGION_CASES[case]
+    names = (CASES[case][2], RG_PACKAGES[case][1])
+    with tempfile.TemporaryDirectory(dir=package.parent) as work:
+        work = Path(work)
+        with tarfile.open(package / REGION_TOOL, "r:gz") as source:
+            source.extractall(work / "tool", filter="data")
+        tool, = (work / "tool").iterdir()
+        shutil.move(package / source_name, work / source_name)
+        (work / "region.pts").write_text(points)
+        subprocess.run([sys.executable, tool / "create_region", "region.pts", source_name], cwd=work, check=True, stdout=subprocess.DEVNULL)
+        with nc.Dataset(work / names[0]) as data:
+            cells = len(data.dimensions["nCells"])
+        if cells != REGION_CELLS[case]:
+            raise ValueError(f"{case}: the region has {cells} cells, expected {REGION_CELLS[case]}")
+        for name in names:
+            print(f"{case}: {make_mesh.sha256(work / name)}  {name}", flush=True)
+            shutil.move(work / name, package / name)
+
+
 def region_facts(case, downloads, out):
     """The files of a REGION_CASES case cut into `out`, their SHA-256, and what CPPMPAS's limits need: the cells and the spacing."""
     import netCDF4 as nc
@@ -2164,7 +2187,7 @@ def region_facts(case, downloads, out):
 
 def tiny_source(case):
     """The static file a TINY_CASES mesh takes its surface from."""
-    return "x1.10242.static.nc" if case in STRETCHED else TINY_SOURCE[1]
+    return "x1.10242.static.nc" if case in STRETCHED or case in BETWEEN_MESHES else TINY_SOURCE[1]
 
 
 # ---- Dates, aerosol input, analysis update, output forms and idealized meshes that no run had (ci/rgaxis/README.md); none has run ----
@@ -2530,6 +2553,49 @@ for _case in INIT_CHANGES:
 # value, in Pa, and 1 % above the second: RRTMG's longwave then adds 1 layer in some columns and 4 in others (scale_columns)
 INIT_CHANGES["RGLW14"] = {"top": (590.0, 1410.0)}
 twelve_steps("RGLW14", "RGN", 600, history=6 * 600)
+# Uniform meshes between NCAR's (ci/rg12/README.md), 12 steps, the surface of x1.10242's nearest cells: the case it runs like, the cells, config_dt, config_len_disp
+BETWEEN_MESHES = {"RG384": ("RG642", 4002, 600, 384000), "RG40": ("RG642", 368642, 240, 40000), "RGCP160D11": ("RGCP642", 23042, 660, 160000), "RGN10243": ("RG642", 10243, 480, 240000)}
+for _case, (_base, _cells, _dt, _length) in BETWEEN_MESHES.items():
+    twelve_steps(_case, _base, _dt)
+    del INTERVAL_CASES[_case]  # MESH_CASES has the step
+    MESH_CASES[_case], TINY_CASES[_case] = (f"x1.{_cells}", f"{_dt}.0", f"{_length}.0"), _cells
+    CASES[_case], RG_PACKAGES[_case] = (7, "x1.10242_static.tar.gz", f"x1.{_cells}.static.nc"), ("rg60", f"x1.{_cells}.graph.info")
+# RGL90 (ci/rgl/README.md): RGL's set-up on a circle of 20,018 cells cut out of a 90-km mesh, the icosahedron's edges in 85 parts
+twelve_steps("RGL90", "RGL", 540)
+del INTERVAL_CASES["RGL90"]
+MESH_CASES["RGL90"], TINY_CASES["RGL90"], BETWEEN_MESHES["RGL90"] = ("x1.72252", "540.0", "90000.0"), 72252, ("RGL", 72252, 540, 90000)
+CASES["RGL90"], RG_PACKAGES["RGL90"] = (7, "x1.10242_static.tar.gz", "rgl90.static.nc"), ("rgl", "rgl90.graph.info")
+REGION_CASES["RGL90"] = ("x1.72252.static.nc", "Name: rgl90\nType: circle\nPoint: 40.0, 20.0\nradius: 6421000.0\n", None, None)
+REGION_DT["RGL90"], REGION_CELLS = "540.0", {"RGL90": 20018}
+REGION_TOOL = "region_tool.tar.gz"  # in the package: MPAS-Limited-Area for the cut before the init phase
+# Two days of other weather (ci/rgdays/README.md): the case it runs like, the start, and the first-guess files in place of RG's
+WEATHER = {"STM": ("2023-09-10_12", "2023-09-10_18", ("rg-gfs-20230910T12.wps", "rg-gfs-20230910T18.wps")),
+           "WIN": ("2025-01-25_00", "2025-01-25_06", ("rg-gfs-20250125T00.wps", "rg-gfs-20250125T06.wps"))}
+WEATHER_CASES = {"RG60STM": "STM", "RG60WIN": "WIN", "RGL60STM": "STM", "RGL60WINR": "WIN"}
+STORMS = {"Daniel": (32.0, 21.5), "Lee": (21.75, -61.0)}  # the lowest sea-level pressure of both in the analysis of 2023-09-10 12 UTC
+RG_RELEASES = {}  # the first-guess file in the `inputs` release, where it is not RG's
+for _case, _day in WEATHER_CASES.items():
+    _start, _next, _files = WEATHER[_day]
+    if _case == "RGL60WINR":
+        same_set_up(_case, "RGL60")
+        LONG_CASES[_case], FORECAST_RESTART_SECONDS[_case], RESTART_CASES[_case] = (12 * 360,) * 2, 6 * 360, (6 * 360,) * 3
+    else:
+        twelve_steps(_case, "RGL60" if "L" in _case else "RG60L", 360)
+    if "L" in _case:
+        REGION_CASES[_case], REGION_DT[_case] = REGION_CASES["RGL60"], REGION_DT["RGL60"]
+        LBC_CASES[_case] = (21600, ((_files[0], f"FILE:{_start}"), (_files[1], f"FILE:{_next}")))
+    else:
+        ONE_TRIAL_CASES += (_case,)
+        SWAP_GIB[_case], DISK_GIB[_case] = SWAP_GIB["RG60R"], DISK_GIB["RG60R"]
+    START_CASES[_case], RG_MET_NAMES[_case], RG_RELEASES[_case] = f"{_start}:00:00", f"FILE:{_start}", _files[0]
+# RGCPL30 (ci/ulift/README.md): RGL30's mesh and step with convection_permitting. RG40: 0.56 of RG30's cells
+twelve_steps("RGCPL30", "RGL30", 180)
+REGION_CASES["RGCPL30"], REGION_DT["RGCPL30"], LBC_CASES["RGCPL30"] = REGION_CASES["RGL30"], REGION_DT["RGL30"], LBC_CASES["RGL30"]
+CP_CASES += ("RGCPL30",)
+THOMPSON_CASES += ("RGCPL30",)
+ONE_TRIAL_CASES += ("RGCPL30", "RG40")
+SWAP_GIB["RG40"] = 76
+DISK_GIB.update({"RGCPL30": DISK_GIB["RGL30"] + 12, "RG40": 45})  # three states more than RGL30
 SOIL_BELOW = 0.5  # m, the thickness of each soil layer below MPAS's four
 # What table_text changes in MPAS's NoahmpTable.TBL
 NOAHMP_TABLES = {"RGNMPRUC": "ruc", "RGNMPRUCD10": "ruc", "RGNMTEXTRA": "extra", "RGNMTORDER": "order", "RGNMTUNUSED": "unused"}
@@ -2617,7 +2683,7 @@ def stage_rg(case, downloads, package):
     directory, graph = RG_PACKAGES[case]
     if case in FINE_CASES:
         make_mesh.make_mesh(downloads if case in make_mesh.CUT_POINTS else downloads / archive, case, package)
-    elif case in REGION_CASES:
+    elif case in REGION_CASES and case not in TINY_CASES:
         cut_region(case, downloads, package)
     else:
         with tarfile.open(downloads / archive, "r:gz") as source:
@@ -2632,9 +2698,11 @@ def stage_rg(case, downloads, package):
         make_mesh.rotate_mesh(downloads / make_mesh.TOOLS_ARCHIVE, case, package / mesh)
     if case in TINY_CASES:
         mesh = tiny_source(case)
+        if case in REGION_CASES:
+            shutil.copyfile(downloads / make_mesh.CUT_ARCHIVES[0], package / REGION_TOOL)
     if not (package / mesh).is_file():
         raise ValueError(f"{archive} lacks the static file {mesh}")
-    shutil.copyfile(downloads / RG_MET[0], package / flat_name(met_name(case)))
+    shutil.copyfile(downloads / RG_RELEASES.get(case, RG_MET[0]), package / flat_name(met_name(case)))
     for release_name, name in LBC_CASES.get(case, (0, ()))[1] + SFC_CASES.get(case, (0, ()))[1]:
         if name != met_name(case):
             shutil.copyfile(downloads / release_name, package / flat_name(name))
@@ -2729,7 +2797,8 @@ def stage_rg(case, downloads, package):
         for path in sorted([*package.glob("namelist.*"), *package.glob("streams.*")]):
             path.write_text(path.read_text().replace("x1.163842", name))
         path = package / "namelist.atmosphere"
-        path.write_text(set_nml(set_nml(path.read_text(), "config_dt", dt), "config_len_disp", len_disp))
+        text = set_nml(path.read_text(), "config_dt", dt)
+        path.write_text(set_nml(text, "config_len_disp", len_disp) if assignment(text, "config_len_disp") else add_nml(text, "config_dt", "config_len_disp", len_disp))
     if case in END_CASES and mesh == OFF_STATIC:
         path = package / "namelist.atmosphere"
         path.write_text(set_nml(path.read_text(), "config_dt", f"{END_CASES[case]}.0"))
@@ -2740,7 +2809,10 @@ def stage_rg(case, downloads, package):
         path = package / "namelist.atmosphere"
         path.write_text(set_nml(path.read_text(), "config_dt", REGION_DT[case]))
         path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
-        path.write_text(set_nml(path.read_text(), "config_stop_time", "'2026-10-12_06:00:00'"))
+        text = path.read_text()
+        if case in WEATHER_CASES:
+            text = set_nml(text, "config_start_time", f"'{WEATHER[WEATHER_CASES[case]][0]}:00:00'")
+        path.write_text(set_nml(text, "config_stop_time", f"'{WEATHER[WEATHER_CASES[case]][1]}:00:00'" if case in WEATHER_CASES else "'2026-10-12_06:00:00'"))
     if case in LBC_SIX_HOURS:  # the lbc phase to the first boundary file after the start
         path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
         path.write_text(set_nml(path.read_text(), "config_stop_time", "'2026-10-12_06:00:00'"))
@@ -3265,6 +3337,43 @@ def validate_change(init, history, checkpoint, case):
         print(f"{case}: columns with swdnb above 0 at each time:", *lit, flush=True)
         if not all(lit[1:]):
             raise ValueError(f"{case}: swdnb is 0 everywhere")
+
+
+def validate_weather(init, history, case):
+    """The weather the case is for: rain near both storms' centres within the run; or ground below -30 C, snow, sea ice, and cloud ice and snow in the air."""
+    import netCDF4 as nc
+    import numpy as np
+
+    def read(path, name):
+        with nc.Dataset(path) as data:
+            data.set_auto_maskandscale(False)
+            return np.asarray(data.variables[name][0], "f8")
+
+    if WEATHER_CASES[case] == "STM":
+        fallen = sum(read(history[-1], name) - read(history[0], name) for name in ("rainc", "rainnc"))
+        lat, lon = read_mesh(init, "latCell"), read_mesh(init, "lonCell")
+        for storm, place in STORMS.items():
+            a, b = np.radians(place)
+            near = np.arccos(np.clip(np.sin(a) * np.sin(lat) + np.cos(a) * np.cos(lat) * np.cos(lon - b), -1, 1)) * 6371.0 < 300
+            print(f"{case}: {storm}: {near.sum()} cells within 300 km, rain up to {fallen[near].max(initial=0):.2f} mm", flush=True)
+            if fallen[near].max(initial=0) < 0.1:
+                raise ValueError(f"{case}: no rain at {storm}")
+        return
+    land = read_mesh(init, "landmask") == 1
+    counts = {"below 243 K": (read(init, "skintemp") < 243.15).sum(), "snow on land": (read(init, "snow")[land] > 0).sum(), "sea ice": (read(init, "xice")[~land] > 0).sum(),
+              **{name: (read(history[-1], name) > 1e-6).sum() for name in ("qi", "qs")}}
+    print(f"{case}:", *(f"{name}: {count}" for name, count in counts.items()), flush=True)
+    if not all(counts.values()):
+        raise ValueError(f"{case}: not the cold day it is for: {counts}")
+
+
+def read_mesh(path, name):
+    import netCDF4 as nc
+    import numpy as np
+
+    with nc.Dataset(path) as data:
+        data.set_auto_maskandscale(False)
+        return np.asarray(data.variables[name][...])
 
 
 def zero_field(path, name):
@@ -4710,7 +4819,9 @@ def before_phase(trial, phase):
     phases = plan_phases(plan)
     if plan.get("operators") and phase == "init":
         icosahedron("static", trial / "package" / plan["operators"]["source"], trial / OPERATORS_PHASE / plan["operators"]["output"],
-                    trial / "package" / plan["mesh"])
+                    trial / "package" / (f"{MESH_CASES[plan['case']][0]}.static.nc" if plan["case"] in REGION_CASES else plan["mesh"]))
+        if plan["case"] in REGION_CASES:
+            cut_made(trial / "package", plan["case"])
     if plan.get("iau") and IAU_PHASE in phases and phases.index(phase) == phases.index(IAU_PHASE) + 1:
         make_increments(trial)  # after the iau phase's init, before the first model run
     if plan["case"] in FORM_CASES and phase in ("forecast", RESTART_PHASE):
@@ -5175,6 +5286,8 @@ def validate(trial):
         raise ValueError(f"History {[p.name for p in history]} does not hold every {every} s")
     if plan["case"] in INIT_CHANGES or plan["case"] in SWDNB_CASES:
         validate_change(trial / "init" / plan["init_file"], history, files_at(forecast, plan["restart_template"])[-1], plan["case"])
+    if plan["case"] in WEATHER_CASES:
+        validate_weather(trial / "init" / plan["init_file"], history, plan["case"])
     if plan["case"] in RAIN_WHOLE:
         validate_fall(history[-1], plan["layers"], plan["case"])
     if plan["case"] in CLOUD_CASES:

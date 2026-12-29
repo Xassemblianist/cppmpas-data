@@ -43,3 +43,7 @@ RGCPF	mpas-tools-a722955.tar.gz	https://codeload.github.com/MPAS-Dev/MPAS-Tools/
 RG480	x1.2562_static.tar.gz	https://www2.mmm.ucar.edu/projects/mpas/atmosphere_meshes/x1.2562_static.tar.gz
 RG30	x1.655362_static.tar.gz	https://www2.mmm.ucar.edu/projects/mpas/atmosphere_meshes/x1.655362_static.tar.gz
 RG15	x1.2621442_static.tar.gz	https://www2.mmm.ucar.edu/projects/mpas/atmosphere_meshes/x1.2621442_static.tar.gz
+STM	rg-gfs-20230910T12.wps	WPS 4.6.0 ungrib of NCEP GFS 2023-09-10 12 UTC cycle (gfs.0p25 f000, from noaa-gfs-bdp-pds), Vtable.GFS; local file FILE:2023-09-10_12
+STML	rg-gfs-20230910T18.wps	WPS 4.6.0 ungrib of NCEP GFS 2023-09-10 12 UTC cycle (gfs.0p25 f006, from noaa-gfs-bdp-pds), Vtable.GFS; local file FILE:2023-09-10_18
+WIN	rg-gfs-20250125T00.wps	WPS 4.6.0 ungrib of NCEP GFS 2025-01-25 00 UTC cycle (gfs.0p25 f000, from noaa-gfs-bdp-pds), Vtable.GFS; local file FILE:2025-01-25_00
+WINL	rg-gfs-20250125T06.wps	WPS 4.6.0 ungrib of NCEP GFS 2025-01-25 00 UTC cycle (gfs.0p25 f006, from noaa-gfs-bdp-pds), Vtable.GFS; local file FILE:2025-01-25_06

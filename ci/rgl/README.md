@@ -32,6 +32,12 @@ The tool marks the seven outermost rows: `bdyMaskCell` 1 to 5 (relaxation zone, 
 n+1 when it reads the file. The tool copies only the `on_a_sphere` and `sphere_radius` global attributes; the mesh
 variables, including `nominalMinDc` (120000 m) and the static fields, are those of x1.40962.
 
+## RGL90: a region of a 90-km mesh
+
+NCAR has no 90-km mesh, so the job makes one: the icosahedron's edges in 85 parts (72,252 cells, `ci/rg12/icosahedron.py`), MPAS's operators on it, the surface of x1.10242's nearest cells. Before the init phase
+the same region tool cuts a circle of 6421 km around 40 N, 20 E out of it (`cut_made`): 20,018 cells, which leave 2 when divided by 4. The plan has 20,002; around this centre the number goes from 20,000 to 20,003.
+12 steps of 540 s, `config_len_disp` 90 km, RGL's options, boundaries at 00 and 06 UTC. The two sums are printed, not pinned; the number of cells is checked. **Not run yet.**
+
 ## The runs
 
 The namelists and streams are RGDEF's (MPAS's own generated defaults, `ci/rgdef/README.md`) with these changes:

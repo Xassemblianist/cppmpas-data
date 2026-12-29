@@ -1703,7 +1703,8 @@ exec {shutil.which('mv')} "$@"
     def test_input_cases(self):
         """ci/rginputs: what each case changes, its lengths and its inputs."""
         inputs = (CI / "inputs.sh").read_text()
-        for case in cases.TWELVE_STEPS:
+        others = {*cases.BETWEEN_MESHES, *cases.WEATHER_CASES, "RGCPL30"}  # test_between_meshes, test_weather_cases
+        for case in (case for case in cases.TWELVE_STEPS if case not in others):
             dt = 720 if case in (*cases.SWDNB_CASES, "RGNMPRUC", "RGNMTEXTRA", "RGNMTORDER", "RGNMTUNUSED") else 600
             want = (14400, 2880) if case in cases.SWDNB_CASES else (7200, 3600) if case == "RGLW14" else (12 * dt, 12 * dt)
             self.assertEqual((cases.LONG_CASES[case], cases.FORECAST_RESTART_SECONDS[case], dict(cases.INTERVAL_CASES[case])["config_dt"]), (want, want[0], f"{dt}.0"), case)
@@ -1838,7 +1839,7 @@ exec {shutil.which('mv')} "$@"
             if case in cases.RG_CASES:
                 self.assertEqual([case in t for t in (cases.CP_CASES, cases.THOMPSON_CASES)], [case.startswith("RGCP")] * 2, case)
         for case, start in cases.START_CASES.items():
-            if case in cases.ONE_RUNS:  # no restart run: test_run_cases
+            if case in cases.ONE_RUNS or case in cases.WEATHER_CASES:  # test_run_cases, test_weather_cases
                 continue
             if case in cases.SET_FORMS:
                 continue
@@ -2193,6 +2194,113 @@ exec {shutil.which('mv')} "$@"
         write(stamp, [START], ["theta"])
         self.assertTrue(ref.nc_same.is_netcdf(stamp))
         self.assertIn("restart_timestamp", ref.outputs(self.path))
+
+    def test_between_meshes(self):
+        """4002 and 10243 cells: closed, of even shape, and the case's set-up; 2562 cells are NCAR's own, not cut again."""
+        sys.path.insert(0, str(CI / "rg12"))
+        import icosahedron
+
+        g = (1 + 5 ** 0.5) / 2
+        corners = icosahedron.unit(np.array([p for a in (1, -1) for b in (g, -g) for p in ((0, a, b), (a, b, 0), (b, 0, a))], "f8"))
+        self.assertEqual({case: row[1:] for case, row in cases.BETWEEN_MESHES.items()},
+                         {"RG384": (4002, 600, 384000), "RG40": (368642, 240, 40000), "RGL90": (72252, 540, 90000), "RGCP160D11": (23042, 660, 160000), "RGN10243": (10243, 480, 240000)})
+        for case, (_, cells, dt, length) in cases.BETWEEN_MESHES.items():
+            self.assertEqual((cases.MESH_CASES[case], cases.TINY_CASES[case], cases.LONG_CASES[case]), ((f"x1.{cells}", f"{dt}.0", f"{length}.0"), cells, (12 * dt, 12 * dt)))
+            self.assertEqual((cases.tiny_source(case), case in cases.TWELVE_STEPS, case in cases.INTERVAL_CASES), ("x1.10242.static.nc", True, False))
+        self.assertRaisesRegex(ValueError, "other corners", icosahedron.one_more, corners)
+        rows = [line.split() for line in (CI / "rg12" / "x1.10243.points").read_text().splitlines()]
+        self.assertEqual(([int(row[0]) for row in rows[:12]], len(rows)), (list(range(12)), 295))
+        corners = np.array([[float(x) for x in row[1:]] for row in rows[:12]])
+        sizes = {"nCells": 12, "nEdges": 30, "nVertices": 20, "maxEdges": 5, "maxEdges2": 10, "TWO": 2, "vertexDegree": 3}
+        source, out = self.path / "source.nc", self.path / "grid.nc"
+        with nc.Dataset(source, "w") as data:
+            for name, size in sizes.items():
+                data.createDimension(name, size)
+            for name, value in icosahedron.build(corners).items():
+                dims = tuple("TWO" if name.endswith("OnEdge") and size == 2 else next(d for d, n in sizes.items() if n == size and d != "TWO") for size in np.shape(value))
+                data.createVariable(name, "f8", dims)[...] = value
+        for cells, degrees, least in (4002, [0] * 5 + [12, 3990], 0.35), (10243, [0] * 5 + [15, 10225, 3], 0.26):
+            out.unlink(missing_ok=True)
+            icosahedron.write_grid(source, out, cells)
+            with nc.Dataset(out) as data:
+                self.assertEqual((np.bincount(data["nEdgesOnCell"][:]).tolist(), len(data.dimensions["nEdges"])), (degrees, 3 * cells - 6))
+                self.assertGreater((data["dvEdge"][:] / data["dcEdge"][:]).min(), least)
+                self.assertAlmostEqual(data["areaCell"][:].sum(), 4 * np.pi, 9)
+        out.unlink()
+        self.assertRaises(ValueError, icosahedron.write_grid, source, out, 2562)  # NCAR's own cells, which this source lacks
+
+    def test_hull_slab(self):
+        """The triangles are those with no point beyond them, also where the points are so uneven that the slab does not hold a point's neighbours."""
+        sys.path.insert(0, str(CI / "rg12"))
+        import icosahedron
+
+        g = (1 + 5 ** 0.5) / 2
+        corners = icosahedron.unit(np.array([p for a in (1, -1) for b in (g, -g) for p in ((0, a, b), (a, b, 0), (b, 0, a))], "f8"))
+        for factor in 1, 8:
+            points = icosahedron.stretch(icosahedron.cut(corners, 14), factor)[0]
+            dots = np.sort(points @ points.T, axis=1)[:, -61]
+            self.assertEqual((2 - 2 * dots.min()) ** 0.5 > 64 / len(points) ** 0.5, factor == 8)  # a 60th neighbour further off than the slab reaches
+            found = icosahedron.hull(points)
+            self.assertEqual(len(found), 2 * len(points) - 4)
+            self.assertEqual(icosahedron.hull(points, 0.1), found)  # a slab too thin for most points
+            for a, b, c in found:
+                side = (points - points[a]) @ np.cross(points[b] - points[a], points[c] - points[a])
+                side[[a, b, c]] = 0
+                self.assertTrue((side <= 0).all() or (side >= 0).all())
+
+    def test_weather_cases(self):
+        table = {case: (cases.START_CASES[case], cases.met_name(case), cases.RG_RELEASES[case]) for case in cases.WEATHER_CASES}
+        storm, winter = ("2023-09-10_12:00:00", "FILE:2023-09-10_12", "rg-gfs-20230910T12.wps"), ("2025-01-25_00:00:00", "FILE:2025-01-25_00", "rg-gfs-20250125T00.wps")
+        self.assertEqual(table, {"RG60STM": storm, "RGL60STM": storm, "RG60WIN": winter, "RGL60WINR": winter})
+        self.assertEqual(cases.LBC_CASES["RGL60STM"], (21600, (storm[:0:-1], ("rg-gfs-20230910T18.wps", "FILE:2023-09-10_18"))))
+        self.assertEqual(cases.LBC_CASES["RGL60WINR"], (21600, (winter[:0:-1], ("rg-gfs-20250125T06.wps", "FILE:2025-01-25_06"))))
+        self.assertEqual((cases.LONG_CASES["RGL60WINR"], cases.FORECAST_RESTART_SECONDS["RGL60WINR"], cases.RESTART_CASES["RGL60WINR"]), ((4320, 4320), 2160, (2160,) * 3))
+        for case, dt in {"RG60STM": 360, "RG60WIN": 360, "RGL60STM": 360, "RGCPL30": 180, "RGL90": 540}.items():
+            self.assertEqual((cases.LONG_CASES[case], case in cases.CP_CASES, case in cases.THOMPSON_CASES), ((12 * dt,) * 2, "CP" in case, "CP" in case), case)
+            self.assertTrue(case in cases.TWELVE_STEPS and case not in cases.RESTART_CASES, case)
+        init, first, last = (self.path / f"{name}.nc" for name in ("init", "first", "last"))
+        places = np.radians([(32.0, 21.5), (21.75, -61.0), (0.0, 100.0)])
+
+        def write(rain, cold=250.0, ice=1.0, land=1):
+            for path in (init, first, last):
+                path.unlink(missing_ok=True)
+                with nc.Dataset(path, "w") as data:
+                    data.createDimension("Time", 1)
+                    data.createDimension("nCells", 3)
+                    for name, value in (("latCell", places[:, 0]), ("lonCell", places[:, 1] % (2 * np.pi)), ("landmask", [land, 0, 1])):
+                        data.createVariable(name, "f8", ("nCells",))[:] = value
+                    for name, value in (("rainc", rain if path == last else [0] * 3), ("rainnc", [1] * 3), ("skintemp", [cold, 280, 280]), ("snow", [1, 0, 0]),
+                                        ("xice", [0, ice, 0]), ("qi", [1e-5, 0, 0]), ("qs", [1e-5, 0, 0])):
+                        data.createVariable(name, "f8", ("Time", "nCells"))[0] = value
+
+        write([1, 1, 0])
+        cases.validate_weather(init, [first, last], "RG60STM")
+        for rain, storm in ([0, 1, 1], "Daniel"), ([1, 0, 1], "Lee"):
+            write(rain)
+            self.assertRaisesRegex(ValueError, f"no rain at {storm}", cases.validate_weather, init, [first, last], "RGL60STM")
+        write([0] * 3, 240.0)
+        cases.validate_weather(init, [first, last], "RG60WIN")
+        for change in (250.0,), (240.0, 0.0), (240.0, 1.0, 0):
+            write([0] * 3, *change)
+            self.assertRaisesRegex(ValueError, "not the cold day", cases.validate_weather, init, [first, last], "RGL60WINR")
+
+    def test_cut_made(self):
+        """The tool of the package cuts the mesh the job made; another number of cells is refused, and the global file goes."""
+        tool = self.path / "MPAS-Limited-Area" / "create_region"
+        tool.parent.mkdir()
+        package = self.path / "package"
+        package.mkdir()
+        for cells in (20018, 20003):
+            tool.write_text(f"import sys\nimport netCDF4 as nc\nassert 'radius: 6421000.0' in open(sys.argv[1]).read()\nassert open(sys.argv[2]).read() == 'mesh'\n"
+                            f"nc.Dataset('rgl90.static.nc', 'w').createDimension('nCells', {cells})\nopen('rgl90.graph.info', 'w').write('g')\n")
+            with tarfile.open(package / cases.REGION_TOOL, "w:gz") as out:
+                out.add(tool.parent, tool.parent.name)
+            (package / "x1.72252.static.nc").write_text("mesh")
+            if cells == 20018:
+                cases.cut_made(package, "RGL90")
+                self.assertEqual(sorted(p.name for p in package.iterdir()), [cases.REGION_TOOL, "rgl90.graph.info", "rgl90.static.nc"])
+            else:
+                self.assertRaisesRegex(ValueError, "20003 cells", cases.cut_made, package, "RGL90")
 
     def test_scale_columns(self):
         """RGLW14: columns in balance stay so, the two ends get 1 and 4 added layers, and a target out of reach is refused."""

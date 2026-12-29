@@ -2,13 +2,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A spherical Voronoi mesh in MPAS's grid format (unit sphere) from cell centres.
     icosahedron.py grid STATIC GRID CELLS   12, 42, 162, 642: the first CELLS cells of an NCAR icosahedral mesh, a coarser mesh it was refined from.
-                                            10 m^2 + 2 with an odd m > 1 (92, 252, ...): the edges between its first 12 cells cut into m parts
+                                            10 m^2 + 2 with another m than 1, 2, 4, 8, ... (92, 252, 4002, ...): the edges between its first 12 cells cut into m
+                                            parts. 10243: 32 parts and one cell more, the cells around it moved (x1.10243.points)
     icosahedron.py grid STATIC GRID CELLS C the same cells drawn towards the south pole by the conformal map of the sphere whose scale at the two poles
                                             differs by C^2, with the meshDensity (smallest scale / scale)^4
     icosahedron.py static STATIC JW OUT     the static file: geometry and operators from init_atmosphere's JW output on GRID, the surface from the nearest
                                             cells of STATIC (the same cells where the mesh is made of them)
     icosahedron.py check STATIC             the construction against NCAR's own geometry on all its cells"""
 import sys
+from pathlib import Path
 
 import netCDF4 as nc
 import numpy as np
@@ -33,18 +35,27 @@ def lonlat(p):
     return np.mod(np.arctan2(p[:, 1], p[:, 0]), 2 * np.pi), np.arcsin(np.clip(p[:, 2], -1, 1))
 
 
-def hull(p):
-    """The triangles with every other point on one side; the corners of one are among the 12 points nearest to each other."""
-    found = set()
+def hull(p, reach=None):
+    """The triangles with every other point on one side; the corners of one are among the 12 points nearest to each other. The side is looked at for the 60
+    points nearest to the first corner; build() counts the triangles, and one too many or too few is no closed mesh."""
+    found, order, reach = set(), np.argsort(p[:, 2], kind="stable"), reach or 64 / len(p) ** 0.5
+    height = p[order, 2]
     for i in range(len(p)):
-        near = np.argsort(-(p @ p[i]), kind="stable")[1:13]
-        j, k = (near[x] for x in np.triu_indices(len(near), 1))
-        side = np.cross(p[j] - p[i], p[k] - p[i]) @ (p - p[i]).T
+        for slab in (order[np.searchsorted(height, p[i, 2] - reach):np.searchsorted(height, p[i, 2] + reach)], order):
+            dots = p[slab, 0] * p[i, 0] + p[slab, 1] * p[i, 1] + p[slab, 2] * p[i, 2]
+            few = np.argpartition(-dots, 60)[:61] if len(slab) > 61 else np.arange(len(slab))
+            if len(few) == 61 and 2 - 2 * dots[few].min() < reach ** 2:
+                break  # the 60th is nearer than any point outside the slab can be
+        few = few[np.lexsort((slab[few], -dots[few]))]  # the first is the point itself
+        few = slab[few]
+        q = p[few]
+        j, k = (x + 1 for x in np.triu_indices(min(12, len(few) - 1), 1))
+        side = np.cross(q[j] - q[0], q[k] - q[0]) @ (q - q[0]).T
         rows = np.arange(len(j))
         for sign in (1, -1):
             other = sign * side
-            other[rows, i] = other[rows, j] = other[rows, k] = 1
-            found.update(tuple(sorted((i, int(j[r]), int(k[r])))) for r in np.flatnonzero((other > 0).all(axis=1)))
+            other[rows, 0] = other[rows, j] = other[rows, k] = 1
+            found.update(tuple(sorted((i, int(few[j[r]]), int(few[k[r]])))) for r in np.flatnonzero((other > 0).all(axis=1)))
     return sorted(found)
 
 
@@ -159,18 +170,32 @@ def stretch(points, c):
     return unit(np.stack([points[:, 0] * scale, points[:, 1] * scale, (points[:, 2] - k) / under], 1)), scale
 
 
+def one_more(corners, path=Path(__file__).with_name("x1.10243.points")):
+    """10,243 cells: the icosahedron cut into 32 parts, one point more in the middle of a face, and the cells within 20 degrees of it moved until each was the
+    centre of its own area (Lloyd's iteration). The file has their numbers and places, so that no job has to repeat the iteration, after those of the
+    12 corners it was made from."""
+    points = np.concatenate([cut(corners, 32), np.zeros((1, 3))])
+    for line in path.read_text().splitlines():
+        number, *place = line.split()
+        place = np.array([float(x) for x in place])
+        if int(number) < 12 and np.abs(place - corners[int(number)]).max() > 1e-12:
+            raise ValueError(f"{path.name} was made from other corners")
+        points[int(number)] = place
+    return unit(points)
+
+
 def write_grid(static, out, count, factor=None):
     count = int(count)
     with nc.Dataset(static) as s:
         parts = round(((count - 2) / 10) ** 0.5)
-        odd = parts > 1 and parts % 2 == 1 and 10 * parts ** 2 + 2 == count
-        cells = cut(centres(s)[:12], parts) if odd else centres(s)[:count]
+        between = parts & (parts - 1) != 0 and 10 * parts ** 2 + 2 == count  # not one of the meshes that NCAR's was refined from
+        cells = one_more(centres(s)[:12]) if count == 10243 else cut(centres(s)[:12], parts) if between else centres(s)[:count]
         if factor:
             cells, scale = stretch(cells, float(factor))
         m = build(cells)
         if factor:
             m["meshDensity"] = (scale.min() / scale) ** 4
-        if len(m["areaCell"]) != count or sorted(m["nEdgesOnCell"]) != [5] * 12 + [6] * (count - 12):
+        if len(m["areaCell"]) != count or sorted(m["nEdgesOnCell"]) != ([5] * 15 + [6] * 10225 + [7] * 3 if count == 10243 else [5] * 12 + [6] * (count - 12)):
             raise ValueError(f"{count} cells from {static} are not an icosahedral mesh")
         with nc.Dataset(out, "w", format="NETCDF3_64BIT_OFFSET") as g:
             g.setncatts({"on_a_sphere": "YES", "sphere_radius": 1.0, "is_periodic": "NO", "mesh_spec": "1.0", "Conventions": "MPAS", "file_id": "icosahedron"})
