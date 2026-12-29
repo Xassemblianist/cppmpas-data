@@ -1,0 +1,5 @@
+name	base	namelist	streams	config_dt	steps	keep	history	restart	ranks	partition	precisions	device	witness	source
+RGCPNMPTINYP4	RGCPNMP	-	base	600	12	1,2,10	7200	12+0	4	17,3408,3408,3409	64,32	CPU	same	980
+RGCPSM25	RGCP	config_smagorinsky_coef=0.25	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	984
+RGDS9	RG	config_dynamics_split_steps=9	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:w,theta_m@10	995
+RGFIX	RG	config_horiz_mixing=2d_fixed config_h_theta_eddy_visc2=10	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u,theta@10	997

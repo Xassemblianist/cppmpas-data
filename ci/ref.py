@@ -16,6 +16,7 @@ import resource
 import shutil
 import signal
 import subprocess
+import traceback
 import sys
 import threading
 import time
@@ -320,9 +321,16 @@ class Hooks:
 
 def main(hooks=Hooks()):
     downloads, build, target = WORK / "downloads", WORK / "build", WORK / "reference"
+    selected = cases.parse_cases(os.environ["CASE_LIST"])
+    generated = [cases.GENERATED[name] for name in selected if name in cases.GENERATED]
+    for case in generated:
+        if case.base not in selected:
+            raise ValueError(f"{case.name}: include witness base {case.base} in CASE_LIST")
+    if generated:
+        from spec import witness
+        target = WORK / "pending-reference"
     target.mkdir()
     build_preload()
-    selected = cases.parse_cases(os.environ["CASE_LIST"])
     meta = target / "build-metadata"
     shutil.copytree(build / "metadata", meta, ignore=shutil.ignore_patterns("*.build.log"))
     for core in CORES:
@@ -479,10 +487,36 @@ def main(hooks=Hooks()):
         shutil.rmtree(replicas)
 
     (target / "provenance.json").write_text(json.dumps(receipt, indent=2) + "\n")
+    if generated:
+        failures = []
+        for case in generated:
+            directory = target / case.name
+            try:
+                if receipt["cases"][case.name]["plan"]["case"] != case.name:
+                    raise ValueError("wrong witness plan")
+                lines = witness.compare(directory, target / case.base)
+                if not lines or not any(line.strip() for line in lines):
+                    raise ValueError("empty witness")
+            except Exception as e:
+                if not isinstance(e, (ValueError, OSError)):  # the checker itself failed
+                    traceback.print_exc()
+                # Finish the other comparisons even if this case cannot be read.
+                lines = [f"WITNESS FAILED: {e}"]
+                failures.append(f"{case.name}: {e}")
+            print(case.name, *lines, sep="\n", flush=True)
+            try:
+                (directory / "witness.txt").write_text("\n".join(lines) + "\n")
+            except OSError as e:
+                failures.append(f"{case.name}: {e}")
+        if failures:
+            raise ValueError("; ".join(failures))
     with (target / "SHA256SUMS").open("w") as manifest:
         for path in sorted(target.rglob("*")):
             if path.is_file() and path.name != "SHA256SUMS":
                 manifest.write(f"{sha256(path)}  {path.relative_to(target).as_posix()}\n")
+
+    if generated:
+        target.rename(WORK / "reference")
 
 
 if __name__ == "__main__":

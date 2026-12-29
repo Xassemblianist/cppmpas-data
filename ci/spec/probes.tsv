@@ -1,0 +1,78 @@
+id	expect	name	base	namelist	streams	config_dt	steps	keep	history	restart	ranks	partition	precisions	device	witness	source
+01	no active writer for sst	RGDS9	RG	config_dynamics_split_steps=9	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:sst@12	995
+02	no active writer for i_rainnc	RGDS9	RG	config_dynamics_split_steps=9	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:i_rainnc@12	995
+03	before greenness alarms differ	EARLY	RG	config_greeness_update=01:00:00	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@1	-
+04	history field sets differ	SCHEMA	RG	-	diag	600	12	-	7200	12+0	1	even	64,32	GPU	same	-
+05	accept	RGDS9	RG	config_dynamics_split_steps=9	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	same	995
+06	partition disagrees with source 980	RGCPNMPTINYP4	RGCPNMP	-	base	600	12	1,2,10	7200	12+0	4	3408,17,3408,3409	64,32	CPU	same	980
+07	expected 4 counts	RGCPNMPTINYP4	RGCPNMP	-	base	600	12	1,2,10	7200	12+0	4	17,3408,6817	64,32	CPU	same	980
+08	ranks disagree with source 980	RGCPNMPTINYP4	RGCPNMP	-	base	600	12	1,2,10	7200	12+0	5	17,3408,3408,3408,1	64,32	CPU	same	980
+09	positive integer	EMPTYBLOCK	RG	-	base	600	12	1,2,10	7200	12+0	2	0,10242	64,32	GPU	same	-
+10	config_smdiv unchanged	DEC	RG	config_smdiv=0.1	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+11	config_smdiv unchanged	EXP	RG	config_smdiv=1.e-1	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+12	config_smdiv unchanged	DEXP	RG	config_smdiv=.1d0	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+13	config_lsm_scheme unchanged	SUITE	RG	config_lsm_scheme=sf_noah	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+14	suite violates character	SENTINEL	RG	config_lsm_scheme=suite	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+15	sf_noah violates character	PAD	RG	config_lsm_scheme='sf_noah   '	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+16	config_radtlw_interval unchanged	CLOCK	RG	config_radtlw_interval=0_00:30:00	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+17	config_conv_interval=60 violates	RAWSEC	RGCPTHADT1	config_conv_interval=60	base	60	36	1,2,10	2160	12+0	1	even	64,32	GPU	differs:u@10	-
+18	config_conv_interval unchanged	MINUTE	RGCPTHADT1	config_conv_interval=00:01:00	base	60	36	1,2,10	2160	12+0	1	even	64,32	GPU	differs:u@10	-
+19	unchanged from RG in single	ROUND32	RG	config_smdiv=.100000001	base	600	12	1,2,10	7200	12+0	1	even	32	GPU	differs:u@10	-
+20	unchanged from RG in double	ROUND64	RG	config_smdiv=.100000000000000001	base	600	12	1,2,10	7200	12+0	1	even	64	GPU	differs:u@10	-
+21	accept	FIRST	RG	config_smdiv=.16	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+22	same configuration as FIRST	ALIAS	RGN	config_smdiv=1.6d-1	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+23	same configuration as FIRST	HIDDEN	RGNMIC	config_smdiv=.16	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+24	history misses	RGDS9	RG	config_dynamics_split_steps=9	base	600	12	1,2,10	3000	12+0	1	even	64,32	GPU	differs:w,theta_m@10	995
+25	accept	RGDS9	RG	config_dynamics_split_steps=9	base	600	12	1,2,10	7200	7+0	1	even	64,32	GPU	differs:w,theta_m@10	995
+26	restart end has no forecast history	RGDS9	RG	config_dynamics_split_steps=9	base	600	12	1,2,10	7200	7+2	1	even	64,32	GPU	differs:w,theta_m@10	995
+27	restart exceeds	RGDS9	RG	config_dynamics_split_steps=9	base	600	12	1,2,10	7200	7+6	1	even	64,32	GPU	differs:w,theta_m@10	995
+28	second lw radiation call	LAST	RG	config_smdiv=.16	base	600	4	1,2	2400	none	1	even	64,32	GPU	differs:u@2	-
+29	second lw radiation call	NONE	RG	config_radtlw_interval=none config_radtsw_interval=none	base	600	2	1,2	1200	none	1	even	64,32	GPU	differs:u@2	-
+30	LW without SW at 1800	BANDS	RG	config_radtsw_interval=00:20:00	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+31	unknown Registry option config_smdvi	UNKNOWN	RG	config_smdvi=0.2	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+32	MYNN disabled	MYNN	RG	config_mynn_closure=3.0	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+33	ocean mixed layer disabled	OCEAN	RG	config_oml_gamma=.2	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+34	microphysics disabled	OFFMP	RGXMP	config_microphysics_top=15000	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+35	microphysics substeps computed internally	MIC	RG	config_n_microp=4	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+36	Noah-MP forbids crop	CROP	RGCPNMP	config_noahmp_iopt_crop=1	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+37	accept	CANOPY	RGCPNMP	config_noahmp_iopt_rad=2	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+38	accept	YSU	RGCP	config_pbl_scheme=bl_ysu config_sfclayer_scheme=sf_monin_obukhov_rev	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+39	year 0000	XJW30	JW30	config_smdiv=.16	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+40	rewrites init fields	XRGNOSST	RGNOSST	config_smdiv=.16	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+41	rewrites init fields	XRGSOIL5	RGSOIL5	config_smdiv=.16	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+42	table rewrite	XRGNMPRUC	RGNMPRUC	config_smdiv=.16	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+43	limited area	XRGL	RGL	config_smdiv=.16	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+44	single precision only	XRG30	RG30	config_smdiv=.16	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+45	file forms	XRGRSGL	RGRSGL	config_smdiv=.16	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+46	separate stream validation	XRGCPPOK	RGCPPOK	config_smdiv=.16	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+47	accept	ONLY32	RG	config_smdiv=.16	base	600	12	1,2,10	7200	12+0	1	even	32	GPU	differs:u@10	-
+48	accept	ONLY64	RG	config_smdiv=.16	base	600	12	1,2,10	7200	12+0	1	even	64	GPU	differs:u@10	-
+49	witness after end	LATE	RG	config_smdiv=.16	base	600	18	-	10800	none	1	even	64,32	GPU	differs:u@18	-
+50	no common records	DISJOINT	RG	config_smdiv=.16	base	600	18	-	10800	none	1	even	64,32	GPU	same	-
+51	Time not written	COORD	RG	config_smdiv=.16	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:Time@12	-
+52	latCell not written	STATIC	RG	config_smdiv=.16	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:latCell@12	-
+53	ni not written	SCALAR	RG	config_smdiv=.16	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:ni@1	-
+54	edits disagree with source 995	RGDS9	RG	config_dynamics_split_steps=8	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:w,theta_m@10	995
+55	partition disagrees with source 980	RGCPNMPTINYP4	RGCPNMP	-	base	600	12	1,2,10	7200	12+0	4	sectors	64,32	CPU	same	980
+56	accept	RGCPNMPTINYP4	RGCPNMP	-	base	600	12	1,2,10	7200	12+0	4	17,3408,3408,3409	64,32	CPU	same	980
+57	accept	RGDS9	RG	config_dynamics_split_steps=9	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:w,theta_m@10	995
+58	same partition	CONFOUND	RG	config_smdiv=.16	base	600	12	1,2,10	7200	12+0	2	sectors	64,32	GPU	differs:u@10	-
+59	swdnb needs shortwave	DARK	RG	config_radt_sw_scheme=off	swdnb	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+60	difference needs a numerical change	NOEDIT	RG	-	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+61	accept	SHORT	RG	config_smdiv=.16	base	600	6	steps	3600	none	1	even	64,32	GPU	differs:u@10	-
+62	positive integer	HCLK	RG	config_smdiv=.16	base	600	12	1,2,10	00:01:00	12+0	1	even	64,32	GPU	differs:u@10	-
+63	no equal base time	OFFGRID	RG	config_smdiv=.16	base	301	12	1,2,10	3612	12+0	1	even	64,32	GPU	differs:u@1	-
+64	accept	UNEQUAL	RG	-	base	301	12	1,2,10	3612	12+0	1	even	64,32	GPU	differs:STATE@1	-
+65	accept	COUPLE	RG	config_split_dynamics_transport=false	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+66	overridden by physics or coupled dynamics	COUPLEN	RGN	config_split_dynamics_transport=false config_dynamics_split_steps=8	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:u@10	-
+67	partition disagrees with source 980	RGCPNMPTINYP4	RGCPNMP	-	base	600	12	1,2,10	7200	12+0	4	2561,2561,2560,2560	64,32	CPU	same	980
+68	accept	SHORT	RG	config_smdiv=.16	base	600	6	steps	3600	none	1	even	64,32	GPU	differs:u@2	-
+69	accept	HIST	RG	-	base	600	12	-	7200	none	1	even	64,32	GPU	same	-
+70	accept	SHORTSAME	RG	-	base	600	6	steps	3600	none	1	even	64,32	GPU	same	-
+71	rotated mesh	ROT	RGKFR48	config_smdiv=.16	base	240	12	1,2,10	2880	12+0	1	even	64,32	GPU	differs:u@10	-
+72	Noah-MP forbids crop	RGDS9	RG	config_dynamics_split_steps=9 config_lsm_scheme=sf_noahmp config_noahmp_iopt_crop=1	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:w,theta_m@10	995
+73	LW without SW at 1800	RGDS9	RG	config_dynamics_split_steps=9 config_radtsw_interval=00:20:00	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:w,theta_m@10	995
+74	difference needs a numerical change	RGDS9	RG	-	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:w,theta_m@10	995
+75	empty or invalid witness	RGDS9	RG	config_dynamics_split_steps=9	base	600	12	1,2,10	7200	12+0	1	even	64,32	GPU	differs:@10	995
+76	expected 4 counts	RGCPNMPTINYP4	RGCPNMP	-	base	600	12	1,2,10	7200	12+0	4	17,3408,3408,3408	64,32	CPU	same	980
+77	partition disagrees with source 980	RGCPNMPTINYP4	RGCPNMP	-	base	600	12	1,2,10	7200	12+0	4	17,3408,3409,3408	64,32	CPU	same	980

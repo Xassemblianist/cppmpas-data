@@ -61,6 +61,7 @@ jobs:
             .ci-work/trials/*/*/*/streams.*
             .ci-work/trials/*/*/tables/build_tables.log
             .ci-work/reference/*/determinism.txt
+            .ci-work/pending-reference/
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 14

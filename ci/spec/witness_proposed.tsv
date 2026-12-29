@@ -1,0 +1,345 @@
+source	name	variable	step	use	review	sentence
+175	RGCO0	theta_m	10	compare	spec2_02.md:121	Expect `theta_m`, `qv` and `u` differences.
+176	RGCPAP0	u	10	compare	spec2_02.md:130	Compare `pv_edge` and `u`.
+177	RGCPBK30	i_rainnc	12	activity	spec2_02.md:140	Require positive `i_acswdnt`, `i_rainc`, `i_rainnc`.
+178	RGCPCO1	theta_m	10	compare	spec2_02.md:148	Compare `theta_m`, `qv`, `u`.
+179	RGCPCU6	theta	10	compare	spec2_02.md:158	Compare `cuprec`, `rainc`, `theta` with a 300 s RGCP control using `conv_interval='none'`.
+180	RGCPCU60	rainc	16	compare	spec2_02.md:166	Compare the alarm log and `rainc` against a 720 s default-cadence control.
+181	RGCPDF15	u	10	compare	spec2_02.md:174	Compare `u` and `divergence`.
+182	RGCPDS1	u	1	compare	spec2_02.md:182	Compare `u`, `rho_zz`, `theta_m` against RGCP at the same outer step with three splits.
+183	RGCPDS5	w	10	compare	spec2_02.md:190	Compare `u`, `w`, `rho_zz`.
+184	RGCPDT20P2	u	10	equality	spec2_02.md:200	`u`, `rho_zz` and `theta` are comparison fields.
+185	RGCPDYAM120	u	10	compare	spec2_02.md:209	Compare `u`, `theta_m`, `w`.
+186	RGCPDYAMV	theta_m	10	compare	spec2_02.md:218	Compare `u`, `theta_m`, `qv` in both resolution ranges.
+187	RGCPET18	w	10	compare	spec2_02.md:226	Compare upper-level `w`, `pressure_p`, and optionally initial `etp`, `ewp`.
+188	RGCPEX40	w	10	compare	spec2_02.md:234	Compare upper-level `w`, `pressure_p`, `etp` or `ewp`.
+191	RGCPF06L80P4	theta	10	equality	spec2_02.md:263	Compare `u`, `theta`, `w` with the serial 80-level run.
+197	RGCPLNS5	u	1	compare	spec2_03.md:148	Check `u` after step 1.
+199	RGCPNL30	theta	1	compare	spec2_03.md:170	Check `zgrid`, `theta` shape and values from initialization.
+200	RGCPNL40	theta	1	compare	spec2_03.md:181	Check `zgrid`, `theta`.
+201	RGCPNL41MV	theta	1	compare	spec2_03.md:192	Check `zgrid`, `theta`, `u`.
+205	RGCPNL80YE	gsw	13	compare	spec2_03.md:235	Check `gsw`, `xtime`.
+207	RGCPNS6	u	1	compare	spec2_03.md:257	Check `u`, `rho`.
+208	RGCPPBL8	t2m	12	compare	spec2_03.md:267	Check `qke` in the checkpoint, `t2m` and `skintemp`.
+209	RGCPRAD5	glw	12	compare	spec2_03.md:278	Check `glw` and `gsw`; the first new call against a 300 s control is step 2.
+210	RGCPSD0	u	1	compare	spec2_03.md:288	Check `u` at step 1.
+211	RGCPSM0	u	10	compare	spec2_03.md:298	Check `u`.
+235	RGDYAM60	u	1	compare	spec2_05.md:115	Compare `u,w,theta_m` from step 1.
+236	RGDYAMV	w	10	compare	spec2_05.md:124	Compare `u,w` in refinement and transition cells.
+237	RGDYAP2	u	1	equality	spec2_05.md:133	Check `u,theta_m,rho_zz` across ownership boundaries.
+239	RGEB5	w	10	compare	spec2_05.md:152	Compare `w,rho_zz`.
+240	RGEM0	w	10	compare	spec2_05.md:160	TI:3479–3492,4022–4031 affects `w,rho_zz`.
+241	RGET15	w	10	compare	spec2_05.md:169	TI:3479–3492 affects `w`.
+242	RGEX60	w	10	compare	spec2_05.md:177	TI:3479–3492,4022–4031 affects `w,rho_zz`.
+245	RGIVDYDS2	u	1	compare	spec2_05.md:207	Compare `u,w,theta_m`.
+246	RGIVP4	theta_m	10	compare	spec2_05.md:217	Examine `swdnb,theta_m,u`.
+249	RGKFR48D3	rainc	21	activity	spec2_05.md:247	Require positive `nca` and inspect refined-cell triggers and `rainc`.
+250	RGLAP0	u	10	compare	spec2_05.md:256	Examine `u` and diagnosed vorticity.
+251	RGLCO5	theta_m	10	compare	spec2_05.md:264	Compare `theta_m,qv` where vertical flux and gradients are nonzero.
+252	RGLDD0	u	10	compare	spec2_05.md:272	Compare `u` specifically on those edges.
+253	RGLDD8	u	10	compare	spec2_05.md:281	Compare `u` on relaxation-zone edges with nonzero differences in departure divergence.
+255	RGLEX60	w	10	compare	spec2_06.md:68	Expect `w` and `theta` differences.
+256	RGLIV	theta	10	compare	spec2_06.md:77	Compare `glw`, `theta`.
+257	RGLNL41	theta	1	compare	spec2_06.md:87	Compare `zgrid`, `theta`, `w` and vertical dimensions.
+258	RGLP16	u	10	equality	spec2_06.md:96	Compare assembled `u` and `theta`; a physical-field difference is NOT SHOWN or required for this decomposition experiment.
+259	RGLSD0	u	10	compare	spec2_06.md:104	Compare `u`, `pressure_p`.
+260	RGLSM20	u	10	compare	spec2_06.md:114	Compare `u`, `theta`.
+263	RGLT15P32	theta	10	equality	spec2_06.md:143	Compare assembled `theta`, `u`, `rainc`.
+264	RGLW120	glw	25	compare	spec2_06.md:152	Compare `glw`, `theta`.
+265	RGLXN0	w	10	compare	spec2_06.md:161	Compare checkpoint `dss` and forecast `w`.
+267	RGLZD15	w	10	compare	spec2_06.md:179	Require `dss` from the end checkpoint together with `w`.
+269	RGNL30	theta	12	compare	spec2_06.md:198	Compare `zgrid`, level dimensions, `theta`, `w`, and the continuation's final state.
+270	RGNL40	theta	1	compare	spec2_06.md:207	Compare `zgrid`, `theta` and `pressure_p`.
+271	RGNL41DYA	w	10	compare	spec2_06.md:217	Compare `w`, `u`, `theta`.
+272	RGNL41M60	theta	1	compare	spec2_06.md:226	Compare `zgrid`, `theta`, `w`.
+273	RGNL41MV	theta	1	compare	spec2_06.md:236	Compare `zgrid`, vertical dimensions, `theta` and `w`.
+275	RGNL41T30D12P4	u	1	compare	spec2_07.md:94	Compare `u`, `theta_m` and `pressure_p` from step 1.
+278	RGNL41YE	theta	7	compare	spec2_07.md:121	Compare `swdnb`, `theta` and radiation accumulators against the October base.
+281	RGNL80T25	pressure_p	1	compare	spec2_07.md:150	Compare `zgrid`, `pressure_p`, `theta` and longwave flux.
+283	RGNMPDYA	u	10	compare	spec2_07.md:169	Compare `u`, `pressure_p`, `theta` and `hfx`.
+285	RGNMPNL41	hfx	12	compare	spec2_07.md:209	Inspect `hfx`, land temperature and soil water against RGNL41T30.
+287	RGNS12	w	1	compare	spec2_07.md:226	`pressure_p`, `w` and `u` should respond immediately.
+288	RGNS8	w	1	compare	spec2_07.md:234	Compare `pressure_p`, `w` and `u` from step 1.
+289	RGOVDY	u	1	compare	spec2_07.md:243	Compare `u`, `pressure_p` and accumulated precipitation.
+290	RGPBL5	hfx	12	compare	spec2_07.md:264	Check `DT_PBL` in the PM:650 log and compare `hfx`, boundary-layer height and surface temperature.
+291	RGREFTIME05	hfx	120	compare	spec2_07.md:275	Inspect vegetation-sensitive `hfx`, transpiration and soil moisture.
+292	RGREFTIME09	tlag	292	compare	spec2_07.md:285	Inspect `tyear_mean`, `tyear_accum`, `ndays_accum`, `tlag` and `tmn`.
+293	RGSD15	u	10	compare	spec2_07.md:293	Compare `u` and `pressure_p`.
+294	RGSM20	u	10	compare	spec2_07.md:301	Compare `u` and `theta`; require at least one nonsaturated nonzero-deformation cell.
+296	RGUNS	qv	1	compare	spec2_08.md:123	Compare `qv`, `theta_m` and `rho_zz` from step 1.
+297	RGV406	u	1	compare	spec2_08.md:133	Compare `u` and `theta_m` after step 1 and at step 12.
+298	RGV48U150P4	u	10	compare	spec2_08.md:143	Compare `u`, `theta_m`, `qv` and `glw`.
+301	RGXN30	w	1	compare	spec2_08.md:173	Compare checkpoint `dss` and early `w`.
+302	RGYED12UP4	theta_m	10	compare	spec2_08.md:183	Compare `xtime`, `glw`, `gsw`, `theta_m` and the partition counts.
+303	RGYEP16	theta_m	10	equality	spec2_08.md:192	Compare `xtime`, `glw`, `gsw`, `theta_m` with the dated control.
+305	RGYEP8	theta_m	10	compare	spec2_08.md:210	Inspect `xtime`, `glw`, `gsw`, `theta_m` and actual block counts.
+306	RGZD15	w	10	compare	spec2_08.md:219	TI:4068–4071 changes `w`.
+307	RGZT20	pressure_p	1	compare	spec2_08.md:228	Record actual added-layer extrema and compare `zgrid`, `pressure_p`, `glw`, `theta_m`.
+310	RGZT40	pressure_p	1	compare	spec2_08.md:258	Compare `zgrid`, `pressure_p`, `glw` and `theta_m`.
+311	SCLESM	qv	1	compare	spec2_08.md:268	Compare `qv` from step 1 onward, then `qc` and `theta_m`.
+312	SCLESS	theta_m	1	compare	spec2_08.md:279	Compare lowest-level `u` and `theta_m` immediately.
+313	SCLESSM20	u	10	compare	spec2_08.md:288	Require a cell with `def2-pr_inv*bv_freq2>0` and a changed `u`, `w` or `theta_m`.
+314	SCNL30	theta	1	compare	spec2_08.md:297	Compare `zgrid`, `rdzw`, `theta`, `w`, `qc` and the dimension sizes.
+315	SCNL64	theta	1	compare	spec2_09.md:100	`zgrid`, `rdzw`, `theta`, `qc` and their dimensions change.
+316	SCNS4	u	1	compare	spec2_09.md:110	Inspect `u`, `w`, `pressure_p` at step 1.
+318	SCREFDY05	qv	1	compare	spec2_09.md:129	`qv` and `theta_m` change at the bottom in step 1.
+319	SCREFT208	theta_m	1	compare	spec2_09.md:138	Compare bottom-level `theta_m` and `theta` from step 1.
+320	SCREFT209	qv	1	compare	spec2_09.md:147	`qv` and `theta_m` differ from SCTKE starting in step 1.
+321	SCREFT210	u	1	compare	spec2_09.md:156	Compare bottom-level `u`, subsequently `tke`.
+323	SCSMAG	u	10	compare	spec2_09.md:178	Compare `u`, `w` and `theta` as the bubble evolves.
+324	SCTKEH0	theta_m	1	compare	spec2_09.md:187	Compare `theta_m` at the first level after step 1.
+325	SCTKEN	u	10	compare	spec2_09.md:197	Compare `u`, `qv`, `theta_m` and `tke`.
+328	CPUFULL	-	-	no single case	spec2_09.md:227	There is no single changed Fortran option or expected differing solution.
+330	GPUFULL	-	-	no single case	spec2_09.md:249	Check the complete enumerated test inventory and per-architecture results.
+333	RG15RADP48	theta	22	compare	spec2_09.md:282	Require nonzero `cldfrac`, changed radiative tendencies and subsequent `theta`.
+338	RGBR4	i_acswdnt	16	activity	spec2_10.md:125	Require `i_acswdnt>0` and a changed `acswdnt`.
+339	RGCAM72	glw	432	compare	spec2_10.md:136	Check `glw`, `gsw` and new `xtime` records.
+341	RGCDBKSTR	xtime	24	output	spec2_10.md:161	Inspect output `xtime`, record counts and overwrite/append behavior.
+342	RGCPBC8	i_rainc	16	activity	spec2_10.md:171	Require positive `i_rainc` and inspect `rainc`.
+344	RGCPBN8	i_rainnc	16	activity	spec2_10.md:192	Require `i_rainnc>0` and compare `rainnc`.
+345	RGCPBR2	i_acswdnt	16	activity	spec2_10.md:202	Save `i_acswdnt,acswdnt` and require a positive counter.
+346	RGCPCU20	rainc	12	compare	spec2_10.md:213	Require six `L_CONV=true` occurrences and inspect `rainc` or `rthcuten` against ordinary RGCP.
+357	RGCPLW35	theta	10	compare	spec2_11.md:83	Compare `glw` and `theta`.
+359	RGCPMIDAPVM	u	10	compare	spec2_11.md:103	Compare `pv_edge` in initdump and `u` in the steps.
+360	RGCPMIDCOEF	qv	10	compare	spec2_11.md:112	Compare `qv` or `theta`.
+361	RGCPMIDDIV	u	1	compare	spec2_11.md:122	Compare `u` from step 1.
+362	RGCPMIDEMAX	w	10	compare	spec2_11.md:131	Compare `etp`, `ewp` above the transition and subsequently `w`.
+363	RGCPMIDEMIN	w	10	compare	spec2_11.md:141	Compare low-level `etp`, `ewp`, then `w`.
+364	RGCPMIDNUT	w	10	compare	spec2_11.md:150	Compare upper-level `w`.
+365	RGCPMIDSMAG	u	10	compare	spec2_11.md:158	Compare `u` where strain is nonzero and the cap does not mask the change.
+366	RGCPMIDSMD	u	10	compare	spec2_11.md:167	Compare `u`.
+374	RGCPOSCUBP4	u	10	equality	spec2_11.md:251	Compare `rainc` against CP with convection enabled, and `u,theta,qv` against serial RGCPOSCU.
+375	RGCPPBL25	hpbl	12	compare	spec2_12.md:89	Check `hpbl`, checkpoint `qke` and `theta`.
+377	RGCPRREP2	theta	12	equality	spec2_12.md:105	Inspect `re_cloud` and `theta` at the checkpoint and continued end.
+378	RGCPRREP3	theta	12	equality	spec2_12.md:113	Check `re_ice`, `re_cloud` and continued `theta`.
+381	RGCPSUSBP4	sst	32	compare	spec2_12.md:141	Require an ocean-cell `sst` change from the initial record, with `xice` also checked.
+382	RGCPSW15	theta	10	compare	spec2_12.md:149	Check sunlit `swdnb` and `theta`.
+397	RGDYASTR	u	24	output	spec2_13.md:97	Compare `u`, `theta`, and the additional `app.t2m` records.
+400	RGIVASTR	glw	24	output	spec2_13.md:123	Inspect `gsw`, `glw` and their timestamps and restart records.
+415	RGLMIDSMD	u	1	compare	spec2_14.md:84	Compare `u` after step 1 and step 10.
+417	RGLW35	theta	10	compare	spec2_14.md:105	Compare `glw`, written by `mpas_atmphys_driver_radiation_lw.F:646–662`, and `theta`.
+419	RGMIDAPVM	u	10	compare	spec2_14.md:126	Compare `u`.
+420	RGMIDCOEF	theta_m	10	compare	spec2_14.md:136	Compare initialized `adv_coefs_3rd` directly and forecast `theta_m` or `qv`.
+421	RGMIDDIV	u	1	compare	spec2_14.md:146	Compare `u` at step 1 and step 10.
+422	RGMIDEMAX	w	10	compare	spec2_14.md:157	`etp` and `ewp` differ already in initdump, followed by `w`.
+423	RGMIDEMIN	w	10	compare	spec2_14.md:167	Compare initdump `etp`, `ewm` and forecast `w`.
+424	RGMIDNUT	w	10	compare	spec2_14.md:177	Compare upper-level `w`.
+425	RGMIDSMAG	u	1	compare	spec2_14.md:186	Compare `u` and `theta_m` after the first step.
+426	RGMIDSMD	u	10	compare	spec2_14.md:194	Compare `u`.
+436	RGNL54STR	t2m	24	output	spec2_15.md:99	Compare `app.xtime`, `app.t2m`, `ovr.u10` and the time dimensions.
+441	RGOSCUBP4	rainc	12	compare	spec2_15.md:177	Check `rainc` and the state against convection-on MR.
+442	RGPBL25	theta	1	compare	spec2_15.md:189	Compare `pblh`, `hfx`, `skintemp` and `theta` from step 1.
+448	RGSUSBP4	sst	32	compare	spec2_15.md:257	Require changed ocean `sst` between input records and corresponding `skintemp` changes.
+449	RGSW5	gsw	12	compare	spec2_15.md:267	Check `gsw`, `swdown` where present, and `theta`.
+515	RGCPYSUML	kpbl	12	compare	spec2_19.md:117	Compare `kpbl`, `u10`, `theta`.
+516	RGCPYSUMV	u10	12	compare	spec2_19.md:126	Compare `kpbl`, `u10` and `theta`.
+517	RGCPYSUNMP	hfx	12	compare	spec2_19.md:135	Compare `hfx`, `qfx`, `tsk` or `theta`.
+518	RGCPYSUP2	u	10	equality	spec2_19.md:143	Compare reconstructed global `u`, `theta`, `qv` and `kpbl` with serial.
+519	RGCPYSUTDK	rainc	12	compare	spec2_19.md:152	Compare `rainc`, `rthcuten`, `qv`.
+522	RGKF120DT15P4	rainc	12	compare	spec2_19.md:178	Compare `nca`, `w0avg` and `rainc`.
+524	RGKFGW	u	10	compare	spec2_19.md:196	Compare `u` over orography and `rainc`, require active KF.
+526	RGKFR48DT5P4	rainc	12	compare	spec2_19.md:215	Compare `nca`, `rainc`, `w0avg`.
+527	RGKFYSU	kpbl	12	compare	spec2_19.md:224	Compare `kpbl`, `theta`, `qv` against KF alone.
+528	RGLT05O	hfx	12	compare	spec2_19.md:234	Compare `u10`, `hfx`.
+531	RGMY2R	qke	36	equality	spec2_19.md:262	Compare `qke`, `tsq`, `theta` at 06:00 against the uninterrupted trajectory.
+532	RGMYBMV	qke	12	compare	spec2_19.md:271	Compare `qke`, `cldfrac_bl`, `qshear`, `edmf_a`.
+534	RGMYBR	qshear	36	equality	spec2_19.md:289	Compare `qke`, `edmf_a`, `dqke`, `qwt`, `qshear`, `qbuoy`, `qdiss` at 06:00.
+535	RGMYBT	qke	12	compare	spec2_20.md:85	Compare `qke` and `dqke` against RGMYB.
+536	RGMYCP0	cldfrac_bl	12	compare	spec2_20.md:93	Compare `cldfrac_bl` and `qc_bl` in cloudy columns.
+537	RGMYCP1	cldfrac_bl	12	compare	spec2_20.md:101	Check `cldfrac_bl`, `qc_bl`.
+538	RGMYED0	qke	12	compare	spec2_20.md:109	Compare `qke`, `theta` and `qv` where the default run develops mass flux.
+539	RGMYEM1	u	10	compare	spec2_20.md:117	Compare `u`.
+540	RGMYEO1	edmf_a	12	activity	spec2_20.md:126	Compare `edmf_a`, `edmf_w`, `edmf_qt`.
+541	RGMYET1	qke	12	compare	spec2_20.md:135	Compare `qke` against RGCP24.
+542	RGMYLT	qke	12	compare	spec2_20.md:143	Compare `qke`, `tsq`, `qsq`, `cov` with RGMYL.
+543	RGMYMC0	qc	10	compare	spec2_20.md:151	Compare `qc`, `qi`, `qs`.
+544	RGMYML0	qke	12	compare	spec2_20.md:159	Compare `el_pbl`, `qke`.
+545	RGMYML1	qke	12	compare	spec2_20.md:167	Compare `el_pbl` and `qke` from the first PBL calls.
+546	RGMYMS0	ni	10	compare	spec2_20.md:176	Compare `ni` after Thompson has produced ice number.
+547	RGMYMT11	u	10	compare	spec2_20.md:184	Compare `u` and `qke`.
+548	RGMYNNCU	theta	10	compare	spec2_20.md:193	Compare `theta`, `qv`, `rainc`.
+549	RGMYNNDX100	hfx	12	compare	spec2_20.md:202	Compare `u10`, `hfx`, `qke` against a same-60-s control with 240000 m.
+550	RGMYNNKF	rainc	12	compare	spec2_20.md:211	Compare `rainc`, `theta`, `qv`.
+551	RGMYNNML	theta	10	compare	spec2_20.md:220	Compare interior `theta`, `u10`, `qke` and the presence of `ni`.
+552	RGMYNNMV	theta	10	compare	spec2_20.md:230	Compare `theta`, `u10`, `qke` in refined cells.
+553	RGMYNNNMP	hfx	12	compare	spec2_20.md:240	Compare land `hfx`, `tsk`, `theta` and Noah-MP state such as `tgxy`.
+555	RGMYNNT	qke	12	compare	spec2_21.md:92	Compare `qke`, then `theta`.
+556	RGMYNNTDK	theta	10	compare	spec2_21.md:100	Check `rainc` and `theta` with nonzero convective feedback.
+557	RGMYSA0	theta	10	compare	spec2_21.md:109	Compare `theta` or `qke` where EDMF updraft transport is nonzero.
+558	RGMYTB1	qshear	12	activity	spec2_21.md:117	Inspect nonzero `qshear`, `qbuoy`, `qwt`, `qdiss` or `dqke` from the first turbulent call.
+559	RGMYTD1	qke	12	compare	spec2_21.md:126	Compare `qke`.
+560	RGMYTMV	qke	12	compare	spec2_21.md:135	Check `qke` in refined and coarse cells.
+563	RGNMALB2	hfx	12	compare	spec2_21.md:163	Compare `hfx` and `skintemp`.
+564	RGNMBTR2	lh	12	compare	spec2_21.md:171	Compare `lh` or `qfx`.
+565	RGNMBTR3	lh	12	compare	spec2_21.md:179	Compare `lh`, `qfx`.
+566	RGNMCRS2	lh	12	compare	spec2_21.md:187	Compare `lh`, `qfx`.
+567	RGNMD2C2	lh	12	compare	spec2_21.md:195	Compare `lh` and `hfx`, and vegetation-state fields in the checkpoint.
+568	RGNMDV1	hfx	12	compare	spec2_21.md:204	Compare `hfx` and `lh`.
+569	RGNMDV2	lh	12	compare	spec2_21.md:212	Compare `lh`, `hfx` and vegetation state in the checkpoint.
+570	RGNMDV3	lh	12	compare	spec2_21.md:220	Compare `lh`, `hfx` where the fraction differs from annual maximum.
+571	RGNMFRZ2	sh2o	12	compare	spec2_21.md:228	Compare `sh2o`, then `smois`.
+572	RGNMINF2	sh2o	12	compare	spec2_21.md:236	Compare `sh2o` and `smois` in an icy soil profile with water redistribution.
+573	RGNMPCU	lh	12	compare	spec2_21.md:244	Compare `lh` and `rainc` against an actively convecting RG24 control.
+574	RGNMPGF	rainc	12	compare	spec2_21.md:252	Check `rainc`, `theta` and `lh`, with nonzero GF feedback.
+595	RGNMRS4	smois	12	compare	spec2_23.md:79	Compare checkpoint `sfcrunoff` and history `smois`.
+596	RGNMRSF1	lh	12	compare	spec2_23.md:89	Compare `lh` and `skintemp`.
+597	RGNMRSF2	lh	12	compare	spec2_23.md:97	Compare `lh`.
+598	RGNMRSF3	lh	12	compare	spec2_23.md:105	Compare `lh`, `skintemp`.
+599	RGNMSFC2	hfx	12	compare	spec2_23.md:113	Compare `hfx`, `lh`.
+600	RGNMSNF2	acsnow	12	compare	spec2_23.md:121	Compare `acsnow`, `snow`.
+601	RGNMSNF3	acsnow	12	compare	spec2_23.md:129	Compare `acsnow`, `snow`.
+602	RGNMSOIL2	smois	12	compare	spec2_23.md:138	Compare `smois`, `tslb`.
+603	RGNMSOIL3	smois	12	compare	spec2_23.md:147	Compare `smois`, `lh`.
+604	RGNMSTC2	tslb	12	compare	spec2_23.md:155	Compare upper-layer `tslb` and `skintemp`.
+605	RGNMTBT1	tslb	12	compare	spec2_23.md:164	Compare deepest `tslb` at a cell where bottom temperatures differ.
+606	RGNMTKS2	tslb	12	compare	spec2_23.md:173	Compare `tslb`, `skintemp` and snow-layer temperatures in the checkpoint.
+608	RGOSCG	u	10	compare	spec2_23.md:190	Compare `rainc` and `u`.
+609	RGOSCUML	theta	10	compare	spec2_23.md:198	Compare `rainc`, `theta` and `qv` in interior cells.
+610	RGOSCY	theta	10	compare	spec2_23.md:206	Compare `rainc`, `theta` or `qv`.
+611	RGOSGWML	u	10	compare	spec2_23.md:215	Compare `u` over interior orographic cells where the RGL baseline has drag.
+612	RGSFCKF	hfx	12	compare	spec2_23.md:224	Compare `u10`, `hfx`, `rainc`.
+613	RGSFCML	hfx	12	compare	spec2_23.md:232	Compare `u10`, `hfx` at interior land and water points.
+614	RGSFCMV	hfx	12	compare	spec2_23.md:241	Compare `u10`, `hfx` in both coarse and refined cells.
+615	RGTDKML	rainc	12	compare	spec2_24.md:76	Compare interior `rainc`, `theta` and `qv` with RGL.
+618	RGURBP4	hfx	12	compare	spec2_24.md:105	Check urban `lai`, `hfx`, `tsk` against urban=false.
+622	RGBC01	i_rainc	20	activity	spec2_24.md:142	Require positive `i_rainc` and check the residual.
+623	RGBN025	i_rainnc	20	activity	spec2_24.md:152	**Evidence:** Require positive `i_rainnc` and changed residual `rainnc`.
+624	RGBR100K	i_acswdnt	20	activity	spec2_24.md:160	`l_acradt` with accumulated radiation above BR increments `i_acswdnt` and subtracts BR once per check.
+625	RGBU120	i_rainnc	24	activity	spec2_24.md:169	Examine both radiation and rain counters and their residuals at steps 12, 24, 26.
+626	RGBU24H	i_acswdnt	144	activity	spec2_24.md:178	Compare counters at 142, 144 and 146.
+629	RGCAMCFT	glw	42	compare	spec2_24.md:205	Inspect `glw`, `gsw` and, where available, `cldfrac`.
+631	RGCAMIV15	glw	42	compare	spec2_24.md:223	Inspect changed `glw`, `gsw` and the six-hour refresh at step 37.
+632	RGCAMSUS	sst	42	compare	spec2_24.md:232	Compare ocean `sst`, `tsk`, `hfx` with RGCAM.
+633	RGCAMYEP4	gsw	42	compare	spec2_24.md:242	Check `gsw,glw` across midnight and equality of the resumed forecast after the six-hour refresh.
+634	RGCFTIV15	gsw	12	compare	spec2_24.md:250	Check `gsw`, `glw`, `theta`.
+635	RGCFTTHA	theta	10	compare	spec2_25.md:107	Inspect `glw`, `gsw` and `theta` against RGTHA at equal times.
+638	RGCPBC01	i_rainc	20	activity	spec2_25.md:138	Compare `rainc` and `i_rainc`.
+639	RGCPBN025	i_rainnc	20	activity	spec2_25.md:148	Inspect `rainnc` and `i_rainnc`.
+641	RGCPBR500K	i_acswdnt	20	activity	spec2_25.md:170	Require `i_acswdnt>0`.
+642	RGCPBU120	i_acswdnt	24	activity	spec2_25.md:180	Require positive `i_acswdnt` and compare `i_rainc,i_rainnc` at both alarms.
+644	RGCPBU30	i_acswdnt	20	activity	spec2_25.md:201	Require a positive `i_acswdnt` and inspect changes in all three counters.
+646	RGCPCAMCFT	glw	42	compare	spec2_25.md:221	Compare `glw`, `gsw` and `olrtoa`.
+647	RGCPCAMD12P4	glw	32	compare	spec2_25.md:231	Inspect `m_hybi,m_ps,aerosols` and `glw`.
+648	RGCPCAMD595	gsw	149	compare	spec2_25.md:242	Inspect `gsw`, `glw` and `theta`.
+649	RGCPCAMIV15	gsw	42	compare	spec2_25.md:252	Inspect `gsw`, `glw` and `olrtoa`.
+651	RGCPCAMSUS	skintemp	42	compare	spec2_25.md:273	Inspect `sst`, `skintemp` and `gsw`.
+652	RGCPCAMYE	gsw	42	compare	spec2_25.md:283	Compare `gsw` and `olrtoa` against the ordinary October-start RGCPCAM.
+653	RGCPCFTIV15	gsw	12	compare	spec2_25.md:292	Inspect `gsw`, `glw` and `theta`.
+655	RGCPCFTTHA	theta	10	compare	spec2_26.md:119	Compare `olrtoa` and `theta` with RGCPTHA.
+656	RGCPCFTV48	theta	10	compare	spec2_26.md:127	Compare `olrtoa`, `theta`.
+657	RGCPCU30D5	rainc	14	compare	spec2_26.md:135	Compare `rainc` and `theta` against a 300 s control with CU=`none`.
+658	RGCPCU40	rainc	12	compare	spec2_26.md:143	Compare `rainc` and `theta`.
+659	RGCPF10BU	i_acswdnt	52	activity	spec2_26.md:152	Check checkpoint `i_aclwupb`, `i_acswdnt`, `i_rainnc`; require at least one increment.
+660	RGCPF10CU	rainc	22	compare	spec2_26.md:160	Compare `rainc`, `theta`; require a changed field or positive convection evidence.
+661	RGCPF10PB	theta	10	compare	spec2_26.md:168	Compare `theta`, `u`, surface temperature and PBL diagnostics.
+662	RGCPGRN4	vegfra	26	compare	spec2_26.md:177	Compare final `vegfra` and checkpoint `sfc_albbck` with a same-start 24-hour-interval control.
+665	RGCPIVBP4	i_rainnc	20	activity	spec2_26.md:207	Radiation and convective buckets are disabled; require `i_rainnc` activity and compare `olrtoa` against RGCPP4.
+668	RGCPIVP4	theta	10	compare	spec2_26.md:233	Compare `olrtoa`, `theta`.
+669	RGCPIVSM11	u	1	compare	spec2_26.md:242	Compare `u`, `theta` and `olrtoa`.
+671	RGCPLW3H	theta	32	compare	spec2_26.md:260	Compare `olrtoa` and `theta`.
+672	RGCPO3FIX	olrtoa	12	compare	spec2_26.md:270	Compare `olrtoa` from step 1 onward.
+676	RGCPOVD10	i_acswdnt	20	activity	spec2_27.md:113	Inspect `glw`, `rainc`, `rainnc` and checkpoint `i_acswdnt`.
+696	RGCPSUSIV15	skintemp	38	compare	spec2_28.md:108	Compare `gsw`, `glw`, `skintemp`.
+697	RGCPSUSP2	skintemp	32	equality	spec2_28.md:116	Require changed `sst` over the run and compare the assembled `skintemp` field.
+698	RGCPSW10	theta	10	compare	spec2_28.md:125	Compare `gsw` and subsequent `theta`.
+699	RGCPSW10D12	gsw	12	compare	spec2_28.md:133	Inspect `gsw`, `glw`.
+700	RGCPSWND12P4	gsw	12	compare	spec2_28.md:141	Compare `gsw` and `theta` against ordinary RGCP.
+701	RGCPTHAGD12	nwfa	10	compare	spec2_28.md:149	Inspect `nwfa`, `nifa`, `nwfa2d` and `theta`.
+703	RGCPTHAIV15	gsw	12	compare	spec2_28.md:167	Inspect `gsw`, `glw`, `theta`.
+705	RGCU48	rainc	12	compare	spec2_28.md:185	Inspect `rainc`, `theta` and the call log.
+706	RGCU90D6	rainc	32	compare	spec2_28.md:193	Inspect `rainc` and `theta`.
+707	RGGRN4	vegfra	26	compare	spec2_28.md:201	Compare `vegfra` and `sfc_albbck`.
+708	RGGRNALB	gsw	32	compare	spec2_28.md:210	Inspect `sfc_albbck`, `gsw`, `vegfra`.
+710	RGGRNYE	vegfra	32	compare	spec2_28.md:227	Compare `vegfra`, `sfc_albbck` and `gsw`.
+711	RGIV10P4	gsw	16	compare	spec2_28.md:236	Inspect `gsw`, `glw`, `theta`.
+713	RGIV12	gsw	16	compare	spec2_28.md:254	Inspect `gsw`, `glw`, `theta`.
+714	RGIV20P4	glw	16	compare	spec2_28.md:262	Compare `gsw`, `glw` against ordinary RG and verify the distributed output.
+715	RGIVASM9	u	1	compare	spec2_29.md:103	Compare `u` and `theta` from step 1.
+717	RGIVDS4	u	10	compare	spec2_29.md:123	Compare `u`, `theta`.
+718	RGIVSS5	u	1	compare	spec2_29.md:131	Compare `u`, `theta` after the first integration.
+719	RGLIV15	glw	12	compare	spec2_29.md:140	Compare `glw` over interior cells.
+720	RGLW3H	glw	32	compare	spec2_29.md:148	Compare `glw` and `theta`.
+721	RGO3FIX	glw	12	compare	spec2_29.md:157	Compare `glw`, `gsw` and the ozone fields against RG.
+722	RGOMLCAM	glw	42	compare	spec2_29.md:167	Compare `glw`, `gsw`, `t_oml`.
+726	RGOMLIV15	glw	12	compare	spec2_29.md:204	Compare `glw`, `gsw`, `t_oml`.
+727	RGOMLPB24	hfx	12	compare	spec2_29.md:212	Compare `hu_oml`, `hv_oml`, `hfx`.
+730	RGOMLRE	glw	12	compare	spec2_29.md:238	Compare restart `re_cloud`, `re_ice`, `re_snow`, history `glw`, `gsw`.
+731	RGOMLSST	xice	38	compare	spec2_29.md:248	Inspect `xice`, restart `sstsk`, `tday_accum`, `nsteps_accum`, `tlag` and OML diagnostics.
+732	RGOMLSUD	hfx	12	compare	spec2_29.md:257	Inspect restart `sstsk` and history `hfx`, alongside ocean diagnostics.
+733	RGOMLSUS	xice	38	compare	spec2_29.md:266	Inspect `xice`, surface fluxes and `t_oml` through step 38.
+734	RGOMLTHA	nwfa	10	compare	spec2_29.md:277	Compare `nwfa`, `nifa`, `nc`, `gsw`, `rainnc` and `t_oml`.
+736	RGOSCLDML	glw	12	compare	spec2_30.md:140	Expect `cldfrac` and `glw` differences.
+737	RGOVD10	theta	20	compare	spec2_30.md:151	Expect changed `theta`, `rainnc` and bucket counters relative to RGOV.
+738	RGOVLECFT	glw	12	compare	spec2_30.md:161	Expect `cldfrac`, `glw`, `gsw` and `theta` differences.
+739	RGOVLEIV15	gsw	12	compare	spec2_30.md:172	Expect `gsw`, `glw` and `theta` differences.
+740	RGOVLELDEC	glw	12	compare	spec2_30.md:183	Expect changed `glw`, `gsw` and `theta` against October.
+741	RGOVLERE	glw	12	compare	spec2_30.md:194	Expect changed `glw`, `gsw` and `theta`.
+742	RGOVLETHA	gsw	12	compare	spec2_30.md:205	Expect changed `gsw`, `glw` or `theta` relative to RGTHA.
+743	RGOVLXLJUL	gsw	12	compare	spec2_30.md:216	Inspect `gsw`, `glw` and `theta` versus October.
+744	RGOVV48	hpbl	32	compare	spec2_30.md:227	Check `i_rainc,i_rainnc,i_acswdnt` in the checkpoint and differences in `theta`, `hpbl`, `rainnc`.
+745	RGPB36	theta	1	compare	spec2_30.md:237	Expect changed `hpbl`, `hfx`, `theta` from the first step.
+746	RGPB60D6	hpbl	12	compare	spec2_30.md:247	Expect changed `hpbl`, `hfx`, `theta`.
+747	RGPB6D5	hpbl	12	compare	spec2_30.md:258	Expect changed `hpbl`, `hfx`, `theta`.
+748	RGPOHGP4	taod5502d	12	activity	spec2_30.md:268	Require nonzero finite `taod5502d,taod5503d` by the final record.
+752	RGPOQP4R	rre_cloud	12	output	spec2_30.md:311	LW:688–705 writes `rre_*` when RE is true.
+755	RGRAD2H	olrtoa	26	compare	spec2_31.md:118	Expect `olrtoa` and accumulated radiation to differ from RG's 30-minute schedule.
+756	RGRAD40	olrtoa	12	compare	spec2_31.md:127	Expect changes in `olrtoa` and atmospheric temperature.
+757	RGRECFT	cldfrac	12	compare	spec2_31.md:136	Check nonzero cloudy `rre_cloud`/`rre_ice`, changed `cldfrac` and `olrtoa`.
+758	RGREIV15	rre_cloud	12	compare	spec2_31.md:145	Check `rre_cloud`, `rre_snow` and `olrtoa`.
+759	RGRESUS	sst	42	compare	spec2_31.md:154	Verify changed `sst` between the 03:30 and 07:00 histories and nonzero `rre_cloud` against the S-only control.
+760	RGRETHA	rre_cloud	12	compare	spec2_31.md:163	Inspect `rre_cloud`, `rre_ice`, `rre_snow` and `olrtoa`, including the run restarted at 01:24.
+761	RGSSTOV	rainc	32	compare	spec2_31.md:173	Require positive `i_acswdnb` or another radiation counter, changed `rainc`/`olrtoa` and the second `sst` record in step 31.
+762	RGSSTYCP4	tlag	292	compare	spec2_31.md:182	Require `ndays_accum=2` before the annual branch, finite `tyear_mean`, changed `tlag` and reset accumulators in both trajectories.
+763	RGSUDTYE	tlag	292	compare	spec2_31.md:192	Check `sstsk`, `skintemp`, `tlag`, `tyear_mean`, and restored `ndays_accum`.
+764	RGSUDYE	skintemp	12	compare	spec2_31.md:202	Compare `sstsk`, `skintemp` and `olrtoa` with the original October case.
+765	RGSUSALB	skintemp	38	compare	spec2_31.md:210	Inspect `sfc_albbck` in the checkpoint, `skintemp` over land and `sst` after the 06 UTC read.
+766	RGSUSD10P4	skintemp	38	compare	spec2_31.md:218	Verify forecast `sst` and ocean `skintemp` on every block after assembly.
+768	RGSUSDYE	skintemp	38	compare	spec2_31.md:239	Inspect `sst`, `sstsk`, `skintemp` and date-dependent radiation.
+769	RGSUSIV15	sst	38	compare	spec2_31.md:247	Check `olrtoa`, atmospheric temperature and the second `sst` record.
+770	RGSUSP2	sst	32	equality	spec2_31.md:256	Compare `sst`, `xice`, `skintemp` with the earlier output and with the matching serial integration.
+773	RGSUSTYE	skintemp	292	compare	spec2_31.md:285	Check `sst`, `tlag`, `ndays_accum`, `tyear_mean` and changed ocean `skintemp` relative to SDT.
+774	RGSUSYE	sst	38	compare	spec2_31.md:295	Inspect `sst`, `xice`, `skintemp` and `olrtoa`.
+776	RGSW10	theta	10	compare	spec2_32.md:83	Compare `gsw`, `swdnb`, `theta`.
+815	RGCPCDBKF10	acswdnb	101	compare	spec2_34.md:86	D:252–258 and `physics/mpas_atmphys_update.F:162–181` accumulate `aclwdnb` and `acswdnb` even before rollover.
+816	RGCPCDLWP2	glw	30	compare	spec2_34.md:97	Inspect `glw` and `olrtoa`.
+817	RGCPCDPBLF10	hpbl	50	compare	spec2_34.md:109	Examine `hpbl`, `t2m` and `u10`.
+822	RGCPF03ED	rublten_Edge	12	output	spec2_34.md:164	`rublten_Edge` is the active new output, including the outer edges.
+824	RGCPF06P2	theta	12	equality	spec2_34.md:186	Compare `theta`, `u` and moisture over the partition interface and rim.
+827	RGCPIVFP8	cldfrac	24	output	spec2_34.md:221	Pool writes both held and refreshed `cldfrac`/radiation diagnostics.
+829	RGCPLBUD	dtheta_dt_mp	31	output	spec2_34.md:243	PV:123–149 treats `dtheta_dt_mp` as a budget request.
+830	RGCPLCAM	glw	60	compare	spec2_34.md:256	Compare `glw`, `gsw`, `olrtoa` in both phases.
+831	RGCPLCFT	glw	31	compare	spec2_34.md:267	Compare `glw`, `gsw`, `olrtoa`.
+832	RGCPLDYP4	u	31	compare	spec2_34.md:278	Inspect `u` and `theta` in the interior and relaxation zone.
+833	RGCPLEDP4	rublten_Edge	30	output	spec2_34.md:288	Inspect `rublten_Edge` across rank borders.
+835	RGCPLKF	rainc	37	compare	spec2_35.md:106	Require a positive `nca` somewhere and compare `rainc`, `w0avg`.
+836	RGCPLNMP	hfx	31	compare	spec2_35.md:114	Compare land `hfx`, `t2m`, soil temperature and the restarted state.
+837	RGCPLNTK	rainc	31	compare	spec2_35.md:122	Compare `rainc`, `qv`, `theta`; actual rainfall difference **NOT SHOWN**.
+838	RGCPLSNDP2	PRES	5	output	spec2_35.md:130	Compare BOULDER `PRES`, `TMPC`, and station owner counts.
+840	RGCPLTDK	rainc	31	compare	spec2_35.md:147	Check `rainc`, `theta`, `qv` against RGCPL.
+844	RGCPNL41P4	theta	10	equality	spec2_35.md:183	Check `theta`, `w`, `qv` over all 41 levels.
+847	RGCPNL80T30F	dtheta_dt_mp	24	output	spec2_35.md:207	Compare `dtheta_dt_mp`, `dtheta_dt_mix`, `tend_u_phys`, `refl10cm` and the extra 80-level records.
+851	RGCPNP64	u	10	equality	spec2_35.md:240	Check `u`, `theta`, `qv` and the full restored state.
+853	RGCPOCP4	m_ps	4	output	spec2_35.md:257	Check `m_hybi`, `m_ps`, `aerosols` and radiation fluxes at the first post-call pool record.
+854	RGCPOTP4	taod5502d	4	activity	spec2_35.md:265	`mpas_atmphys_driver_radiation_sw.F:531–564` computes `taod5503d` and sums it into `taod5502d`.
+875	RGIAUCAM	glw	72	compare	spec2_37.md:76	Compare `glw`, `gsw` and `theta`.
+876	RGIAUKF	rainc	54	compare	spec2_37.md:84	Require at least one triggered column, positive feedback time and changed `rainc` or `theta`.
+879	RGIAUNMP	hfx	54	compare	spec2_37.md:109	Compare land `hfx`, `t2m` where available, and `theta`.
+880	RGIAURAD	glw	54	compare	spec2_37.md:117	**Evidence:** compare `glw`, `gsw`, `theta`; retain the radiation-call log.
+881	RGIAURE	glw	54	compare	spec2_37.md:125	**Evidence:** compare cloudy-cell `glw`, `gsw`, `theta`.
+882	RGIAUSND	TMPC	6	output	spec2_37.md:133	Compare station `TMPC`, `DWPC`, `PRES` and file inventory.
+883	RGIAUSST	sst	54	compare	spec2_37.md:141	Compare ocean `sst` and `hfx` at 09.
+884	RGIAUTDK	rainc	54	compare	spec2_37.md:148	Compare `rainc` and `theta` in active columns.
+885	RGIAUTHA	rainnc	54	compare	spec2_37.md:157	Compare `rainnc`, `qv` and the additional aerosol/number constituents.
+889	RGL60ED	rublten_Edge	12	output	spec2_37.md:193	Active PBL and New Tiedtke convert cell tendencies to edges on RK stage one, dynamics substep one.
+890	RGL60SND	PRES	10	output	spec2_37.md:201	Compare `.snd` `PRES`, `TMPC`, `SPED` and station inventory.
+891	RGLBUD	dtheta_dt_mp	31	output	spec2_37.md:210	`diagnostics/mpas_pv_diagnostics.F:123–125,143–149` requests PV-budget computation when `dtheta_dt_mp` will be written.
+893	RGLCFT	glw	31	compare	spec2_37.md:228	Compare cloudy-cell `glw` and `gsw`, and subsequent `theta`.
+894	RGLEDP4	rublten_Edge	30	equality	spec2_37.md:236	Compare `rublten_Edge,rucuten_Edge` on shared, exterior and interior edges against gathered serial RGLED values.
+896	RGLKF	rainc	31	compare	spec2_38.md:121	Require positive `nca` somewhere and inspect `rainc`.
+899	RGLNL41T30	theta	1	compare	spec2_38.md:151	The pressure, `theta`, `rho`, `w` and restart dimensions change immediately.
+900	RGLNMP	hfx	31	compare	spec2_38.md:161	Check land-cell `skintemp`, `smois`, `hfx` and checkpoint state.
+902	RGLSFC	hfx	31	compare	spec2_38.md:181	Check `u10`, `t2m`, `hfx`, `q2`.
+903	RGLSND2H	PRES	10	output	spec2_38.md:190	S:113–132 installs the alarm, S:253–305 writes station time, `PRES`, `TMPC` and wind.
+905	RGLSNDP2	PRES	5	output	spec2_38.md:209	Check station presence, `PRES`, `TMPC`, selected cell and sole writer.
+906	RGLSNDS600	TMPC	6	output	spec2_38.md:219	Compare `TMPC`, `PRES`, `theta` and `u`.
+910	RGLTDK	rainc	31	compare	spec2_38.md:260	Inspect `rainc`, `theta`, `qv`.

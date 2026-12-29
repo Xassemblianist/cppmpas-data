@@ -1,0 +1,4 @@
+980	RGCPNMPTINYP4	3	dyn	RGCPNMPTINYP4	RGCPNMP	17/3408/3408/3409	F12	B	4	C	12/9	254	no
+984	RGCPSM25	3	dyn	RGCPSM25	RGCP	smagorinsky_coef=0.25	F12	B	1	G	12/9	50	no
+995	RGDS9	3	dyn	RGDS9	RG	dynamics_split_steps=9	F12	B	1	G	12/9	12	no
+997	RGFIX	3	dyn	RGFIX	RG	horiz_mixing=2d_fixed,h_theta_eddy_visc2=10	F12	B	1	G	12/9	107	no

@@ -2716,6 +2716,12 @@ def stage_rg(case, downloads, package):
             shutil.copyfile(item, package / item.name)
     if case in GOCART_CASES:
         shutil.copyfile(downloads / GOCART_FILE, package / GOCART_FILE)
+    configure_rg(case, downloads, package)
+
+
+def configure_rg(case, downloads, package):
+    """Apply the case tables to the package files."""
+    mesh = CASES[case][2]
     if case in SOUNDING_CASES:
         shutil.copyfile(CI_DIR / SOUNDING_DIRS[case] / SOUNDING_LOCATIONS, package / SOUNDING_LOCATIONS)
         path = package / "namelist.atmosphere"
@@ -3571,6 +3577,8 @@ def prepare(case, downloads, build, trial):
 
 def prepare_phases(case, downloads, build, trial):
     """Stage one trial of `case`; a multi-rank case (PARALLEL_CASES) is its one-rank case's trial plus the partition."""
+    if case in GENERATED and FLAVOUR not in GENERATED[case].precisions:
+        raise ValueError(f"{case}: precision {FLAVOUR} is not requested")
     if case in SINGLE_ONLY and FLAVOUR != "single":
         raise ValueError(f"{case} in double precision needs about 145 GiB of memory; a runner has 13 GiB and 76 GiB of swap")
     if case in STREAMS_CASES:
@@ -3623,6 +3631,8 @@ def prepare_phases(case, downloads, build, trial):
             with source.extractfile(found[0]) as data, (package / partition).open("xb") as out:
                 shutil.copyfileobj(data, out)
     blocks = [int(line) for line in (package / partition).read_text().split()]
+    if case in GENERATED:
+        spec.check_blocks(package / partition, GENERATED[case].run)
     if sorted(set(blocks)) != list(range(ranks)):
         raise ValueError(f"{partition} does not use exactly the blocks 0..{ranks - 1}")
     _, before, after, file = RESTART_BLOCKS.get(case, (base, ranks, ranks, None))
@@ -3646,7 +3656,7 @@ def prepare_phases(case, downloads, build, trial):
                 link.symlink_to(Path("..") / "package" / plan["restart_partition_file"])
             elif plan.get("phase_ranks", {}).get(phase) != 1:
                 link.symlink_to(os.path.relpath(package / partition, link.parent))
-    plan.update(case=case, base_case=base, mpi_ranks=ranks, partition_file=partition,
+    plan.update(case=case, base_case=GENERATED[case].base if case in GENERATED else base, mpi_ranks=ranks, partition_file=partition,
                 partition_cells=len(blocks))
     if case in SET_CASES or case in SET_EVIDENCE:
         stage_set(case, trial, plan, {**SET_CASES, **MORE_SETS}[case], SET_EVIDENCE.get(case, ("suite",)))
@@ -4371,7 +4381,9 @@ def prepare_one(case, downloads, build, trial):
         if (forecast_seconds % history_seconds and case not in ("RG60H", "RGCP60H", *SHORT_CASES)) or history_seconds % dt:
             raise ValueError(f"{case} forecast {forecast_seconds} s, history {history_seconds} s, dt {dt} s disagree")
     restart_seconds = (forecast_seconds // (2 * dt) + 1) * dt
-    if case in FORECAST_RESTART_SECONDS:
+    if case in GENERATED and not GENERATED[case].run.checkpoint:
+        restart_seconds = 0
+    elif case in FORECAST_RESTART_SECONDS:
         restart_seconds = FORECAST_RESTART_SECONDS[case]
         if restart_seconds % dt or not 0 < restart_seconds <= forecast_seconds:
             raise ValueError(f"{case} restart {restart_seconds} s does not fit the {forecast_seconds} s forecast")
@@ -4487,13 +4499,15 @@ def prepare_one(case, downloads, build, trial):
         listed = package / "stream_list.atmosphere.output"
         listed.write_text(listed.read_text().rstrip("\n") + "\nplrad\n")
     one_phase = case in SET_FORMS or case in NEW_STEPS or case in ONE_RUNS or case in TWELVE_STEPS or case in JW_SPHERES or (case in OFF_CASES and case not in (*OFF_ALL_PHASES, *YE_DAY))
+    if case in GENERATED:
+        one_phase = case in RETAINED
     if case in NO_STEPS_CASES or one_phase:
         plan.update(phases=[phase for phase in plan_phases(plan) if phase != "steps"])
         for key in ("bisection_steps", "bisection_template", "bisection_fields", "initdump_template",
                     "initdump_fields"):
             plan.pop(key, None)
     if one_phase:
-        plan.update(state_steps=list(OFF_STATES), bisection_template=BISECTION_TEMPLATE, bisection_fields=[*BISECTION_FIELDS, "scalars"])
+        plan.update(state_steps=list(RETAINED[case] if case in GENERATED else OFF_STATES), bisection_template=BISECTION_TEMPLATE, bisection_fields=[*BISECTION_FIELDS, "scalars"])
 
     restart_run = plan.get("restart_run")
     for phase, seconds in (("steps", STEPS * dt), ("forecast", forecast_seconds),
@@ -4569,7 +4583,7 @@ def prepare_one(case, downloads, build, trial):
         root = tree.getroot()
         restart = stream(root, "restart")
         if phase == "forecast":
-            restart.set("output_interval", duration(restart_seconds))
+            restart.set("output_interval", duration(restart_seconds) if restart_seconds else "none")
             if case in LONG_CASES:
                 stream(root, "output").set("output_interval", duration(history_seconds))
             if case in OFF_CASES or one_phase:
@@ -5305,12 +5319,16 @@ def validate(trial):
     # the forecast); restart_timestamp names the last
     restarts = files_at(forecast, plan["restart_template"])
     checkpoint = timedelta(seconds=plan["restart_seconds"])
-    checkpoints = [checkpoint * k for k in range(1, plan["forecast_seconds"] // plan["restart_seconds"] + 1)]
-    marker = (forecast / plan["restart_timestamp_file"]).read_text().strip()
-    if (offsets(restarts, start) != checkpoints or len(restarts) != len(checkpoints)
-            or time_value(marker) - start != checkpoints[-1]):
-        raise ValueError(f"Expected restarts at {[str(c) for c in checkpoints]}, found {[p.name for p in restarts]}, "
-                         f"{marker!r}")
+    if not checkpoint:
+        if restarts or (forecast / plan["restart_timestamp_file"]).exists():
+            raise ValueError("Unexpected forecast checkpoint")
+    else:
+        checkpoints = [checkpoint * k for k in range(1, plan["forecast_seconds"] // plan["restart_seconds"] + 1)]
+        marker = (forecast / plan["restart_timestamp_file"]).read_text().strip()
+        if (offsets(restarts, start) != checkpoints or len(restarts) != len(checkpoints)
+                or time_value(marker) - start != checkpoints[-1]):
+            raise ValueError(f"Expected restarts at {[str(c) for c in checkpoints]}, found {[p.name for p in restarts]}, "
+                             f"{marker!r}")
     if has_steps and files_at(trial / "steps", plan["restart_template"]):
         raise ValueError("The short run wrote a restart file")
 
@@ -5531,9 +5549,16 @@ def parse_cases(value):
     return cases
 
 
+from spec import spec
+RETAINED = {}
+WRITTEN = frozenset(CASES)
+GENERATED = spec.load(sys.modules[__name__])
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     select = cli.add_subparsers(dest="mode", required=True)
+    select.add_parser("inputs").add_argument("ids", nargs="+")
     select.add_parser("list").add_argument("cases")
     select.add_parser("swap").add_argument("cases")
     select.add_parser("disk", help="GiB of files beside the swap file; 0: not known, no check").add_argument("cases")
@@ -5549,7 +5574,9 @@ if __name__ == "__main__":
     prep.add_argument("trial", type=Path)
     select.add_parser("validate").add_argument("trial", type=Path)
     args = cli.parse_args()
-    if args.mode == "list":
+    if args.mode == "inputs":
+        print(" ".join(spec.input_id(sys.modules[__name__], x) for x in args.ids))
+    elif args.mode == "list":
         print(" ".join(parse_cases(args.cases)))
     elif args.mode == "swap":
         print(max(SWAP_GIB.get(case, 0) for case in parse_cases(args.cases)))

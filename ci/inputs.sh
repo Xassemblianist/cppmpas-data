@@ -12,6 +12,9 @@ shift 2
 case "$mode" in
     build) roles=(build) ;;
     cases)   # RG24, RGR, RGR24, RGCP, RGCP24, RGCPR, RGOV, RGOFF, RGKF, RGNMP, RGCFT, RGSFC, RGTDK, RGTHA, RGRE, RGCPRE, RGCPRRE, RGCPTHA, RGCPKF, RGCPTDK, RGCPNTK, RGCPNMP, RGCPCFT, RGCPCAM, RGCPYSU, RGCPYSO, RGMYNN, RGCPOV, RGCPOFF, RGLY, RGSND, RGCPSND, RGKFSND, RGOML, RGCAM and the single-option cases RGOVLN ... RGGRN and the Noah-MP option cases RGNMA ... RGNMH and the scheme-off cases RGXLW ... RGCPXSFC and RGMY2 and RGXT use RG's inputs; the larger-mesh cases also RG's first-guess file; RGDEF, RGDT, RGCP120, RGURB and RGKF120 are RG120's; RGKFV48 is RGV48's; RGL, RGLR, RGCPL and RGCPLR add the regional static archive, the region tool and the 6-hourly first guess; RGSST, RGCPSST, RGSSTYE and the surface-update parts with config_sst_update (RGSUS, RGSUSD, RGSUST and their RGCPSU twins) add RGSST's 6-hourly surface files, the other parts (RGSUD, RGSUT, RGSUDT, RGCPSUD, RGCPSUT, RGCPSUDT) use RG's inputs; RGOFF's switches one at a time (RGOSCU ... RGOSYSU, RGCPOSCU ... RGCPOSSNO) use RG's inputs; the year-end cases RGYE, RGCPYE, RGCPNMPYE, RGCAMYE and RGOVLELYE use RG's inputs; RGIAU adds RGL's inputs for its 06 UTC analysis; the dynamics-coefficient cases RGDYA, RGDYB, RGDYC, RGDYD, RGCPDYA and RGCPDYAP4 use RG's inputs, RGDYL and RGDYM RGL's; the diagnostic-field cases RGDG, RGCPDG and RGDGP4 use RG's inputs; RGUGWP and RGNGW add NCAR's topo_ugwp data set and ugwp_limb_tau.nc; RGTHAG, RGCPTHAG and RGTHAGP4 add NCAR's GOCART aerosol climatology QNWFA_QNIFA_SIGMA_MONTHLY.dat; the multi-rank cases MWP2 ... RGCPSNDP4 use their one-rank case's; SCLES and SCTKE use SC's
+        resolved=$(python3 "$root/ci/cases.py" inputs "$@")
+        read -ra ids <<< "$resolved"
+        set -- "${ids[@]}"
         roles=()
         static=false
         for id in "$@"; do

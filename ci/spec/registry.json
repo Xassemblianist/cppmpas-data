@@ -1,0 +1,2353 @@
+{
+ "commit": "f34984b2c89353cf31c235b08d3b4acd96b37bb3",
+ "fields": [
+  "Time",
+  "a_tri",
+  "absnxt",
+  "abstot",
+  "acc_dwater",
+  "acc_dwaterxy",
+  "acc_ecan",
+  "acc_ecanxy",
+  "acc_edir",
+  "acc_edirxy",
+  "acc_etran",
+  "acc_etrani",
+  "acc_etranixy",
+  "acc_etranxy",
+  "acc_prcp",
+  "acc_prcpxy",
+  "acc_qinsur",
+  "acc_qinsurxy",
+  "acc_qseva",
+  "acc_qsevaxy",
+  "acc_ssoil",
+  "acc_ssoilxy",
+  "aclwdnb",
+  "aclwdnbc",
+  "aclwdnt",
+  "aclwdntc",
+  "aclwupb",
+  "aclwupbc",
+  "aclwupt",
+  "aclwuptc",
+  "acsnom",
+  "acsnow",
+  "acswdnb",
+  "acswdnbc",
+  "acswdnt",
+  "acswdntc",
+  "acswupb",
+  "acswupbc",
+  "acswupt",
+  "acswuptc",
+  "alboldxy",
+  "alpha_tri",
+  "aparxy",
+  "bgapxy",
+  "bn2",
+  "br",
+  "brtemp",
+  "canhsxy",
+  "canicexy",
+  "canliqxy",
+  "canwat",
+  "cape",
+  "cd",
+  "cda",
+  "ch",
+  "chb2xy",
+  "chbxy",
+  "chklowq",
+  "chleafxy",
+  "chs",
+  "chs2",
+  "chucxy",
+  "chv2xy",
+  "chvxy",
+  "chxy",
+  "cin",
+  "circulation",
+  "ck",
+  "cka",
+  "cldfrac",
+  "cldfrac_bl",
+  "cldfrac_high_UPP",
+  "cldfrac_low_UPP",
+  "cldfrac_mid_UPP",
+  "cldfrac_tot_UPP",
+  "cldmask",
+  "cmxy",
+  "cofrz",
+  "coftz",
+  "cofwr",
+  "cofwt",
+  "cofwz",
+  "coszr",
+  "cov",
+  "cpm",
+  "cqs2",
+  "cqu",
+  "cqw",
+  "cubot",
+  "cuprec",
+  "cutop",
+  "deeprechxy",
+  "delta",
+  "depv_dt_bl",
+  "depv_dt_cu",
+  "depv_dt_diab",
+  "depv_dt_diab_pv",
+  "depv_dt_fric",
+  "depv_dt_fric_pv",
+  "depv_dt_lw",
+  "depv_dt_mix",
+  "depv_dt_mp",
+  "depv_dt_sw",
+  "det_qv",
+  "det_thl",
+  "dewpoint_100hPa",
+  "dewpoint_200hPa",
+  "dewpoint_250hPa",
+  "dewpoint_500hPa",
+  "dewpoint_50hPa",
+  "dewpoint_700hPa",
+  "dewpoint_850hPa",
+  "dewpoint_925hPa",
+  "dewpoint_surface",
+  "divergence",
+  "dqke",
+  "dtaux3d",
+  "dtaux3d_bl",
+  "dtaux3d_fd",
+  "dtaux3d_ls",
+  "dtaux3d_ss",
+  "dtauy3d",
+  "dtauy3d_bl",
+  "dtauy3d_fd",
+  "dtauy3d_ls",
+  "dtauy3d_ss",
+  "dtdt_ngw",
+  "dtheta_dt_mix",
+  "dtheta_dt_mp",
+  "dudt_ngw",
+  "dusfc_bl",
+  "dusfc_fd",
+  "dusfc_ls",
+  "dusfc_ss",
+  "dusfcg",
+  "dvdt_ngw",
+  "dvsfc_bl",
+  "dvsfc_fd",
+  "dvsfc_ls",
+  "dvsfc_ss",
+  "dvsfcg",
+  "dzs",
+  "eahxy",
+  "ecanxy",
+  "eddy_visc_horz",
+  "eddy_visc_vert",
+  "edirxy",
+  "edmf_a",
+  "edmf_ent",
+  "edmf_qc",
+  "edmf_qt",
+  "edmf_thl",
+  "edmf_w",
+  "eflxbxy",
+  "el_pbl",
+  "emstot",
+  "ertel_pv",
+  "etranxy",
+  "euler_tend_theta",
+  "euler_tend_u",
+  "euler_tend_w",
+  "evapprod",
+  "evbxy",
+  "evcxy",
+  "evgxy",
+  "exch_h",
+  "exner",
+  "exner_base",
+  "fastcpxy",
+  "fh",
+  "fifract",
+  "firaxy",
+  "flhc",
+  "flqc",
+  "fm",
+  "forcplsm",
+  "forcqlsm",
+  "forctlsm",
+  "forcwlsm",
+  "forczlsm",
+  "fpicexy",
+  "fsaxy",
+  "fvegxy",
+  "fwetxy",
+  "gamma_tri",
+  "gddxy",
+  "gecros_state",
+  "ghbxy",
+  "ghvxy",
+  "glw",
+  "gppxy",
+  "gradPVn",
+  "gradPVt",
+  "grainxy",
+  "graupelnc",
+  "graupelncv",
+  "grdflx",
+  "gsw",
+  "gz1oz0",
+  "h_divergence",
+  "h_oml",
+  "h_oml_initial",
+  "height_100hPa",
+  "height_200hPa",
+  "height_250hPa",
+  "height_500hPa",
+  "height_50hPa",
+  "height_700hPa",
+  "height_850hPa",
+  "height_925hPa",
+  "hfx",
+  "hpbl",
+  "hu_oml",
+  "hv_oml",
+  "iLev_DT",
+  "i_aclwdnb",
+  "i_aclwdnbc",
+  "i_aclwdnt",
+  "i_aclwdntc",
+  "i_aclwupb",
+  "i_aclwupbc",
+  "i_aclwupt",
+  "i_aclwuptc",
+  "i_acswdnb",
+  "i_acswdnbc",
+  "i_acswdnt",
+  "i_acswdntc",
+  "i_acswupb",
+  "i_acswupbc",
+  "i_acswupt",
+  "i_acswuptc",
+  "i_rainc",
+  "i_rainnc",
+  "inTropo",
+  "irbxy",
+  "ircxy",
+  "ireloss",
+  "irfivol",
+  "irfract",
+  "irgxy",
+  "irmivol",
+  "irnumfi",
+  "irnummi",
+  "irnumsi",
+  "irrsplh",
+  "irsivol",
+  "irwatfi",
+  "irwatmi",
+  "irwatsi",
+  "isnowxy",
+  "k22_shallow",
+  "kbcon_shallow",
+  "ke",
+  "kpbl",
+  "ktop_deep",
+  "ktop_shallow",
+  "kzh",
+  "kzm",
+  "kzq",
+  "lai",
+  "lbc_rho",
+  "lbc_rho_edge",
+  "lbc_rho_zz",
+  "lbc_rtheta_m",
+  "lbc_ru",
+  "lbc_theta",
+  "lbc_u",
+  "lbc_w",
+  "lcl",
+  "lfc",
+  "lfmassxy",
+  "lh",
+  "loctim",
+  "lwcf",
+  "lwdnb",
+  "lwdnbc",
+  "lwdnt",
+  "lwdntc",
+  "lwupb",
+  "lwupbc",
+  "lwupt",
+  "lwuptc",
+  "m_ps",
+  "mavail",
+  "meanT_500_300",
+  "mifract",
+  "mol",
+  "mslp",
+  "nca",
+  "ndays_accum",
+  "neexy",
+  "nifa2d",
+  "nlrad",
+  "noahres",
+  "nppxy",
+  "nsteps_accum",
+  "nwfa2d",
+  "o3clim",
+  "o3vmr",
+  "olrtoa",
+  "pahbxy",
+  "pahgxy",
+  "pahvxy",
+  "pahxy",
+  "plrad",
+  "pondingxy",
+  "potevp",
+  "prandtl_3d_inv",
+  "precipw",
+  "pressure",
+  "pressure_base",
+  "pressure_p",
+  "psih",
+  "psim",
+  "psnxy",
+  "pv_cell",
+  "pv_edge",
+  "pv_vertex",
+  "q2",
+  "q2mbxy",
+  "q2mvxy",
+  "q2mxy",
+  "qbuoy",
+  "qc_bl",
+  "qc_cu",
+  "qcg",
+  "qdewcxy",
+  "qdiss",
+  "qdriprxy",
+  "qdripsxy",
+  "qevacxy",
+  "qfrocxy",
+  "qfrzcxy",
+  "qfx",
+  "qgh",
+  "qi_bl",
+  "qi_cu",
+  "qintrxy",
+  "qintsxy",
+  "qke",
+  "qke_adv",
+  "qmeltcxy",
+  "qmeltxy",
+  "qrainxy",
+  "qsfc",
+  "qshear",
+  "qsnbotxy",
+  "qsnfroxy",
+  "qsnowxy",
+  "qsnsubxy",
+  "qsq",
+  "qsubcxy",
+  "qtdrain",
+  "qthrorxy",
+  "qthrosxy",
+  "qwt",
+  "rainc",
+  "raincv",
+  "rainlsm",
+  "rainnc",
+  "rainncv",
+  "rainprod",
+  "re_cloud",
+  "re_ice",
+  "re_snow",
+  "rechxy",
+  "refl10cm",
+  "refl10cm_1km",
+  "refl10cm_1km_max",
+  "refl10cm_max",
+  "regime",
+  "relhum",
+  "relhum_100hPa",
+  "relhum_200hPa",
+  "relhum_250hPa",
+  "relhum_500hPa",
+  "relhum_50hPa",
+  "relhum_700hPa",
+  "relhum_850hPa",
+  "relhum_925hPa",
+  "rho",
+  "rho_amb",
+  "rho_base",
+  "rho_edge",
+  "rho_p",
+  "rho_p_save",
+  "rho_pp",
+  "rho_zz",
+  "rho_zz_old_split",
+  "rmol",
+  "rncblten",
+  "rncmpten",
+  "rniblten",
+  "rnifablten",
+  "rnifampten",
+  "rnimpten",
+  "rnrmpten",
+  "rnwfablten",
+  "rnwfampten",
+  "rqcblten",
+  "rqccuten",
+  "rqcmpten",
+  "rqgmpten",
+  "rqiblten",
+  "rqicuten",
+  "rqimpten",
+  "rqrcuten",
+  "rqrmpten",
+  "rqsblten",
+  "rqscuten",
+  "rqsmpten",
+  "rqvblten",
+  "rqvcuten",
+  "rqvdynten",
+  "rqvmpten",
+  "rre_cloud",
+  "rre_ice",
+  "rre_snow",
+  "rs",
+  "rsshaxy",
+  "rssunxy",
+  "rt_diabatic_tend",
+  "rthblten",
+  "rthcuten",
+  "rthdynten",
+  "rtheta_base",
+  "rtheta_p",
+  "rtheta_p_save",
+  "rtheta_pp",
+  "rtheta_pp_old",
+  "rthmpten",
+  "rthratenlw",
+  "rthratensw",
+  "rtmassxy",
+  "ru",
+  "ruAvg",
+  "ruAvg_split",
+  "ru_p",
+  "ru_save",
+  "rubldiff",
+  "rublten",
+  "rublten_Edge",
+  "rucuten",
+  "rucuten_Edge",
+  "runsbxy",
+  "runsfxy",
+  "rv",
+  "rvbldiff",
+  "rvblten",
+  "rvcuten",
+  "rw",
+  "rw_p",
+  "rw_save",
+  "sagxy",
+  "savxy",
+  "seaice",
+  "sfc_albbck",
+  "sfc_albedo",
+  "sfc_emibck",
+  "sfc_emiss",
+  "sfcrunoff",
+  "sh2o",
+  "sh3d",
+  "shbxy",
+  "shcxy",
+  "shgxy",
+  "sifract",
+  "skintemp",
+  "sm3d",
+  "smcrel",
+  "smois",
+  "smstav",
+  "smstot",
+  "sneqvoxy",
+  "snicexy",
+  "snliqxy",
+  "snopcx",
+  "snotime",
+  "snow",
+  "snowc",
+  "snowenergy",
+  "snowh",
+  "snowlsm",
+  "snownc",
+  "snowncv",
+  "soilenergy",
+  "spechum",
+  "sr",
+  "srh_0_1km",
+  "srh_0_3km",
+  "sst",
+  "sstsk",
+  "sstsk_dtc",
+  "sstsk_dtw",
+  "stblcpxy",
+  "stmassxy",
+  "stream_function",
+  "sub_qv",
+  "sub_thl",
+  "surface_pressure",
+  "swcf",
+  "swddif",
+  "swddir",
+  "swddni",
+  "swdnb",
+  "swdnbc",
+  "swdnflx",
+  "swdnflxc",
+  "swdnt",
+  "swdntc",
+  "swupb",
+  "swupbc",
+  "swupflx",
+  "swupflxc",
+  "swupt",
+  "swuptc",
+  "t2m",
+  "t2mbxy",
+  "t2mvxy",
+  "t2mxy",
+  "t_isobaric",
+  "t_oml",
+  "t_oml_200m_initial",
+  "t_oml_initial",
+  "tahxy",
+  "taod5502d",
+  "taod5503d",
+  "taussxy",
+  "tday_accum",
+  "temperature",
+  "temperature_100hPa",
+  "temperature_200hPa",
+  "temperature_250hPa",
+  "temperature_500hPa",
+  "temperature_50hPa",
+  "temperature_700hPa",
+  "temperature_850hPa",
+  "temperature_925hPa",
+  "temperature_surface",
+  "tend_rho",
+  "tend_rho_physics",
+  "tend_rtheta_adv",
+  "tend_rtheta_physics",
+  "tend_ru_physics",
+  "tend_sfc_pressure",
+  "tend_theta",
+  "tend_u",
+  "tend_u_phys",
+  "tend_umerid",
+  "tend_uzonal",
+  "tend_w",
+  "tend_w_buoy",
+  "tend_w_pgf",
+  "tgbxy",
+  "tgvxy",
+  "tgxy",
+  "th2m",
+  "thc",
+  "theta",
+  "theta_amb",
+  "theta_base",
+  "theta_m",
+  "theta_pv",
+  "tke_pbl",
+  "tlag",
+  "tmn",
+  "tradxy",
+  "trxy",
+  "tslb",
+  "tsnoxy",
+  "tsq",
+  "tvxy",
+  "tyear_accum",
+  "tyear_mean",
+  "u",
+  "u10",
+  "uReconstructMeridional",
+  "uReconstructX",
+  "uReconstructY",
+  "uReconstructZ",
+  "uReconstructZonal",
+  "u_amb",
+  "u_pv",
+  "udrunoff",
+  "umeridional_100hPa",
+  "umeridional_1km",
+  "umeridional_200hPa",
+  "umeridional_250hPa",
+  "umeridional_500hPa",
+  "umeridional_50hPa",
+  "umeridional_6km",
+  "umeridional_700hPa",
+  "umeridional_850hPa",
+  "umeridional_925hPa",
+  "umeridional_surface",
+  "updraft_helicity_max",
+  "ust",
+  "ustm",
+  "uzonal_100hPa",
+  "uzonal_1km",
+  "uzonal_200hPa",
+  "uzonal_250hPa",
+  "uzonal_500hPa",
+  "uzonal_50hPa",
+  "uzonal_6km",
+  "uzonal_700hPa",
+  "uzonal_850hPa",
+  "uzonal_925hPa",
+  "uzonal_surface",
+  "v",
+  "v10",
+  "v_pv",
+  "vegfra",
+  "velocity_potential",
+  "vort_pv",
+  "vorticity",
+  "vorticity_100hPa",
+  "vorticity_200hPa",
+  "vorticity_250hPa",
+  "vorticity_500hPa",
+  "vorticity_50hPa",
+  "vorticity_700hPa",
+  "vorticity_850hPa",
+  "vorticity_925hPa",
+  "w",
+  "w0avg",
+  "w_100hPa",
+  "w_200hPa",
+  "w_250hPa",
+  "w_500hPa",
+  "w_50hPa",
+  "w_700hPa",
+  "w_850hPa",
+  "w_925hPa",
+  "w_velocity_max",
+  "waxy",
+  "wgapxy",
+  "wind_speed_level1_max",
+  "woodxy",
+  "wslakexy",
+  "wspd",
+  "wstar",
+  "wtxy",
+  "wwAvg",
+  "wwAvg_split",
+  "xice",
+  "xicem",
+  "xland",
+  "xmb_shallow",
+  "xmb_total",
+  "xsaixy",
+  "z0",
+  "z_isobaric",
+  "znt",
+  "zol",
+  "zs",
+  "zsnsoxy",
+  "zwtxy"
+ ],
+ "init_soil": [
+  "dz",
+  "dzs",
+  "sh2o",
+  "smcrel",
+  "smois",
+  "tslb",
+  "zs"
+ ],
+ "options": {
+  "camdim1": [
+   "physics",
+   "integer",
+   "4",
+   "Positive integers"
+  ],
+  "config_IAU_option": [
+   "IAU",
+   "character",
+   "off",
+   "`off' or `on'; `off' turns off IAU, `on' uses equal weighting of increments across the IAU window"
+  ],
+  "config_IAU_window_length_s": [
+   "IAU",
+   "real",
+   "21600.",
+   "Non-negative real values"
+  ],
+  "config_apply_lbcs": [
+   "limited_area",
+   "logical",
+   "false",
+   "true or false; this option must be set to true for limited-area simulations and false for global simulations"
+  ],
+  "config_apvm_upwinding": [
+   "nhyd_model",
+   "real",
+   "0.5",
+   "0 $\\leq$ config_apvm_upwinding $\\leq$ 1"
+  ],
+  "config_block_decomp_file_prefix": [
+   "decomposition",
+   "character",
+   "x1.40962.graph.info.part.",
+   "Any valid filename"
+  ],
+  "config_bucket_radt": [
+   "physics",
+   "real",
+   "1.0e9",
+   "Positive real values"
+  ],
+  "config_bucket_rainc": [
+   "physics",
+   "real",
+   "100.0",
+   "Positive real values"
+  ],
+  "config_bucket_rainnc": [
+   "physics",
+   "real",
+   "100.0",
+   "Positive real values"
+  ],
+  "config_bucket_update": [
+   "physics",
+   "character",
+   "none",
+   "`DD_HH:MM:SS' or `none'"
+  ],
+  "config_calendar_type": [
+   "nhyd_model",
+   "character",
+   "gregorian",
+   "`gregorian',`gregorian_noleap'"
+  ],
+  "config_camrad_abs_update": [
+   "physics",
+   "character",
+   "06:00:00",
+   "`DD_HH:MM:SS' or `none'"
+  ],
+  "config_coef_3rd_order": [
+   "nhyd_model",
+   "real",
+   "0.25",
+   "0 $\\leq$ config_coef_3rd_order $\\leq$ 1"
+  ],
+  "config_conv_interval": [
+   "physics",
+   "character",
+   "none",
+   "`DD_HH:MM:SS' or `none'"
+  ],
+  "config_convection_scheme": [
+   "physics",
+   "character",
+   "suite",
+   "`suite',`cu_kain_fritsch',`cu_tiedtke',`cu_ntiedtke',`cu_grell_freitas',`off'"
+  ],
+  "config_deepsoiltemp_update": [
+   "physics",
+   "logical",
+   "false",
+   ".true. for slowly time-varying deep soil temperatures; .false. otherwise"
+  ],
+  "config_del4u_div_factor": [
+   "nhyd_model",
+   "real",
+   "10.0",
+   "Positive real values"
+  ],
+  "config_do_DAcycling": [
+   "restart",
+   "logical",
+   "false",
+   ".true. or .false."
+  ],
+  "config_do_restart": [
+   "restart",
+   "logical",
+   "false",
+   ".true. or .false."
+  ],
+  "config_dt": [
+   "nhyd_model",
+   "real",
+   "720.0",
+   "Positive real values"
+  ],
+  "config_dynamics_split_steps": [
+   "nhyd_model",
+   "integer",
+   "3",
+   "Positive integer values"
+  ],
+  "config_epssm": [
+   "nhyd_model",
+   "real",
+   "0.0",
+   "Positive real values"
+  ],
+  "config_epssm_maximum": [
+   "damping",
+   "real",
+   "0.5",
+   "Positive real values between 0 and 1"
+  ],
+  "config_epssm_minimum": [
+   "damping",
+   "real",
+   "0.1",
+   "Positive real values between 0 and 1"
+  ],
+  "config_epssm_transition_bottom_z": [
+   "damping",
+   "real",
+   "30000.",
+   "Positive real values"
+  ],
+  "config_epssm_transition_top_z": [
+   "damping",
+   "real",
+   "50000.",
+   "Positive real values"
+  ],
+  "config_explicit_proc_decomp": [
+   "decomposition",
+   "logical",
+   "false",
+   ".true. or .false."
+  ],
+  "config_frac_seaice": [
+   "physics",
+   "logical",
+   "true",
+   ".true. for sea-ice between 0 or 1; .false. for sea-ice equal to 0 or 1 (flag)."
+  ],
+  "config_gfconv_closure_deep": [
+   "physics",
+   "integer",
+   "0",
+   "0"
+  ],
+  "config_gfconv_closure_shallow": [
+   "physics",
+   "integer",
+   "8",
+   "8"
+  ],
+  "config_gpu_aware_mpi": [
+   "development",
+   "logical",
+   "false",
+   ".true. or .false."
+  ],
+  "config_greeness_update": [
+   "physics",
+   "character",
+   "24:00:00",
+   "`DD_HH:MM:SS' or `none'"
+  ],
+  "config_gwdo_scheme": [
+   "physics",
+   "character",
+   "suite",
+   "`suite',`bl_ysu_gwdo',`bl_ugwp_gwdo',`off'"
+  ],
+  "config_h_ScaleWithMesh": [
+   "nhyd_model",
+   "logical",
+   "true",
+   ".true. or .false."
+  ],
+  "config_h_mom_eddy_visc2": [
+   "nhyd_model",
+   "real",
+   "0.0",
+   "Positive real values"
+  ],
+  "config_h_mom_eddy_visc4": [
+   "nhyd_model",
+   "real",
+   "0.0",
+   "Positive real values"
+  ],
+  "config_h_theta_eddy_visc2": [
+   "nhyd_model",
+   "real",
+   "0.0",
+   "Positive real values"
+  ],
+  "config_h_theta_eddy_visc4": [
+   "nhyd_model",
+   "real",
+   "0.0",
+   "Positive real values"
+  ],
+  "config_halo_exch_method": [
+   "development",
+   "character",
+   "mpas_halo",
+   "`mpas_dmpar', `mpas_halo'"
+  ],
+  "config_horiz_mixing": [
+   "nhyd_model",
+   "character",
+   "2d_smagorinsky",
+   "`2d_fixed' or `2d_smagorinsky'"
+  ],
+  "config_jedi_da": [
+   "assimilation",
+   "logical",
+   "false",
+   ".true. or .false."
+  ],
+  "config_knob_ugwp_tauamp": [
+   "physics",
+   "real",
+   "0.13e-3",
+   "Non-negative real values"
+  ],
+  "config_len_disp": [
+   "nhyd_model",
+   "real",
+   "0.0",
+   "Positive real values. A zero value implies that the length scale is prescribed by the nominalMinDc value in the input file."
+  ],
+  "config_les_model": [
+   "nhyd_model",
+   "character",
+   "none",
+   "`none', `3d_smagorinsky', `prognostic_1.5_order'"
+  ],
+  "config_les_surface": [
+   "nhyd_model",
+   "character",
+   "none",
+   "`specified', `varying'"
+  ],
+  "config_lsm_scheme": [
+   "physics",
+   "character",
+   "suite",
+   "`suite',`sf_noah',`sf_noahmp`, `off'"
+  ],
+  "config_microp_re": [
+   "physics",
+   "logical",
+   "false",
+   ".true. for calculating effective radii; .false. for using defaults in RRTMG radiation"
+  ],
+  "config_microp_scheme": [
+   "physics",
+   "character",
+   "suite",
+   "`suite',`mp_wsm6',`mp_thompson',`mp_thompson_aerosols', `mp_kessler',`off'"
+  ],
+  "config_microphysics_top": [
+   "physics",
+   "real",
+   "45000.",
+   "Positive reals"
+  ],
+  "config_mix_full": [
+   "nhyd_model",
+   "logical",
+   "true",
+   ".true. or .false."
+  ],
+  "config_mix_scalars": [
+   "nhyd_model",
+   "logical",
+   "false",
+   ".true. or .false."
+  ],
+  "config_monotonic": [
+   "nhyd_model",
+   "logical",
+   "true",
+   ".true. or .false."
+  ],
+  "config_mpas_cam_coef": [
+   "damping",
+   "real",
+   "0.0",
+   "0 $\\leq$ config_mpas_cam_coef $\\leq$ 1, standard value is 0.2"
+  ],
+  "config_mynn_closure": [
+   "physics",
+   "real",
+   "2.5",
+   "2.0,2.5,3.0"
+  ],
+  "config_mynn_cloudpdf": [
+   "physics",
+   "integer",
+   "2",
+   "0,1,2"
+  ],
+  "config_mynn_dheat_opt": [
+   "physics",
+   "integer",
+   "1",
+   "0,1"
+  ],
+  "config_mynn_edmf": [
+   "physics",
+   "integer",
+   "1",
+   "0,1"
+  ],
+  "config_mynn_edmf_dd": [
+   "physics",
+   "integer",
+   "0",
+   "0,1"
+  ],
+  "config_mynn_edmf_mom": [
+   "physics",
+   "integer",
+   "0",
+   "0,1"
+  ],
+  "config_mynn_edmf_output": [
+   "physics",
+   "integer",
+   "0",
+   "0,1"
+  ],
+  "config_mynn_edmf_tke": [
+   "physics",
+   "integer",
+   "0",
+   "0,1"
+  ],
+  "config_mynn_mixclouds": [
+   "physics",
+   "integer",
+   "1",
+   "0,1"
+  ],
+  "config_mynn_mixlength": [
+   "physics",
+   "integer",
+   "2",
+   "0,1,2"
+  ],
+  "config_mynn_mixqt": [
+   "physics",
+   "integer",
+   "0",
+   "0,1"
+  ],
+  "config_mynn_mixscalars": [
+   "physics",
+   "integer",
+   "1",
+   "0,1"
+  ],
+  "config_mynn_scaleaware": [
+   "physics",
+   "integer",
+   "1",
+   "0,1"
+  ],
+  "config_mynn_stfunc": [
+   "physics",
+   "integer",
+   "1",
+   "0,1"
+  ],
+  "config_mynn_tkeadvect": [
+   "physics",
+   "logical",
+   "false",
+   ".true. or .false."
+  ],
+  "config_mynn_tkebudget": [
+   "physics",
+   "integer",
+   "0",
+   "0,1"
+  ],
+  "config_mynn_topdown": [
+   "physics",
+   "integer",
+   "0",
+   "0,1"
+  ],
+  "config_n_microp": [
+   "physics",
+   "integer",
+   "1",
+   "Positive integers"
+  ],
+  "config_ngw_scheme": [
+   "physics",
+   "logical",
+   "false",
+   ".true. or .false."
+  ],
+  "config_noahmp_iopt_alb": [
+   "physics_lsm_noahmp",
+   "integer",
+   "1",
+   "0 or 1"
+  ],
+  "config_noahmp_iopt_btr": [
+   "physics_lsm_noahmp",
+   "integer",
+   "1",
+   "0 or 1"
+  ],
+  "config_noahmp_iopt_crop": [
+   "physics_lsm_noahmp",
+   "integer",
+   "0",
+   "0 or 1"
+  ],
+  "config_noahmp_iopt_crs": [
+   "physics_lsm_noahmp",
+   "integer",
+   "1",
+   "0 or 1"
+  ],
+  "config_noahmp_iopt_dveg": [
+   "physics_lsm_noahmp",
+   "integer",
+   "4",
+   "1 to 6"
+  ],
+  "config_noahmp_iopt_frz": [
+   "physics_lsm_noahmp",
+   "integer",
+   "1",
+   "0 or 1"
+  ],
+  "config_noahmp_iopt_gla": [
+   "physics_lsm_noahmp",
+   "integer",
+   "1",
+   "0 or 1"
+  ],
+  "config_noahmp_iopt_inf": [
+   "physics_lsm_noahmp",
+   "integer",
+   "1",
+   "0 or 1"
+  ],
+  "config_noahmp_iopt_infdv": [
+   "physics_lsm_noahmp",
+   "integer",
+   "1",
+   "0 or 1"
+  ],
+  "config_noahmp_iopt_irr": [
+   "physics_lsm_noahmp",
+   "integer",
+   "0",
+   "0 or 1"
+  ],
+  "config_noahmp_iopt_irrm": [
+   "physics_lsm_noahmp",
+   "integer",
+   "0",
+   "0 or 1"
+  ],
+  "config_noahmp_iopt_pedo": [
+   "physics_lsm_noahmp",
+   "integer",
+   "1",
+   "0 or 1"
+  ],
+  "config_noahmp_iopt_rad": [
+   "physics_lsm_noahmp",
+   "integer",
+   "3",
+   "0 or 1"
+  ],
+  "config_noahmp_iopt_rsf": [
+   "physics_lsm_noahmp",
+   "integer",
+   "4",
+   "0 or 1"
+  ],
+  "config_noahmp_iopt_runsrf": [
+   "physics_lsm_noahmp",
+   "integer",
+   "3",
+   "0 or 1"
+  ],
+  "config_noahmp_iopt_runsub": [
+   "physics_lsm_noahmp",
+   "integer",
+   "3",
+   "0 or 1"
+  ],
+  "config_noahmp_iopt_sfc": [
+   "physics_lsm_noahmp",
+   "integer",
+   "1",
+   "0 or 1"
+  ],
+  "config_noahmp_iopt_snf": [
+   "physics_lsm_noahmp",
+   "integer",
+   "1",
+   "0 or 1"
+  ],
+  "config_noahmp_iopt_soil": [
+   "physics_lsm_noahmp",
+   "integer",
+   "1",
+   "0 or 1"
+  ],
+  "config_noahmp_iopt_stc": [
+   "physics_lsm_noahmp",
+   "integer",
+   "1",
+   "0 or 1"
+  ],
+  "config_noahmp_iopt_tbot": [
+   "physics_lsm_noahmp",
+   "integer",
+   "2",
+   "0 or 1"
+  ],
+  "config_noahmp_iopt_tdrn": [
+   "physics_lsm_noahmp",
+   "integer",
+   "0",
+   "or 1"
+  ],
+  "config_noahmp_iopt_tksno": [
+   "physics_lsm_noahmp",
+   "integer",
+   "1",
+   "0 or 1"
+  ],
+  "config_num_halos": [
+   "nhyd_model",
+   "integer",
+   "2",
+   "Integer values, typically 2 or 3; DO NOT CHANGE"
+  ],
+  "config_number_cam_damping_levels": [
+   "damping",
+   "integer",
+   "4",
+   "Positive integer values"
+  ],
+  "config_number_of_blocks": [
+   "decomposition",
+   "integer",
+   "0",
+   "Positive integer values"
+  ],
+  "config_number_of_sub_steps": [
+   "nhyd_model",
+   "integer",
+   "4",
+   "Positive, even integer values, typically 2, 4, or 6 depending on transport splitting"
+  ],
+  "config_number_rayleigh_damp_u_levels": [
+   "damping",
+   "integer",
+   "6",
+   "Positive integer values"
+  ],
+  "config_o3climatology": [
+   "physics",
+   "logical",
+   "true",
+   ".true. for using monthly-varying ozone data; .false. for using fixed vertical profile"
+  ],
+  "config_oml1d": [
+   "physics",
+   "logical",
+   "false",
+   ".true. or .false."
+  ],
+  "config_oml_gamma": [
+   "physics",
+   "real",
+   "0.14",
+   "Real values"
+  ],
+  "config_oml_hml0": [
+   "physics",
+   "real",
+   "30.0",
+   "Non-negative real values"
+  ],
+  "config_oml_relaxation_time": [
+   "physics",
+   "real",
+   "864000.",
+   "Non-negative real values"
+  ],
+  "config_pbl_interval": [
+   "physics",
+   "character",
+   "none",
+   "`DD_HH:MM:SS' or `none'"
+  ],
+  "config_pbl_scheme": [
+   "physics",
+   "character",
+   "suite",
+   "`suite',`bl_ysu',`bl_mynn',`off'"
+  ],
+  "config_physics_suite": [
+   "physics",
+   "character",
+   "mesoscale_reference",
+   "`mesoscale_reference',`convection_permitting',`none'"
+  ],
+  "config_pio_num_iotasks": [
+   "io",
+   "integer",
+   "0",
+   "Integer valued, 0 $\\leq$ config_pio_num_iotasks $\\leq$ \\# MPI tasks, 0 indicates all tasks perform I/O"
+  ],
+  "config_pio_stride": [
+   "io",
+   "integer",
+   "1",
+   "Integer valued, $\\leq$ (\\# MPI tasks) / config_pio_num_iotasks"
+  ],
+  "config_positive_definite": [
+   "nhyd_model",
+   "logical",
+   "false",
+   ".true. or .false."
+  ],
+  "config_print_detailed_minmax_vel": [
+   "printout",
+   "logical",
+   "false",
+   ".true. or .false."
+  ],
+  "config_print_global_minmax_sca": [
+   "printout",
+   "logical",
+   "false",
+   ".true. or .false."
+  ],
+  "config_print_global_minmax_vel": [
+   "printout",
+   "logical",
+   "true",
+   ".true. or .false."
+  ],
+  "config_proc_decomp_file_prefix": [
+   "decomposition",
+   "character",
+   "graph.info.part.",
+   "Any valid filename"
+  ],
+  "config_radt_cld_dcorrlen": [
+   "physics",
+   "character",
+   "constant",
+   "`constant',`latitude_varying'"
+  ],
+  "config_radt_cld_overlap": [
+   "physics",
+   "character",
+   "maximum_random",
+   "`none',`random',`maximum_random',`maximum',`exponential',`'exponential_random'"
+  ],
+  "config_radt_cld_scheme": [
+   "physics",
+   "character",
+   "suite",
+   "`suite',`cld_fraction',`cld_incidence'"
+  ],
+  "config_radt_lw_scheme": [
+   "physics",
+   "character",
+   "suite",
+   "`suite',`rrtmg_lw',`cam_lw',`off'"
+  ],
+  "config_radt_sw_scheme": [
+   "physics",
+   "character",
+   "suite",
+   "`suite',`rrtmg_sw',`cam_sw',`off'"
+  ],
+  "config_radtlw_interval": [
+   "physics",
+   "character",
+   "00:30:00",
+   "`DD_HH:MM:SS' or `none'"
+  ],
+  "config_radtsw_interval": [
+   "physics",
+   "character",
+   "00:30:00",
+   "`DD_HH:MM:SS' or `none'"
+  ],
+  "config_rayleigh_damp_u": [
+   "damping",
+   "logical",
+   "false",
+   ".true. or .false."
+  ],
+  "config_rayleigh_damp_u_timescale_days": [
+   "damping",
+   "real",
+   "5.0",
+   "Positive real values"
+  ],
+  "config_relax_zone_divdamp_coef": [
+   "nhyd_model",
+   "real",
+   "6.0",
+   "Positive real values"
+  ],
+  "config_restart_timestamp_name": [
+   "io",
+   "character",
+   "restart_timestamp",
+   "Any valid filename"
+  ],
+  "config_run_duration": [
+   "nhyd_model",
+   "character",
+   "5_00:00:00",
+   "[DDD_]hh:mm:ss"
+  ],
+  "config_scalar_adv_order": [
+   "nhyd_model",
+   "integer",
+   "3",
+   "2, 3, or 4"
+  ],
+  "config_scalar_advection": [
+   "nhyd_model",
+   "logical",
+   "true",
+   ".true. or .false."
+  ],
+  "config_scalar_vadv_order": [
+   "nhyd_model",
+   "integer",
+   "3",
+   "2, 3, or 4"
+  ],
+  "config_sfc_albedo": [
+   "physics",
+   "logical",
+   "true",
+   ".true. for climatologically varying surface albedo; .false. for fixed input data"
+  ],
+  "config_sfc_snowalbedo": [
+   "physics",
+   "logical",
+   "true",
+   ".true. for geographical distribution; .false. for fixed input data"
+  ],
+  "config_sfclayer_scheme": [
+   "physics",
+   "character",
+   "suite",
+   "`suite',`sf_monin_obukhov',`sf_mynn',`off'"
+  ],
+  "config_smagorinsky_coef": [
+   "nhyd_model",
+   "real",
+   "0.125",
+   "Real values typically in the range 0.1 to 0.4"
+  ],
+  "config_smdiv": [
+   "nhyd_model",
+   "real",
+   "0.1",
+   "Positive real values"
+  ],
+  "config_sounding_interval": [
+   "soundings",
+   "character",
+   "none",
+   "'[DDD_]hh:mm:ss' or 'none'"
+  ],
+  "config_split_dynamics_transport": [
+   "nhyd_model",
+   "logical",
+   "true",
+   "Logical values"
+  ],
+  "config_sst_update": [
+   "physics",
+   "logical",
+   "false",
+   ".true. for time-varying sea-surface temperatures; .false., otherwise"
+  ],
+  "config_sstdiurn_update": [
+   "physics",
+   "logical",
+   "false",
+   ".true. for applying a diurnal cycle to sea-surface temperatures; .false., otherwise"
+  ],
+  "config_start_time": [
+   "nhyd_model",
+   "character",
+   "2010-10-23_00:00:00",
+   "`YYYY-MM-DD_hh:mm:ss'"
+  ],
+  "config_stop_time": [
+   "nhyd_model",
+   "character",
+   "none",
+   "`YYYY-MM-DD_hh:mm:ss'"
+  ],
+  "config_surface_drag_coefficient": [
+   "nhyd_model",
+   "real",
+   "0.0",
+   "real number"
+  ],
+  "config_surface_heat_flux": [
+   "nhyd_model",
+   "real",
+   "0.0",
+   "real number"
+  ],
+  "config_surface_moisture_flux": [
+   "nhyd_model",
+   "real",
+   "0.0",
+   "real number"
+  ],
+  "config_theta_adv_order": [
+   "nhyd_model",
+   "integer",
+   "3",
+   "2, 3, or 4"
+  ],
+  "config_theta_vadv_order": [
+   "nhyd_model",
+   "integer",
+   "3",
+   "2, 3, or 4"
+  ],
+  "config_time_integration": [
+   "nhyd_model",
+   "character",
+   "SRK3",
+   "`SRK3'"
+  ],
+  "config_time_integration_order": [
+   "nhyd_model",
+   "integer",
+   "2",
+   "2 or 3"
+  ],
+  "config_u_vadv_order": [
+   "nhyd_model",
+   "integer",
+   "3",
+   "2, 3, or 4"
+  ],
+  "config_ugwp_diags": [
+   "physics",
+   "logical",
+   "false",
+   ".true. or .false."
+  ],
+  "config_urban_physics": [
+   "physics",
+   "logical",
+   "false",
+   ".true. to turn on the urban physics; .false. otherwise"
+  ],
+  "config_v_mom_eddy_visc2": [
+   "nhyd_model",
+   "real",
+   "0.0",
+   "Positive real values"
+  ],
+  "config_v_theta_eddy_visc2": [
+   "nhyd_model",
+   "real",
+   "0.0",
+   "Positive real values"
+  ],
+  "config_visc4_2dsmag": [
+   "nhyd_model",
+   "real",
+   "0.05",
+   "Non-negative real values"
+  ],
+  "config_w_adv_order": [
+   "nhyd_model",
+   "integer",
+   "3",
+   "2, 3, or 4"
+  ],
+  "config_w_vadv_order": [
+   "nhyd_model",
+   "integer",
+   "3",
+   "2, 3, or 4"
+  ],
+  "config_xnutr": [
+   "damping",
+   "real",
+   "0.2",
+   "0 $\\leq$ config_xnutr $\\leq$ 1"
+  ],
+  "config_ysu_pblmix": [
+   "physics",
+   "logical",
+   "false",
+   ".true. to turn on top-down radiation_driven mixing; .false. otherwise"
+  ],
+  "config_zd": [
+   "damping",
+   "real",
+   "22000.0",
+   "Positive real values"
+  ],
+  "input_soil_data": [
+   "physics",
+   "character",
+   "STAS",
+   "`STAS`"
+  ],
+  "input_soil_temperature_lag": [
+   "physics",
+   "integer",
+   "140",
+   "Positive integers"
+  ],
+  "months": [
+   "physics",
+   "integer",
+   "12",
+   "Positive integer values. DO NOT CHANGE."
+  ],
+  "naerlev": [
+   "physics",
+   "integer",
+   "29",
+   "Positive integers"
+  ],
+  "noznlev": [
+   "physics",
+   "integer",
+   "59",
+   "Positive integers"
+  ],
+  "num_soil_layers": [
+   "physics",
+   "integer",
+   "4",
+   "Positive integers. For Noah LSM, must be set to 4."
+  ]
+ },
+ "packages": {
+  "br": [
+   "sfclayer"
+  ],
+  "brtemp": [
+   "jedi_da"
+  ],
+  "cd": [
+   "sfclayer"
+  ],
+  "cda": [
+   "sfclayer"
+  ],
+  "ch": [
+   "sfclayer"
+  ],
+  "chs": [
+   "sfclayer"
+  ],
+  "chs2": [
+   "sfclayer"
+  ],
+  "ck": [
+   "sfclayer"
+  ],
+  "cka": [
+   "sfclayer"
+  ],
+  "cldfrac_bl": [
+   "bl_mynn_in"
+  ],
+  "cldmask": [
+   "jedi_da"
+  ],
+  "cov": [
+   "bl_mynn_in"
+  ],
+  "cpm": [
+   "sfclayer"
+  ],
+  "cqs2": [
+   "sfclayer"
+  ],
+  "cubot": [
+   "cu_grell_freitas_in",
+   "cu_kain_fritsch_in"
+  ],
+  "cuprec": [
+   "cu_grell_freitas_in",
+   "cu_kain_fritsch_in",
+   "cu_ntiedtke_in"
+  ],
+  "cutop": [
+   "cu_grell_freitas_in",
+   "cu_kain_fritsch_in"
+  ],
+  "delta": [
+   "bl_ysu_in"
+  ],
+  "det_qv": [
+   "bl_mynn_in"
+  ],
+  "det_thl": [
+   "bl_mynn_in"
+  ],
+  "dqke": [
+   "bl_mynn_in"
+  ],
+  "dtaux3d_bl": [
+   "ugwp_diags_stream"
+  ],
+  "dtaux3d_fd": [
+   "ugwp_diags_stream"
+  ],
+  "dtaux3d_ls": [
+   "ugwp_diags_stream"
+  ],
+  "dtaux3d_ss": [
+   "ugwp_diags_stream"
+  ],
+  "dtauy3d_bl": [
+   "ugwp_diags_stream"
+  ],
+  "dtauy3d_fd": [
+   "ugwp_diags_stream"
+  ],
+  "dtauy3d_ls": [
+   "ugwp_diags_stream"
+  ],
+  "dtauy3d_ss": [
+   "ugwp_diags_stream"
+  ],
+  "dtdt_ngw": [
+   "ugwp_ngw_stream",
+   "ugwp_diags_stream"
+  ],
+  "dudt_ngw": [
+   "ugwp_ngw_stream",
+   "ugwp_diags_stream"
+  ],
+  "dusfc_bl": [
+   "ugwp_diags_stream"
+  ],
+  "dusfc_fd": [
+   "ugwp_diags_stream"
+  ],
+  "dusfc_ls": [
+   "ugwp_diags_stream"
+  ],
+  "dusfc_ss": [
+   "ugwp_diags_stream"
+  ],
+  "dvdt_ngw": [
+   "ugwp_ngw_stream",
+   "ugwp_diags_stream"
+  ],
+  "dvsfc_bl": [
+   "ugwp_diags_stream"
+  ],
+  "dvsfc_fd": [
+   "ugwp_diags_stream"
+  ],
+  "dvsfc_ls": [
+   "ugwp_diags_stream"
+  ],
+  "dvsfc_ss": [
+   "ugwp_diags_stream"
+  ],
+  "edmf_a": [
+   "bl_mynn_in"
+  ],
+  "edmf_ent": [
+   "bl_mynn_in"
+  ],
+  "edmf_qc": [
+   "bl_mynn_in"
+  ],
+  "edmf_qt": [
+   "bl_mynn_in"
+  ],
+  "edmf_thl": [
+   "bl_mynn_in"
+  ],
+  "edmf_w": [
+   "bl_mynn_in"
+  ],
+  "el_pbl": [
+   "bl_mynn_in"
+  ],
+  "evapprod": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "exch_h": [
+   "bl_ysu_in"
+  ],
+  "fh": [
+   "sfclayer"
+  ],
+  "flhc": [
+   "sfclayer"
+  ],
+  "flqc": [
+   "sfclayer"
+  ],
+  "fm": [
+   "sfclayer"
+  ],
+  "graupelnc": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "graupelncv": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "gz1oz0": [
+   "sfclayer"
+  ],
+  "hfx": [
+   "sfclayer"
+  ],
+  "hpbl": [
+   "bl_mynn_in",
+   "bl_ysu_in",
+   "sfclayer"
+  ],
+  "i_rainc": [
+   "cu_grell_freitas_in",
+   "cu_kain_fritsch_in",
+   "cu_ntiedtke_in"
+  ],
+  "i_rainnc": [
+   "mp_kessler_in",
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "k22_shallow": [
+   "cu_grell_freitas_in"
+  ],
+  "kbcon_shallow": [
+   "cu_grell_freitas_in"
+  ],
+  "kpbl": [
+   "bl_mynn_in",
+   "bl_ysu_in"
+  ],
+  "ktop_deep": [
+   "cu_grell_freitas_in"
+  ],
+  "ktop_shallow": [
+   "cu_grell_freitas_in"
+  ],
+  "kzh": [
+   "bl_mynn_in",
+   "bl_ysu_in"
+  ],
+  "kzm": [
+   "bl_mynn_in",
+   "bl_ysu_in"
+  ],
+  "kzq": [
+   "bl_mynn_in",
+   "bl_ysu_in"
+  ],
+  "lh": [
+   "sfclayer"
+  ],
+  "mavail": [
+   "sfclayer"
+  ],
+  "mol": [
+   "sfclayer"
+  ],
+  "nca": [
+   "cu_kain_fritsch_in"
+  ],
+  "nifa2d": [
+   "mp_thompson_aers_in"
+  ],
+  "nwfa2d": [
+   "mp_thompson_aers_in"
+  ],
+  "psih": [
+   "sfclayer"
+  ],
+  "psim": [
+   "sfclayer"
+  ],
+  "q2": [
+   "sfclayer"
+  ],
+  "qbuoy": [
+   "bl_mynn_in"
+  ],
+  "qc_bl": [
+   "bl_mynn_in"
+  ],
+  "qc_cu": [
+   "cu_grell_freitas_in"
+  ],
+  "qcg": [
+   "sfclayer"
+  ],
+  "qdiss": [
+   "bl_mynn_in"
+  ],
+  "qfx": [
+   "sfclayer"
+  ],
+  "qgh": [
+   "sfclayer"
+  ],
+  "qi_bl": [
+   "bl_mynn_in"
+  ],
+  "qi_cu": [
+   "cu_grell_freitas_in"
+  ],
+  "qke": [
+   "bl_mynn_in"
+  ],
+  "qke_adv": [
+   "bl_mynn_in"
+  ],
+  "qsfc": [
+   "sfclayer"
+  ],
+  "qshear": [
+   "bl_mynn_in"
+  ],
+  "qsq": [
+   "bl_mynn_in"
+  ],
+  "qwt": [
+   "bl_mynn_in"
+  ],
+  "rainc": [
+   "cu_grell_freitas_in",
+   "cu_kain_fritsch_in",
+   "cu_ntiedtke_in"
+  ],
+  "raincv": [
+   "cu_grell_freitas_in",
+   "cu_kain_fritsch_in",
+   "cu_ntiedtke_in"
+  ],
+  "rainnc": [
+   "mp_kessler_in",
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "rainncv": [
+   "mp_kessler_in",
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "rainprod": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "re_cloud": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "re_ice": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "re_snow": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "refl10cm": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "refl10cm_1km": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "refl10cm_1km_max": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "refl10cm_max": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "regime": [
+   "sfclayer"
+  ],
+  "rmol": [
+   "sfclayer"
+  ],
+  "rncblten": [
+   "bl_mynn_in"
+  ],
+  "rncmpten": [
+   "mp_thompson_aers_in"
+  ],
+  "rniblten": [
+   "bl_mynn_in"
+  ],
+  "rnifablten": [
+   "bl_mynn_in"
+  ],
+  "rnifampten": [
+   "mp_thompson_aers_in"
+  ],
+  "rnimpten": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in"
+  ],
+  "rnrmpten": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in"
+  ],
+  "rnwfablten": [
+   "bl_mynn_in"
+  ],
+  "rnwfampten": [
+   "mp_thompson_aers_in"
+  ],
+  "rqcblten": [
+   "bl_mynn_in",
+   "bl_ysu_in"
+  ],
+  "rqccuten": [
+   "cu_grell_freitas_in",
+   "cu_kain_fritsch_in",
+   "cu_ntiedtke_in"
+  ],
+  "rqcmpten": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "rqgmpten": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "rqiblten": [
+   "bl_mynn_in",
+   "bl_ysu_in"
+  ],
+  "rqicuten": [
+   "cu_grell_freitas_in",
+   "cu_kain_fritsch_in",
+   "cu_ntiedtke_in"
+  ],
+  "rqimpten": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "rqrcuten": [
+   "cu_kain_fritsch_in"
+  ],
+  "rqrmpten": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "rqsblten": [
+   "bl_mynn_in"
+  ],
+  "rqscuten": [
+   "cu_kain_fritsch_in"
+  ],
+  "rqsmpten": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "rqvblten": [
+   "bl_mynn_in",
+   "bl_ysu_in"
+  ],
+  "rqvcuten": [
+   "cu_grell_freitas_in",
+   "cu_kain_fritsch_in",
+   "cu_ntiedtke_in"
+  ],
+  "rqvdynten": [
+   "cu_grell_freitas_in",
+   "cu_ntiedtke_in"
+  ],
+  "rqvmpten": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "rthblten": [
+   "bl_mynn_in",
+   "bl_ysu_in"
+  ],
+  "rthcuten": [
+   "cu_grell_freitas_in",
+   "cu_kain_fritsch_in",
+   "cu_ntiedtke_in"
+  ],
+  "rthmpten": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "rublten": [
+   "bl_mynn_in",
+   "bl_ysu_in"
+  ],
+  "rucuten": [
+   "cu_grell_freitas_in",
+   "cu_ntiedtke_in"
+  ],
+  "rvblten": [
+   "bl_mynn_in",
+   "bl_ysu_in"
+  ],
+  "rvcuten": [
+   "cu_grell_freitas_in",
+   "cu_ntiedtke_in"
+  ],
+  "sh3d": [
+   "bl_mynn_in"
+  ],
+  "sm3d": [
+   "bl_mynn_in"
+  ],
+  "snownc": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "snowncv": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "spechum": [
+   "jedi_da"
+  ],
+  "stream_function": [
+   "jedi_da"
+  ],
+  "sub_qv": [
+   "bl_mynn_in"
+  ],
+  "sub_thl": [
+   "bl_mynn_in"
+  ],
+  "t2m": [
+   "sfclayer"
+  ],
+  "taod5502d": [
+   "mp_thompson_aers_in"
+  ],
+  "taod5503d": [
+   "mp_thompson_aers_in"
+  ],
+  "temperature": [
+   "jedi_da"
+  ],
+  "th2m": [
+   "sfclayer"
+  ],
+  "tke_pbl": [
+   "bl_mynn_in"
+  ],
+  "tsq": [
+   "bl_mynn_in"
+  ],
+  "u10": [
+   "sfclayer"
+  ],
+  "ust": [
+   "sfclayer"
+  ],
+  "ustm": [
+   "sfclayer"
+  ],
+  "v10": [
+   "sfclayer"
+  ],
+  "velocity_potential": [
+   "jedi_da"
+  ],
+  "w0avg": [
+   "cu_kain_fritsch_in"
+  ],
+  "wspd": [
+   "sfclayer"
+  ],
+  "wstar": [
+   "bl_ysu_in"
+  ],
+  "xmb_shallow": [
+   "cu_grell_freitas_in"
+  ],
+  "xmb_total": [
+   "cu_grell_freitas_in"
+  ],
+  "zol": [
+   "sfclayer"
+  ]
+ },
+ "scalars": {
+  "nc": [
+   "mp_thompson_aers_in"
+  ],
+  "ni": [
+   "bl_mynn_in",
+   "mp_thompson_in",
+   "mp_thompson_aers_in"
+  ],
+  "nifa": [
+   "mp_thompson_aers_in"
+  ],
+  "nr": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in"
+  ],
+  "nwfa": [
+   "mp_thompson_aers_in"
+  ],
+  "qc": [
+   "bl_mynn_in",
+   "bl_ysu_in",
+   "cu_ntiedtke_in",
+   "mp_kessler_in",
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "qg": [
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "qi": [
+   "bl_mynn_in",
+   "bl_ysu_in",
+   "cu_ntiedtke_in",
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "qr": [
+   "mp_kessler_in",
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "qs": [
+   "bl_mynn_in",
+   "mp_thompson_in",
+   "mp_thompson_aers_in",
+   "mp_wsm6_in"
+  ],
+  "qv": [
+   ""
+  ],
+  "tke": [
+   "les"
+  ]
+ },
+ "sha256": {
+  "core_atmosphere/Registry.xml": "c2eff7d95ec3867af69a945908955076d5f97dfe943f2d25ad756d98b94d86b3",
+  "core_atmosphere/diagnostics/Registry_cloud.xml": "15104a30e081df042cf10abc194a8735c2a2e3ca401a5f5bafa187b9de96c63a",
+  "core_atmosphere/diagnostics/Registry_convective.xml": "8280b50b9d4ae893d64d9d2a5265c1a22968887d569acdc6b54606bd2344e191",
+  "core_atmosphere/diagnostics/Registry_diagnostics.xml": "8a969eb20e93e079bfe900e739d2f57596ba9819503a506dbb8fb3d290d9b9ff",
+  "core_atmosphere/diagnostics/Registry_isobaric.xml": "5460b6322cc8709d4c3c4ca8b3c062cc9cbf5f4e8407a4c02c16fe222dfce726",
+  "core_atmosphere/diagnostics/Registry_pv.xml": "a5ff8a744f1e279664ff2586e261c88bc95579a4b280c2fd889217cc55aa7f00",
+  "core_atmosphere/diagnostics/Registry_soundings.xml": "bcf4f14d00373cdbae352fee6efd8236904f11c6272e7a584c86f0f2387de51a",
+  "core_atmosphere/diagnostics/Registry_template.xml": "a2a1cd0801b0dcda01e3dc0c5fe4d8bed86ef813e25aaccc1f63228052c73e20",
+  "core_atmosphere/physics/Registry_noahmp.xml": "bbacca1191a010c7ddddfa97e44243f1b5e2d63f483d09f01581f57107ee192d",
+  "core_atmosphere/physics/mpas_atmphys_control.F": "cf310cabbc3caee6e17aff7d4796484bb9cb5be8a7d6ba4a1e5d7dfa942d4fcb",
+  "core_init_atmosphere/Registry.xml": "e436811d80901b6809643577d56a51bb339fbe1e01f06b1ae62eba5d530342dc"
+ },
+ "suites": {
+  "convection_permitting": {
+   "config_convection_scheme": "cu_grell_freitas",
+   "config_gwdo_scheme": "bl_ysu_gwdo",
+   "config_lsm_scheme": "sf_noah",
+   "config_microp_scheme": "mp_thompson",
+   "config_pbl_scheme": "bl_mynn",
+   "config_radt_cld_scheme": "cld_fraction",
+   "config_radt_lw_scheme": "rrtmg_lw",
+   "config_radt_sw_scheme": "rrtmg_sw",
+   "config_sfclayer_scheme": "sf_mynn"
+  },
+  "mesoscale_reference": {
+   "config_convection_scheme": "cu_ntiedtke",
+   "config_gwdo_scheme": "bl_ysu_gwdo",
+   "config_lsm_scheme": "sf_noah",
+   "config_microp_scheme": "mp_wsm6",
+   "config_pbl_scheme": "bl_ysu",
+   "config_radt_cld_scheme": "cld_fraction",
+   "config_radt_lw_scheme": "rrtmg_lw",
+   "config_radt_sw_scheme": "rrtmg_sw",
+   "config_sfclayer_scheme": "sf_monin_obukhov_rev"
+  },
+  "none": {
+   "config_convection_scheme": "off",
+   "config_gwdo_scheme": "off",
+   "config_lsm_scheme": "off",
+   "config_microp_scheme": "off",
+   "config_pbl_scheme": "off",
+   "config_radt_cld_scheme": "off",
+   "config_radt_lw_scheme": "off",
+   "config_radt_sw_scheme": "off",
+   "config_sfclayer_scheme": "off"
+  }
+ }
+}
