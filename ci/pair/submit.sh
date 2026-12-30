@@ -67,5 +67,6 @@ while :; do
 done
 mkdir -p "$out"
 gh run download "$run" --repo "$data" --pattern 'pair-*' --dir "$out"  # an error here is an error
-RUN_ID=$run PLANT=${PLANT:-} python3 "$here/accept.py" collect "$jobs" "$out"
+# This dispatch asks for a new run. A rerun is a different attempt.
+RUN_ID=$run GITHUB_RUN_ATTEMPT=1 PLANT=${PLANT:-} python3 "$here/accept.py" collect "$jobs" "$out"
 [[ "$state" == "completed success"* || -n "${PLANT:-}" ]]

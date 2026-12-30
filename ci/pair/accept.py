@@ -4,6 +4,7 @@
 
     accept.py collect JOBS DIR        DIR holds the artifacts pair-* of the jobs JOBS (JSON of plan.py): every planned case has a result of its own run.
                                       Exit status 0 only if all are SAME, or, with PLANT, if exactly the planted case is PLANTED there and only there
+    accept.py both ROOT OUT INTEL AMD CASES    requires INTEL_ATTEMPT, AMD_ATTEMPT, CPPMPAS_COMMIT and DATA_COMMIT
     accept.py make OUT INTEL AMD      INTEL, AMD: result directories of one case (an artifact pair-*, its directory CASE); writes OUT/PRECISION/CASE
     accept.py archive MANIFEST DIR    an unpacked reference of mpasref (its directory CASE) has the digests of MANIFEST (mpas.json.gz)
     accept.py check DIR               an accepted reference still passes everything that `make` asks for
@@ -141,7 +142,7 @@ def side(directory, manifest=None, plant=""):
                 raise Refused(f"{case}: missing input {value}")
     if set(port_["commands"]) != set(models) or set(port_["seconds"]) != set(models):
         raise Refused(f"{case}: not every phase has a command")
-    texts = receipt.recipe(directory / "recipe.tar.gz", plan, phases, models, result, made)
+    texts = receipt.recipe(directory / "recipe.tar.gz", plan, phases, models, result, made, manifest)
     last = (directory / "job.log").read_text(errors="replace").splitlines()[-1:]
     verdict = f"VERDICT {case} {FLAVOURS[result['precision']]} {result['verdict']} {manifest['sha256']}"
     if last != [(verdict + " " + result.get("reason", "")[:500]).rstrip()]:
@@ -236,7 +237,7 @@ def agrees(summary, result):
     return summary == {k: v for k, v in result.items() if k != "archive"}
 
 
-def collect(jobs, directory, plant="", differed=None, run_id=None, commits=None):
+def collect(jobs, directory, plant="", differed=None, run_id=None, commits=None, run_attempt=None):
     """(lines, good). jobs: plan.py's list. Every planned case has one result, from the parent process of its own job, of the planned vendor and flavour"""
     lines, good, planted, new = [], bool(jobs), 0, []
     if len({j["id"] for j in jobs}) != len(jobs):
@@ -264,6 +265,8 @@ def collect(jobs, directory, plant="", differed=None, run_id=None, commits=None)
                 record, _, _, _ = side(root, plant=plant if "planted" in r else "")
                 if not agrees(r, record):
                     raise Refused("summary differs from the case")
+                if run_attempt is not None and record["workflow"]["GITHUB_RUN_ATTEMPT"] != run_attempt:
+                    raise Refused("wrong run attempt")
                 if commits and (record["cppmpas"]["commit"], record["workflow"]["GITHUB_SHA"]) != commits:
                     raise Refused("wrong commits")
             except (OSError, ValueError, KeyError, TypeError, IndexError, EOFError, tarfile.TarError, receipt.ET.ParseError) as e:
@@ -288,12 +291,12 @@ def collect(jobs, directory, plant="", differed=None, run_id=None, commits=None)
     return lines, good
 
 
-def both(root, out, intel, amd, requested):
+def both(root, out, intel, amd, requested, intel_attempt, amd_attempt, port_commit, data_commit):
     wanted = [tuple(key.split(":")) for key in requested.split()]
     if not wanted or len(set(wanted)) != len(wanted) or intel == amd:
         raise Refused("missing cases or duplicate requests")
     groups = {key: {} for key in wanted}
-    for vendor, run in zip(VENDORS, (intel, amd)):
+    for vendor, run, attempt in zip(VENDORS, (intel, amd), (intel_attempt, amd_attempt)):
         for path in (root / run).glob("pair-*/summary.json"):
             for item in json.loads(path.read_text()):
                 key = item["case"], item.get("precision")
@@ -301,6 +304,10 @@ def both(root, out, intel, amd, requested):
                     continue
                 directory = path.parent / item["case"]
                 result, _, _, _ = side(directory)
+                if result["workflow"]["GITHUB_RUN_ATTEMPT"] != attempt:
+                    raise Refused(f"{run}: wrong run attempt")
+                if (result["cppmpas"]["commit"], result["workflow"]["GITHUB_SHA"]) != (port_commit, data_commit):
+                    raise Refused(f"{run}: wrong commits")
                 sides = groups[key]
                 if (not agrees(item, result) or result["workflow"]["GITHUB_RUN_ID"] != run or
                         result["cpu"]["vendor_id"] != vendor or vendor in sides or result.get("replay")):
@@ -341,7 +348,8 @@ def archive(manifest, directory):
 if __name__ == "__main__":
     try:
         if len(sys.argv) == 7 and sys.argv[1] == "both":
-            both(Path(sys.argv[2]), Path(sys.argv[3]), *sys.argv[4:])
+            both(Path(sys.argv[2]), Path(sys.argv[3]), *sys.argv[4:], os.environ["INTEL_ATTEMPT"], os.environ["AMD_ATTEMPT"],
+                 os.environ["CPPMPAS_COMMIT"], os.environ["DATA_COMMIT"])
         elif len(sys.argv) == 5 and sys.argv[1] == "make":
             print(made := make(Path(sys.argv[2]), [Path(sys.argv[3]), Path(sys.argv[4])]))
             record = json.loads((made / "acceptance.json").read_text())
@@ -350,7 +358,7 @@ if __name__ == "__main__":
             print("%d files have the digests of the manifest; %d states are not in the archive by plan" % archive(digest.load(Path(sys.argv[2])), Path(sys.argv[3])))
         elif len(sys.argv) == 4 and sys.argv[1] == "collect":
             text, ok = collect(json.loads(sys.argv[2]), Path(sys.argv[3]), os.environ.get("PLANT", ""), HERE / "differed.tsv", os.environ["RUN_ID"],
-                               (os.environ["CPPMPAS_COMMIT"], os.environ["DATA_COMMIT"]))
+                               (os.environ["CPPMPAS_COMMIT"], os.environ["DATA_COMMIT"]), os.environ["GITHUB_RUN_ATTEMPT"])
             print(*text, sep="\n")
             sys.exit(0 if ok else 1)
         elif len(sys.argv) == 3 and sys.argv[1] == "check":

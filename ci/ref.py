@@ -61,11 +61,11 @@ MVEC_SOURCES = {
 MVEC_PRELOAD = WORK / "libmvec_intel.so"
 
 
-def build_preload():
+def build_preload(header=None):
     src = Path("/repo") / MVEC_SOURCES[0].split()[0]
     subprocess.run(["sha256sum", "--quiet", "-c", "SHA256SUMS"], cwd=src, check=True)
     subprocess.run(["g++", "-std=c++20", "-O2", "-ffp-contract=off", "-fPIC", "-shared", "-I", str(src),
-                    str(src / "tests" / "phys" / "libmvec_intel.cpp"), "-o", str(MVEC_PRELOAD)], check=True)
+                    *(["-include", str(header)] if header else []), str(src / "tests" / "phys" / "libmvec_intel.cpp"), "-o", str(MVEC_PRELOAD)], check=True)
 
 
 def sha256(path):
@@ -308,6 +308,8 @@ def level_init(trial, plan, build):
 class Hooks:
     """What ci/pair/pair.py adds between the steps of main; the reference itself does not change."""
 
+    preload_header = None
+
     def before(self, trial, phase):
         """The run directory is staged, nothing has run in it."""
 
@@ -332,7 +334,7 @@ def main(hooks=Hooks()):
         from spec import witness
         target = WORK / "pending-reference"
     target.mkdir()
-    build_preload()
+    build_preload(hooks.preload_header)
     meta = target / "build-metadata"
     shutil.copytree(build / "metadata", meta, ignore=shutil.ignore_patterns("*.build.log"))
     for core in CORES:

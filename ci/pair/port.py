@@ -105,10 +105,15 @@ def contents(directory, plan, phase):
     return out
 
 
-def check_contents(files, wanted, nml, origin, precision, phase):
+def check_contents(files, wanted, nml, origin, precision, phase, ranks=1):
     """Every header against contents(). directory: the run's texts; start: the file the run started from"""
+    # MPAS has run and passed its own checks. Reject a port limit before applying the Registry defaults.
+    if nml.get("config_lsm_scheme") == "sf_noahmp":
+        dims = dict(origin.dims)
+        if int(nml.get("num_soil_layers", 4)) != 4 or dims.get("nSoilLevels", 4) != 4 or dims.get("nSnowLevels", 3) != 3:
+            raise Failed("REFUSED", f"{phase}: Noah-MP needs four soil and three snow layers")
     return [f"{phase}/{name}: {line}" for name, fields in wanted.items() if name in files
-            for line in registry.problems(digest.header(files[name]), fields, {"dbl": 6, "sgl": 5}[precision], origin, nml)]
+            for line in registry.problems(digest.header(files[name]), fields, {"dbl": 6, "sgl": 5}[precision], origin, nml, ranks=ranks)]
 
 
 def command(exe_dir, run, out, plan, phase, rrtmg, launcher, texts=None):
@@ -279,17 +284,36 @@ def program(port, ranks, work):
         texts.append(log.read_text(errors="replace"))
         if status != 0:  # None: stopped for its time
             raise Failed("INCOMPLETE", f"{' '.join(line)}: exit status {status}: {texts[-1][-300:]}")
-    if not loaded(texts[0], env["LD_PRELOAD"]):
-        raise Failed("INCOMPLETE", f"{exe}: the loader does not take the preload library: {texts[0][:300]}")
-    found = dict(re.findall(r"^(precision|pending runs) (\w+)$", texts[1], re.M))
-    if set(found) != {"precision", "pending runs"}:
-        raise Failed("INCOMPLETE", f"{exe} device: {texts[1][:300]}")
+    return probes(*texts, env["LD_PRELOAD"])
+
+
+def probes(trace, device, library):
+    if not loaded(trace, library):
+        raise Failed("INCOMPLETE", f"the loader does not take the preload library: {trace[:300]}")
+    answers = re.findall(r"^(precision|pending runs) (\w+)$", device, re.M)
+    found = dict(answers)
+    if len(answers) != 2 or found.get("precision") not in ("float32", "float64") or found.get("pending runs") not in ("open", "closed"):
+        raise Failed("INCOMPLETE", f"device: {device[:300]}")
     return {"precision": {"float64": "dbl", "float32": "sgl"}[found["precision"]], "pending_runs": {"open": True, "closed": False}[found["pending runs"]]}
 
 
 def loaded(text, library):
     """Does the list of LD_TRACE_LOADED_OBJECTS name the library? One that cannot be preloaded is only warned of, and the program runs without it"""
-    return any(line.split()[:1] == [str(library)] for line in text.splitlines())
+    return any(re.fullmatch(re.escape(str(library)) + r"\s+\(0x[0-9a-fA-F]+\)", line.strip()) for line in text.splitlines())
+
+
+def preload(lines, exe, ranks):
+    # Only the actual binary counts. A serial process has no MPI rank.
+    prefix = f"pair-preload {exe} "
+    seen = sorted(x for x in lines if x.startswith(prefix))
+    wanted = sorted(prefix + str(i) for i in range(ranks)) if ranks else [prefix + "serial"]
+    if seen != wanted:
+        raise Failed("INCOMPLETE", f"{exe}: preload evidence {seen}, expected {wanted}")
+    return seen
+
+
+def run_lines(lines):
+    return [x for x in lines if x.startswith(("run-key-v2", "run-facts-v1"))]
 
 
 def run_phase(port, plan, phase, source, names, work, replace=None):
@@ -316,6 +340,9 @@ def run_phase(port, plan, phase, source, names, work, replace=None):
     port.setdefault("commands", {})[phase] = line
     if bad := ending(status, end / "result", log, inventory.steps((source / "namelist.atmosphere").read_text(), begin_of(plan, phase))):
         raise Failed(bad[0], f"{phase}: {bad[1]}")
+    if boxed:
+        lines = log.read_text(errors="replace").splitlines()
+        preload(lines, "cppmpas" if ranks == 1 else "cppmpas_mpi", 0 if ranks == 1 else ranks)
     files, odd = produced(out)
     after = snapshot(run)
     odd += [f"run/{name}: written or changed outside the output directory" for name in sorted(before.keys() | after.keys()) if before.get(name) != after.get(name)]

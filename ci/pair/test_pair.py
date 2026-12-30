@@ -116,8 +116,11 @@ def write_stream(path, times, parent, fields, without=(), restart=False):
 def make_stream(path, times, parent, fields, without, file_id, restart):
     table = registry.load()
     with nc.Dataset(path, "w", format="NETCDF3_64BIT_DATA", diskless=True, persist=True) as data:
+        globals_ = dict(model_name="mpas", core_name="atmosphere", version="8.4.2", git_version="v8.4.2", source="MPAS",
+                        Conventions="MPAS", history="mpirun -n 1 ./atmosphere_model", parent_id=parent, file_id=file_id,
+                        mesh_spec="1.1", on_a_sphere="YES", is_periodic="NO", sphere_radius=6371220., x_period=0., y_period=0.)
         for name in sorted(registry.GLOBAL):
-            data.setncattr(name, {"parent_id": parent, "file_id": file_id}.get(name, "x"))
+            data.setncattr(name, globals_[name])
         values = dict(config_dt="720", config_start_time="2026-10-12_00:24:00" if restart else "2026-10-12_00:00:00",
                       config_run_duration="00:24:00" if restart else "00:48:00", config_do_restart=str(restart),
                       config_physics_suite="mesoscale_reference", config_convection_scheme="cu_ntiedtke", config_gwdo_scheme="bl_ysu_gwdo",
@@ -597,6 +600,8 @@ def stand_in(argv):
         (out / "restart_timestamp").write_text(" x\n")
     if mode == "touch":
         pair.flip(reference / "diag.nc", "qv", 0) if not restart else None
+    if mode == "lines":
+        print("run-key-v2 k 1\nrun-facts-v1 x  y")
     if mode == "silent":
         return
     if mode == "early":  # all files are there, but the loop ended a step before
@@ -639,6 +644,7 @@ if "LD_TRACE_LOADED_OBJECTS" in env:
     print("ERROR: ld.so: object cannot be preloaded: ignored." if mode == "no_preload" else "\\t/port/preload.so (0x1)"); sys.exit(0)
 if args[1:] == ["device"]:
     print("backend cpu\\nprecision float" + ("32" if mode == "other_precision" else "64") + "\\npending runs " + ("closed" if mode == "normal" else "open")); sys.exit(0)
+if mode != "lost_preload": print("pair-preload cppmpas serial")
 process = subprocess.Popen([put(x) for x in args], env=env, cwd=where["/port/run"], start_new_session=True)
 with open({work!r} + "/" + a[a.index("--name") + 1], "w") as f: f.write(str(process.pid))
 code = process.wait()
@@ -724,6 +730,8 @@ class Pair(unittest.TestCase):
                         start = run / ("x.init.nc" if phase == "forecast" else "restart.2026-10-12_00.24.00.nc")
                         model(run, run, parent_of(start), (second if name == "B" else first) if phase == "forecast" else None, without)
                     (run / ("log.init_atmosphere.0000.out" if phase == "init" else "log.atmosphere.0000.out")).write_text(name)
+                    binary = "init_atmosphere_model" if phase == "init" else "atmosphere_model"
+                    (run / "mpiexec.log").write_text(f"pair-preload {binary} 0\n")
                     hooks.after(trial, phase)
                 hooks.validated(trial)
             for phase in ("init", "forecast", "restart"):  # as stage_trial
@@ -732,6 +740,8 @@ class Pair(unittest.TestCase):
                     if not path.is_symlink():
                         os.link(path, target / "RG" / phase / path.name)
             shutil.copyfile(replicas / "A" / "plan.json", target / "RG" / "plan.json")
+            files = sorted(p.relative_to(target / "RG") for p in (target / "RG").glob("*/*.nc"))
+            (target / "RG/determinism.txt").write_text("".join(f"DATA-SAME {p}\n" for p in files) + f"{len(files)} NetCDF files compared, 0 differences\n")
             hooks.staged("RG", replicas, target / "RG")
             shutil.rmtree(replicas)
             plan, some = json.loads((target / "RG" / "plan.json").read_text()), "3" * 64
@@ -1039,7 +1049,8 @@ class Pair(unittest.TestCase):
         held = digest.load(wrong / "mpas.json.gz")
         item = next(f for f in held["files"] if f["path"] == "diag.nc")
         path = self.work / "diag.nc"
-        write(path, ["t"] * item["numrecs"], "p")
+        # Keep the stream membership right so this tests a difference in values alone.
+        write_stream(path, ["t"] * item["numrecs"], "parent", {k: registry.load()["fields"][k] for k in ("xtime", "qv")})
         new = {**digest.entry(path), "phase": item["phase"], "path": item["path"]}
         held = digest.manifest("RG", "dbl", 1, [(f["phase"], f["path"], {k: v for k, v in f.items() if k not in ("phase", "path")})
                                                for f in (new if f is item else f for f in held["files"])])

@@ -28,6 +28,7 @@ import digest
 import nc_same
 import port
 import ref
+import receipt
 
 WORK = ref.WORK
 VERDICTS = ("SAME", "PLANTED", "DIFFERENT", "REFUSED", "CRASH", "TIMEOUT", "MPAS_INVALID", "NONDETERMINISTIC", "MPAS_CHANGED", "UNSUPPORTED", "INCOMPLETE", "NOT_RUN")
@@ -145,6 +146,8 @@ def inputs_before(run, names=None):
 
 
 class Pair(ref.Hooks):
+    preload_header = HERE / "preload.h"
+
     def __init__(self, case, out, environ=os.environ):
         self.case, self.out, self.environ = case, out, environ
         self.listing, self.manifests = {}, {}
@@ -182,6 +185,7 @@ class Pair(ref.Hooks):
         self.listing.setdefault(trial.name, {})[phase] = sorted(saved)
         if phase in models:
             self.definition(trial, phase)
+            receipt.staged(trial, phase, plan, saved, WORK / "build")
             inputs = self.ledger[trial, phase] = {}
             for name, (_, target, value) in saved.items():
                 path = Path(target)
@@ -223,7 +227,7 @@ class Pair(ref.Hooks):
         """Names, records, times and headers of what one side wrote, against the case's own texts and MPAS's Registry"""
         nml, streams, wanted, fields = self.definition(trial, phase)
         return (port.check_inventory(files, wanted, plan, phase, streams)
-                + port.check_contents(files, fields, nml, self.origins[trial, phase], self.precision, phase))
+                + port.check_contents(files, fields, nml, self.origins[trial, phase], self.precision, phase, ref.plan_ranks(trial, phase)))
 
     def validated(self, trial):
         self.stage(f"digests of MPAS {trial.name}")
@@ -232,6 +236,10 @@ class Pair(ref.Hooks):
             if trial == root:
                 self.definition(trial, phase)
         inputs, models = port.phases_of(plan)
+        proof = self.result.setdefault("mpas_preload", {})[trial.name] = {}
+        for phase in port_phases(plan):
+            log = trial / phase / ("build_tables.log" if phase == "tables" else "mpiexec.log")
+            proof[phase] = port.preload(log.read_text(errors="replace").splitlines(), *receipt.process(plan, phase))
         known, listed, lines = port.ancestors(trial, plan), [], []
         for phase in port_phases(plan):
             files = self.files(trial, phase)
@@ -322,6 +330,9 @@ class Pair(ref.Hooks):
                 print(f"{phase}: {count} NetCDF files compared directly and by digest, {len(lines)} differences", *lines[:100], sep="\n", flush=True)
         finally:
             self.result["cppmpas"].update(seconds=runner.get("seconds", {}), commands=runner.get("commands", {}))
+            self.result["cppmpas"]["run_lines"] = {
+                p: port.run_lines(log.read_text(errors="replace").splitlines())
+                for p in models if (log := work / p / "cppmpas.log").is_file()}
             # the second reader: MPAS's files are still those of the digests made before CPPMPAS ran, else nothing said about CPPMPAS counts
             if changed := [line for phase, files in answers.items() for line in audit.compare(expected, phase, files, known)]:
                 self.difference = None
@@ -448,6 +459,8 @@ def evidence(case, out):
             for path in sorted(root.rglob("*")) if root.is_dir() else ():
                 name = f"{prefix}/{path.relative_to(root)}"
                 if path.is_file() and not path.is_symlink() and name not in names and (
+                        name in ("cppmpas/program/log0", "cppmpas/program/log1") or
+                        name in {f"cppmpas/{p}/end/result" for p in port.MODEL_PHASES} or
                         path in lists or path.name.startswith(("namelist.", "streams.", "stream_list.", "log.")) or path.suffix in (".log", ".json", ".txt", ".diff", ".TBL")):
                     names.add(name)
                     tar.add(path, name)
@@ -567,7 +580,7 @@ def run_all(selected, start=None):
 
 def prepare(case):
     """The inputs alone: as ref.main stages them, with the phases of init_atmosphere_model and build_tables"""
-    ref.build_preload()
+    ref.build_preload(Pair.preload_header)
     trial, build = WORK / "trial", WORK / "build"
     cases.prepare(case, WORK / "downloads", build, trial)
     hooks = Pair(case, WORK)

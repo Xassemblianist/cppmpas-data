@@ -195,7 +195,10 @@ def attributes(table, namelist, real):
             yield key, (real, 1, struct.pack(">f" if real == 5 else ">d", float(value.lower().replace("d", "e"))))
 
 
-def problems(header, wanted, real, start, namelist, table=None):
+FIXED = dict(model_name="mpas", core_name="atmosphere", version="8.4.2", git_version="v8.4.2", source="MPAS", Conventions="MPAS")
+
+
+def problems(header, wanted, real, start, namelist, table=None, ranks=1):
     """What the header of a file (digest._Header) has or lacks against contents(). real: 5 or 6.
     start: the header of the file the run started from: sizes of the mesh, and the texts of a field that was read stay those of that file"""
     table = table or load()
@@ -260,6 +263,22 @@ def problems(header, wanted, real, start, namelist, table=None):
             out.append(f"dimension {name} = {size}, expected {want}")
     names = {a[0] for a in header.atts}
     actual = {key: (kind, size, data) for key, kind, size, data in header.atts}
+    # The model sets these texts. The mesh comes from the cold start or checkpoint.
+    for key, text in dict(FIXED, history=f"mpirun -n {ranks} ./atmosphere_model").items():
+        if actual.get(key) != (2, len(text), text.encode()):
+            out.append(f"{key}: expected {text}")
+    mesh = {k: (t, n, data) for k, t, n, data in start.atts}
+    for key in ("mesh_spec", "on_a_sphere", "sphere_radius", "is_periodic", "x_period", "y_period"):
+        if key not in mesh or actual.get(key) != mesh[key]:
+            out.append(f"{key}: missing or unlike the start file")
+    # Only the new identifier is random. The parent chain comes from the input.
+    fid = actual.get("file_id", ())
+    if fid[:2] != (2, 10) or not re.fullmatch(rb"[0-9a-z]{10}", fid[2]):
+        out.append("invalid file_id")
+    if "file_id" in mesh and "parent_id" in mesh:
+        parent = mesh["file_id"][2] + b"\n" + mesh["parent_id"][2]
+        if actual.get("parent_id") != (2, len(parent), parent):
+            out.append("wrong parent_id")
     for key, expected in attributes(table, namelist, real):
         if actual.get(key) != expected:
             out.append(f"{key}: expected {expected!r}, got {actual.get(key)!r}")

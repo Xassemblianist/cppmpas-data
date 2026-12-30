@@ -332,8 +332,8 @@ class Replay(unittest.TestCase):
             self.assertEqual(self.run_one(vendor=vendor)["verdict"], "SAME")
             shutil.copytree(self.work / "result", self.work / run / "pair-j")
         with self.assertRaises(accept.Refused):
-            accept.both(self.work, self.work / "other", "1", "2", "RG:dbl RG:sgl")
-        accept.both(self.work, self.work / "kept", "1", "2", "RG:dbl")
+            accept.both(self.work, self.work / "other", "1", "2", "RG:dbl RG:sgl", "1", "1", "d" * 40, "a" * 40)
+        accept.both(self.work, self.work / "kept", "1", "2", "RG:dbl", "1", "1", "d" * 40, "a" * 40)
         target = self.work / "kept/dbl/RG"
         pin = "RG dbl " + accept.sha(target / "acceptance.json")
         token = replay.request(target, [JOB], pin)
