@@ -2697,6 +2697,7 @@ exec {shutil.which('rm')} "$@"
         run.mkdir()
         (run / "namelist.atmosphere").write_text(f"    config_start_time = '{cases.stamp_of(START)}'\n")
         name = lambda n: cases.expand(cases.BISECTION_TEMPLATE, START + timedelta(seconds=240 * n))
+        self.assertEqual(cases.DROP_STATES, ("RG40", "RGCPL30"))
         (self.path / "plan.json").write_text(json.dumps({**plan, "case": "RG384"}))
         for n in range(3):
             (run / name(n)).write_bytes(b"")
@@ -3261,6 +3262,34 @@ exec {shutil.which('rm')} "$@"
         self.assertEqual(out("one-trial", "RG480"), "")
         self.assertEqual(out("disk", "RG480"), "0")
         self.assertGreater(int(out("disk", "RGL30")), 0)
+        fits = {}
+        for flavour in ("double", "single"):
+            for case in ("RGCPL30", "RG40"):
+                need = [int(subprocess.run([sys.executable, str(CI / "cases.py"), what, case], capture_output=True, text=True, check=True, env={**os.environ, "FLAVOUR": flavour}).stdout)
+                        for what in ("swap", "disk")]
+                fits[case, flavour] = sum(need) <= 118, sum(need) <= 121  # GiB free on the two kinds of runner
+        self.assertEqual(fits, {("RGCPL30", "double"): (True, True), ("RGCPL30", "single"): (True, True), ("RG40", "double"): (False, False), ("RG40", "single"): (False, True)})
+
+    def test_inputs_without_the_later_boundaries(self):
+        """RGL30 and RGCPL30 fetch the first guess of 00 and 06 UTC only, which is what they read, and not RGL's static file; RGCPL60 as ever."""
+        tool, got = self.path / "bin", self.path / "got"
+        tool.mkdir()
+        (tool / "gh").write_text('#!/bin/bash\nwhile (( $# )); do if [[ $1 == --pattern ]]; then echo "$2" >> "$GOT"; fi; shift; done\n')
+        (tool / "sha256sum").write_text("#!/bin/bash\ncat > /dev/null\n")
+        for name in ("gh", "sha256sum"):
+            (tool / name).chmod(0o755)
+
+        def fetched(case):
+            got.write_text("")
+            subprocess.run(["bash", str(CI / "inputs.sh"), "cases", str(self.path / case), case], capture_output=True,
+                           env={**os.environ, "PATH": f"{tool}:{os.environ['PATH']}", "GOT": str(got), "GITHUB_REPOSITORY": "a/b"})
+            return set(got.read_text().split())
+
+        for case in ("RGL30", "RGCPL30"):
+            names = fetched(case)
+            self.assertEqual({name for name in names if name.endswith(".wps")}, {name for name, _ in cases.LBC_CASES[case][1]}, case)
+            self.assertTrue(cases.CASES[case][1] in names and "rgl_static.tar.gz" not in names, case)
+        self.assertIn("rg-gfs-20261012T12.wps", fetched("RGCPL60"))
 
 
 if __name__ == "__main__":

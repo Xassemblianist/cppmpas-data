@@ -2598,11 +2598,16 @@ CP_CASES += ("RGCPL30",)
 THOMPSON_CASES += ("RGCPL30",)
 ONE_TRIAL_CASES += ("RGCPL30", "RG40")
 SWAP_GIB["RG40"] = 76
+# RGCPL30 in double precision needs about 72 GiB of memory (ci/ulift/README.md); a runner has 12.6 for the model, 3 of swap of its own and these
+SWAP_GIB["RGCPL30"] = 64
 # In double precision the state after a step has 2.4 GB, and thirteen of them do not fit beside the swap file (run 52616565445, full in step 11):
 # drop_states deletes the ones after_phase would delete while the model runs
-DROP_STATES = ("RG40",)
+DROP_STATES = ("RG40", "RGCPL30")
 DROPPED = set()
-DISK_GIB.update({"RGCPL30": DISK_GIB["RGL30"] + 12, "RG40": 45})  # three states more than RGL30
+# At the end of the run, KiB a cell in double precision: init 17.3, two histories 35, the checkpoint 57.3 (43 with mesoscale_reference), five states
+# of 7.3 (6.5), diagnostics 2, the static file 4.6, the boundaries 7.8; and the inputs and the image. RG40 in double precision does not fit: it needs 53 GiB
+# of files and 75 to 78 of memory, and ci/host.sh refuses it before anything is made
+DISK_GIB.update({"RGCPL30": 51, "RG40": 53 if os.environ.get("FLAVOUR", "double") == "double" else 45})
 SOIL_BELOW = 0.5  # m, the thickness of each soil layer below MPAS's four
 # What table_text changes in MPAS's NoahmpTable.TBL
 NOAHMP_TABLES = {"RGNMPRUC": "ruc", "RGNMPRUCD10": "ruc", "RGNMTEXTRA": "extra", "RGNMTORDER": "order", "RGNMTUNUSED": "unused"}

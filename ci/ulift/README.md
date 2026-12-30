@@ -57,7 +57,14 @@ The digests of the last command are the two SHA-256. NCAR's server is slow and s
 by the workflow regioncut (run 52453239307), whose sums are in `REGION_CASES`: 287,047 cells, 862,615 edges, 575,569 vertices, `dcEdge` 22.8 to 31.8 km. The number of
 cells goes into CPPMPAS as `kCellsOfRgl30`.
 
-**Memory and disk (derived, not measured).** RG60L used 20.7 to 21.4 GiB in FP32 and RG60 36.5 to 37.7 GiB in FP64 on 163,842 cells. Four times
+**RGCPL30 and RG40, from measured runs.** Neither RGL30 nor RGCPL30 has run yet. Peak memory of the model where nothing was swapped, in KiB: RGCPL60 in single precision
+10,393,028 (74,554 cells); in double precision RGCP160D11 6,273,620 (23,042 cells) and RGCPF 1,744,792 (4,375 cells): 134 and 243 to 255 KiB a cell. RGCPL30's 287,047 cells
+then need about 37 and 70 GiB, and 1.2 for the rest of the runner. A peak read with swap in use is too high by up to the runner's memory, because pages in both are counted
+twice: RGCPL60 in double precision shows 28,893,824 KiB and needs about 20 million. RGCPL30 gets 64 GiB of swap and 51 of files, 115 of the 118 to 121 that are free. Its time in double
+precision is not known: 2 to 3 hours by RGCPVRH's pace. RG40 in double precision needs 53 GiB of files and 75 to 78 of memory; both together do not fit, so it is
+refused before the start. Its single precision ran (52616580846, peak 44,059,504 KiB).
+
+**Memory and disk of the others (derived, not measured).** RG60L used 20.7 to 21.4 GiB in FP32 and RG60 36.5 to 37.7 GiB in FP64 on 163,842 cells. Four times
 the cells need 83 to 86 GiB in FP32 and about 150 GiB in FP64; RGL30 needs about 85 GiB in FP64. A runner has 13 GiB for the model and room for
 76 GiB of swap. RG30 in FP32 and RGL30 in FP64 are therefore tests of the runner's capacity first: they may fail or be too slow. RG30 also has little disk
 to spare. FP64 at 30 km stays refused: it needs a machine with 192 GB, and there is none now.

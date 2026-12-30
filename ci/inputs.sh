@@ -142,10 +142,10 @@ case "$mode" in
         esac ;;
     *) echo "Unknown mode $mode" >&2; exit 2 ;;
 esac
-# files of a role that these cases do not read: RGL30 has boundaries at 00 and 06 UTC only and cuts its own static file
+# files of a role that these cases do not read: RGL30 and RGCPL30 have boundaries at 00 and 06 UTC only and cut their own static file
 unread=" "
 if [[ "$mode" == region ]]; then unread=" rgl_static.tar.gz rg-gfs-20261012T06.wps rg-gfs-20261012T12.wps rg-gfs-20261012T18.wps rg-gfs-20261013T00.wps "; fi
-if [[ "$mode" == cases && "$*" == RGL30 ]]; then unread=" rgl_static.tar.gz rg-gfs-20261012T12.wps rg-gfs-20261012T18.wps rg-gfs-20261013T00.wps "; fi
+if [[ "$mode" == cases && ( "$*" == RGL30 || "$*" == RGCPL30 ) ]]; then unread=" rgl_static.tar.gz rg-gfs-20261012T12.wps rg-gfs-20261012T18.wps rg-gfs-20261013T00.wps "; fi
 (( ${#roles[@]} > 0 )) || { echo "No case IDs given" >&2; exit 2; }
 mkdir -p "$dest"
 fetched=()
