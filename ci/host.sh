@@ -130,8 +130,7 @@ selected=$(python3 ci/cases.py list "${CASE_LIST:?}")
 read -ra case_ids <<< "$selected"
 one_trial=$(python3 ci/cases.py one-trial "$CASE_LIST")
 if [[ -n "$one_trial" && -z "${REQUIRE_CPU_VENDOR:-}" ]]; then
-    echo "$one_trial: one trial a job, so cpu_vendor must be given (GenuineIntel for one release, AuthenticAMD for the other)" >&2
-    exit 2
+    echo "$one_trial: one trial a job and no cpu_vendor given: this runner's processor is in the release; a second release needs the other vendor"
 fi
 
 python3 - "$work/cpu.json" <<'PY'
