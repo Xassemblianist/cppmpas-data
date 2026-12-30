@@ -18,7 +18,7 @@ Between NCAR's meshes (`BETWEEN_MESHES`; 12 steps, states after steps 1, 2 and 1
 | Cells | Case | `config_dt`, `config_len_disp` | Mesh |
 | --- | --- | --- | --- |
 | 4002 | RG384 | 600 s, 384 km | the icosahedron's edges cut into 20 parts |
-| 368642 | RG40 | 240 s, 40 km | into 192 parts; one trial a job, 76 GiB of swap |
+| 368642 | RG40 | 240 s, 40 km | into 192 parts; one trial a job, 76 GiB of swap; the states that are not kept are deleted while the model runs (`drop_states`) |
 | 23042 | RGCP160D11 | 660 s, 160 km | into 48 parts |
 | 10243 | RGN10243 | 480 s, 240 km | into 32 parts and one cell more; the 283 cells around it moved to the centres of their areas (`x1.10243.points`): 15 cells with 5, 3 with 7 neighbours; 181 to 283 km between cells; the number of cells leaves 3 when divided by 4 |
 

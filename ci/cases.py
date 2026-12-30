@@ -1807,6 +1807,7 @@ for _suite in ("RG", "RGCP"):
     # RGL60 and RGCPL60 on two ranks, one with all cells but one: the largest block a limited area can have
     PARALLEL_CASES[f"{_suite}L60P2"], CASES[f"{_suite}L60P2"] = (f"{_suite}L60", 2), CASES[f"{_suite}L60"]
     SIZED_PARTITIONS[f"{_suite}L60P2"], SWAP_GIB[f"{_suite}L60P2"] = (74553, 1), SWAP_GIB["RGL60"]
+ONE_CELL_BLOCKS = ("RGL60P2", "RGCPL60P2")  # which cell: one_cell_block
 # mesoscale_reference on a uniform fine region on several ranks: RGLT0375's 3.75 km at 20 s
 PARALLEL_CASES["RGLT0375P4"], CASES["RGLT0375P4"] = ("RGLT0375", 4), CASES["RGLT0375"]
 METIS_PARTITIONS["RGLT0375P4"], SWAP_GIB["RGLT0375P4"] = METIS_DIR / "rgcpf.graph.info.part.4", 16
@@ -2597,6 +2598,10 @@ CP_CASES += ("RGCPL30",)
 THOMPSON_CASES += ("RGCPL30",)
 ONE_TRIAL_CASES += ("RGCPL30", "RG40")
 SWAP_GIB["RG40"] = 76
+# In double precision the state after a step has 2.4 GB, and thirteen of them do not fit beside the swap file (run 52616565445, full in step 11):
+# drop_states deletes the ones after_phase would delete while the model runs
+DROP_STATES = ("RG40",)
+DROPPED = set()
 DISK_GIB.update({"RGCPL30": DISK_GIB["RGL30"] + 12, "RG40": 45})  # three states more than RGL30
 SOIL_BELOW = 0.5  # m, the thickness of each soil layer below MPAS's four
 # What table_text changes in MPAS's NoahmpTable.TBL
@@ -2743,6 +2748,34 @@ FORM_CASES["RGEQUALR"] = ("RGR", 6, (6, 0))
 FORM_CASES.update({case: (row[0], 4, None) for case, row in DIAG_ALARMS.items()})
 FORM_CASES.update({case: (base, 2, None) for case, base in zip(DYNAMICS_FIELDS, ("RG", "RGIAU", "RGL", "SCLES", "SCTKE"))})
 CASES.update({case: CASES[FORM_CASES[case][0]] for case in OUTPUT_CASES})
+
+# The I/O tasks (ci/rgpio/README.md): RG[CP]PIO<tasks>S<stride>P<ranks>, config_pio_num_iotasks and config_pio_stride as written, 0 for the
+# one MPAS derives (mpas_framework.F:134-141). 12 steps with a checkpoint at 6, and 6 from it. RGPIOP4 and RGPIOSP4 above are 2/1 and 0/2 on 4 ranks.
+IO_TASKS = {
+    ("RGPIO", "RGR24P2"): ((1, 0), (1, 1), (1, 2), (2, 0), (2, 1), (0, 2)),
+    ("RGPIO", "RGR24P4"): ((1, 0), (1, 1), (1, 4), (2, 0), (2, 2), (4, 0), (4, 1), (0, 3)),
+    ("RGPIO", "RGNP8"): ((1, 0), (1, 1), (1, 8), (2, 0), (2, 1), (2, 4), (4, 0), (4, 1), (4, 2), (8, 0), (8, 1), (0, 2), (0, 4)),
+    ("RGPIO", "RGNP16"): ((1, 0), (1, 1), (1, 16), (2, 0), (2, 1), (2, 8), (4, 0), (4, 1), (4, 4), (8, 0), (8, 1), (8, 2), (16, 0), (16, 1), (0, 4)),
+    ("RGCPPIO", "RGCPRP4"): ((1, 0), (1, 1), (1, 4), (2, 0), (2, 1), (2, 2), (4, 0), (4, 1), (0, 2)),
+    ("RGCPPIO", "RGCPNP8"): ((2, 3),),
+    ("RGLPIO", "RGLRP4"): ((2, 2),),
+}
+IO_TASK_CASES = {f"{name}{tasks}S{stride}P{PARALLEL_CASES[base][1]}": (base, tasks, stride)
+                 for (name, base), pairs in IO_TASKS.items() for tasks, stride in pairs}
+FORM_CASES.update({case: (base, 12, (6, 6)) for case, (base, *_) in IO_TASK_CASES.items()})
+FORM_TASKS.update({case: (str(tasks), str(stride)) for case, (_, tasks, stride) in IO_TASK_CASES.items()})
+CASES.update({case: CASES[base] for case, (base, *_) in IO_TASK_CASES.items()})
+SWAP_GIB.update({case: SWAP_GIB[base] for case, (base, *_) in IO_TASK_CASES.items() if base in SWAP_GIB})
+
+
+def io_tasks(tasks, stride, ranks):
+    """The number of I/O tasks and their stride as MPAS works them out (mpas_framework.F:134-141, mpas_io.F:174-196)."""
+    if not tasks and not stride:
+        raise ValueError("config_pio_num_iotasks and config_pio_stride are both 0")
+    tasks, stride = tasks or ranks // stride, stride or ranks // tasks
+    if not (0 < tasks <= ranks and 0 < stride <= ranks and tasks * stride <= ranks):
+        raise ValueError(f"MPAS refuses {tasks} I/O tasks with a stride of {stride} on {ranks} ranks")
+    return tasks, stride
 
 
 def stage_rg(case, downloads, package):
@@ -3613,6 +3646,21 @@ def graph_partition(mesh_path, sizes, zones=()):
     return "".join(f"{b}\n" for b in block)
 
 
+def one_cell_block(mesh_path):
+    """Rank 1 owns one interior cell, rank 0 all others. An edge belongs to the rank of its first cell, and MPAS's group exchange returns before
+    the receive on a rank that sends nothing (mpas_halo.F:625-628), so the cell must be the first of some of its edges and the second of others: the
+    first such cell. Cell 1 is the first of all its edges: rank 0 then sends none, and MPAS stops in the first step (MPI_ERR_TRUNCATE)."""
+    import netCDF4 as nc
+
+    with nc.Dataset(mesh_path) as data:
+        data.set_auto_maskandscale(False)
+        mask = data.variables["bdyMaskCell"][:].tolist()
+        pairs = [(a, b) for a, b in data.variables["cellsOnEdge"][:].tolist() if a > 0 and b > 0]
+    both = {a for a, _ in pairs} & {b for _, b in pairs}
+    cell = min(c for c in both if mask[c - 1] == 0)
+    return "".join(f"{int(i == cell)}\n" for i in range(1, len(mask) + 1))
+
+
 def boundary_times(entry, start, seconds):
     """The times of the files that a run of `seconds` from `start` reads through the lbc_in stream `entry`, as MPAS does: both the alarm and
     the file names count from the stream's reference_time, by default the start of the run's clock, a restart's own start; the first read is
@@ -3686,7 +3734,9 @@ def prepare_phases(case, downloads, build, trial):
         (package / directory).mkdir()
     else:
         partition = flat_name(f"{prefix}{ranks}")
-    if case in SIZED_PARTITIONS:
+    if case in ONE_CELL_BLOCKS:
+        (package / partition).write_text(one_cell_block(package / plan["mesh"]))
+    elif case in SIZED_PARTITIONS:
         (package / partition).write_text(graph_partition(package / plan["mesh"], SIZED_PARTITIONS[case],
                                                          ZONED_PARTITIONS.get(case, ())))
     elif case in RANGE_PARTITIONS:
@@ -4596,6 +4646,13 @@ def validate_forms(trial):
         with nc.Dataset(sorted((trial / "forecast").glob("history.*.nc"))[0]) as data:
             if (str(data.config_pio_num_iotasks), str(data.config_pio_stride)) != FORM_TASKS[case]:
                 raise ValueError(f"{case}: the history file names other I/O tasks")
+    if case in IO_TASK_CASES:
+        wanted = io_tasks(*IO_TASK_CASES[case][1:], plan["mpi_ranks"])
+        for phase in ("forecast", RESTART_PHASE):
+            log = (trial / phase / "log.atmosphere.0000.out").read_text()
+            found = tuple(int(x) for x in re.findall(r"I/O task (?:count|stride) += +(\d+)", log))
+            if found != wanted:
+                raise ValueError(f"{case} {phase}: MPAS has I/O tasks and stride {found}, expected {wanted}")
     if case == "RGDIR":
         for phase in ("forecast", RESTART_PHASE):
             for place in ("out/history/history.*.nc", "out/diag.*.nc", "rst/restart.*.nc"):
@@ -4984,22 +5041,42 @@ def add_bisection(root, dt):
     ET.SubElement(bisection, "var_array", {"name": "scalars"})
 
 
-def after_phase(trial, phase):
-    """A case of OFF_CASES keeps the state after the steps of plan["state_steps"]: MPAS's streams have one interval, so it wrote every step."""
-    plan = json.loads((trial / "plan.json").read_text())
-    if phase != "forecast" or "state_steps" not in plan:
-        return
+def state_names(trial, phase, plan):
+    """The files of the state after steps 0, 1, 2, ... of a run."""
     text = nml_value((trial / phase / "namelist.atmosphere").read_text(), "config_start_time")
     start = time_value(text)  # 400 years later: the idealized cases start in year 0
     names = []
     for n in range(plan["forecast_steps"] + 1):
         moment = start + timedelta(seconds=n * plan["dt_seconds"])
         names.append(expand(plan["bisection_template"].replace("$Y", f"{moment.year - 400:04}"), moment))
+    return names
+
+
+def drop_states(trial, phase):
+    """While a DROP_STATES case runs: deletes the states that are not kept, each once MPAS has begun the second file after it."""
+    plan = json.loads((trial / "plan.json").read_text())
+    if phase != "forecast" or plan["case"] not in DROP_STATES or "state_steps" not in plan:
+        return
+    names = state_names(trial, phase, plan)
+    for n, name in enumerate(names[:-2]):
+        path = trial / phase / name
+        if n not in plan["state_steps"] and path.is_file() and (trial / phase / names[n + 2]).is_file():
+            path.unlink()
+            DROPPED.add(path)
+
+
+def after_phase(trial, phase):
+    """A case of OFF_CASES keeps the state after the steps of plan["state_steps"]: MPAS's streams have one interval, so it wrote every step."""
+    plan = json.loads((trial / "plan.json").read_text())
+    if phase != "forecast" or "state_steps" not in plan:
+        return
+    names = state_names(trial, phase, plan)
+    dropped = {name for name in names if trial / phase / name in DROPPED}
     found = [path.name for path in files_at(trial / phase, plan["bisection_template"])]
-    if found != names:
+    if sorted([*found, *dropped]) != sorted(names):
         raise ValueError(f"{phase}/ wrote {found}, expected the state of steps 0 to {plan['forecast_steps']}")
     for n, name in enumerate(names):
-        if n not in plan["state_steps"]:
+        if n not in plan["state_steps"] and name not in dropped:
             (trial / phase / name).unlink()
 
 

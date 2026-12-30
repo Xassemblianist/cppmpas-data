@@ -129,6 +129,8 @@ def watch(process, directory, steps, deadline, stopped):
     """Ends the model run (its process group) as soon as too_late says so, so that the job still reports what it measured."""
     while process.poll() is None:
         time.sleep(20)
+        if directory.name == "forecast":
+            cases.drop_states(directory.parent, directory.name)
         reason = too_late(directory / "log.atmosphere.0000.out", steps, time.time(), deadline)
         if reason and process.poll() is None:
             stopped.append(reason)

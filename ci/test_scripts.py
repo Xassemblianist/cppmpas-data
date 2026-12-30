@@ -2515,7 +2515,7 @@ exec {shutil.which('rm')} "$@"
         order = {}
         phases = failed = 0
         with mock.patch.multiple(cases.make_mesh, make_mesh=fine, rotate_mesh=lambda *_: None), mock.patch.multiple(
-                cases, cut_region=stand_in, graph_partition=blocks, rg_partition=even, extract_geog=lambda _: None, icosahedron=lambda *_: None):
+                cases, cut_region=stand_in, graph_partition=blocks, one_cell_block=lambda _: "0\n1\n", rg_partition=even, extract_geog=lambda _: None, icosahedron=lambda *_: None):
             for case in sorted(lbc):
                 archive, name = cases.CASES[case][1:]
                 base = cases.PARALLEL_CASES.get(base := cases.STREAMS_CASES.get(case, case), (base,))[0]
@@ -2640,6 +2640,80 @@ exec {shutil.which('rm')} "$@"
         cases.after_phase(self.path, "init")
         cases.after_phase(self.path, "forecast")
         self.assertEqual(sorted(p.name for p in run.glob("*.nc")), [name(n) for n in cases.OFF_STATES])
+
+    def test_dropped_states(self):
+        """drop_states deletes a state that is not kept only when the second one after it is there; after_phase then accepts the rest, but not a lost file."""
+        plan = {"case": "RG40", "bisection_template": cases.BISECTION_TEMPLATE, "state_steps": list(cases.OFF_STATES), "forecast_steps": 12, "dt_seconds": 240}
+        run = self.path / "forecast"
+        run.mkdir()
+        (run / "namelist.atmosphere").write_text(f"    config_start_time = '{cases.stamp_of(START)}'\n")
+        name = lambda n: cases.expand(cases.BISECTION_TEMPLATE, START + timedelta(seconds=240 * n))
+        (self.path / "plan.json").write_text(json.dumps({**plan, "case": "RG384"}))
+        for n in range(3):
+            (run / name(n)).write_bytes(b"")
+        cases.drop_states(self.path, "forecast")
+        self.assertEqual(len(list(run.glob("*.nc"))), 3)  # another case keeps them until after_phase
+        for n in range(3):
+            (run / name(n)).unlink()
+        (self.path / "plan.json").write_text(json.dumps(plan))
+        for n in range(13):
+            (run / name(n)).write_bytes(b"")
+            cases.drop_states(self.path, "forecast")
+            kept = {*(k for k in cases.OFF_STATES if k <= n), n, max(n - 1, 0)}
+            self.assertEqual(sorted(p.name for p in run.glob("*.nc")), [name(k) for k in sorted(kept)], n)
+        (run / name(10)).unlink()
+        with self.assertRaisesRegex(ValueError, "steps 0 to 12"):
+            cases.after_phase(self.path, "forecast")
+        (run / name(10)).write_bytes(b"")
+        cases.after_phase(self.path, "forecast")
+        self.assertEqual(sorted(p.name for p in run.glob("*.nc")), [name(n) for n in cases.OFF_STATES])
+
+    def test_one_cell_block(self):
+        """The cell that rank 1 owns is an interior one, the first of some of its edges and the second of others."""
+        with nc.Dataset(self.path / "m.nc", "w") as data:
+            data.createDimension("nCells", 5)
+            data.createDimension("nEdges", 6)
+            data.createDimension("TWO", 2)
+            data.createVariable("bdyMaskCell", "i4", ("nCells",))[:] = [0, 7, 0, 0, 0]
+            data.createVariable("cellsOnEdge", "i4", ("nEdges", "TWO"))[:] = [[1, 2], [1, 3], [2, 4], [3, 0], [4, 5], [4, 3]]
+        self.assertEqual(cases.one_cell_block(self.path / "m.nc"), "0\n0\n0\n1\n0\n")  # 1 and 3 are on one side only, 2 is in the boundary zone
+        self.assertEqual(set(cases.ONE_CELL_BLOCKS), {case for case, sizes in cases.SIZED_PARTITIONS.items() if sizes == (74553, 1)})
+
+    def test_io_tasks(self):
+        """The cases of ci/rgpio: names, MPAS's rules for the derived values, and the log and attributes that validate_forms reads."""
+        self.assertEqual([cases.io_tasks(*x) for x in ((0, 1, 4), (0, 3, 4), (2, 0, 8), (4, 0, 4), (2, 3, 8), (0, 3, 8))],
+                         [(4, 1), (1, 3), (2, 4), (4, 1), (2, 3), (2, 3)])
+        for wrong in ((0, 0, 4), (5, 1, 4), (0, 5, 4), (2, 3, 4), (5, 0, 4), (-1, 1, 4)):
+            with self.assertRaises(ValueError):
+                cases.io_tasks(*wrong)
+        self.assertEqual(len(cases.IO_TASK_CASES), 53)
+        table = (CI / "rgpio" / "README.md").read_text()
+        for case, (base, tasks, stride) in cases.IO_TASK_CASES.items():
+            ranks = cases.PARALLEL_CASES[base][1]
+            self.assertTrue(case.endswith(f"PIO{tasks}S{stride}P{ranks}"), case)
+            cases.io_tasks(tasks, stride, ranks)
+            self.assertRegex(table, rf"(?m)^\| {ranks} \| {base} \| [^\n]*\b{tasks}/{stride}\b")
+            self.assertEqual(cases.SWAP_GIB.get(case), cases.SWAP_GIB.get(base), case)
+            self.assertFalse(case in cases.ONE_TRIAL_CASES or case in cases.DISK_GIB, case)
+        case = "RGPIO2S0P8"
+        (self.path / "package").mkdir()
+        nml = f"    config_start_time = '{cases.stamp_of(START)}'\n"
+        (self.path / "package" / "namelist.atmosphere").write_text(nml)
+        (self.path / "plan.json").write_text(json.dumps({"case": case, "dt_seconds": 600, "mpi_ranks": 8}))
+        log = "     I/O task count  = 2\n     I/O task stride = {}\n"
+        for phase, steps in (("forecast", (0, 6, 12)), ("restart", (12,))):
+            (self.path / phase).mkdir()
+            (self.path / phase / "log.atmosphere.0000.out").write_text(log.format(4))
+            for n in steps:
+                moment = START + timedelta(seconds=600 * n)
+                path = self.path / phase / f"history.{cases.stamp_of(moment).replace(':', '.')}.nc"
+                write(path, [moment], ("u",))
+                with nc.Dataset(path, "a") as data:
+                    data.config_pio_num_iotasks, data.config_pio_stride = np.int32(2), np.int32(0)
+        cases.validate_forms(self.path)
+        (self.path / "restart" / "log.atmosphere.0000.out").write_text(log.format(1))
+        with self.assertRaisesRegex(ValueError, "restart: MPAS has I/O tasks and stride"):
+            cases.validate_forms(self.path)
 
     def test_kept_states_year_0(self):
         """The same for a case that starts in year 0, over the end of a day."""
