@@ -589,6 +589,21 @@ class Scripts(unittest.TestCase):
         with nc.Dataset(trial / "init" / "o.nc") as whole, nc.Dataset(trial / "forecast" / "ugwp_oro.2026.nc") as now, nc.Dataset(trial / "forecast" / "ugwp_oro.2025.nc") as old:
             self.assertEqual(whole["theta"][:].tobytes(), now["theta"][:].tobytes())
             self.assertEqual((whole["theta"][:] * 0.5).tobytes(), old["theta"][:].tobytes())
+        # the mesh and the state from two files
+        trial = self.path / "RGBOOT"
+        for phase in ("init", "forecast", "package"):
+            (trial / phase).mkdir(parents=True)
+        write(trial / "init" / "i.nc", moments[:1], ("theta", "skintemp", "tslb", "fEdge", "u"))
+        (trial / "forecast" / "i.nc").symlink_to("../init/i.nc")
+        (trial / "package" / "namelist.atmosphere").write_text("config_start_time = '2026-10-12_00:00:00'\n")
+        (trial / "plan.json").write_text(json.dumps({"case": "RGBOOT", "init_file": "i.nc"}))
+        cases.stage_forms(trial, "forecast")
+        self.assertEqual(sorted(p.name for p in (trial / "forecast").iterdir()), ["ic.2026-10-11.nc", "ic.2026-10-12.nc"])
+        self.assertEqual(cases.records(trial / "forecast" / "ic.2026-10-11.nc"), ["2026-10-11_00:00:00"])
+        with nc.Dataset(trial / "init" / "i.nc") as whole, nc.Dataset(trial / "forecast" / "ic.2026-10-11.nc") as mesh, nc.Dataset(trial / "forecast" / "ic.2026-10-12.nc") as state:
+            self.assertEqual(state["theta"][:].tobytes(), whole["theta"][:].tobytes())
+            self.assertEqual((whole["theta"][:] + 2.0).tobytes(), mesh["theta"][:].tobytes())
+            self.assertEqual(whole["u"][:].tobytes(), mesh["u"][:].tobytes())
         # the init file in two
         trial = self.path / "RGINVAR"
         for phase in ("init", "forecast", "restart", "package"):

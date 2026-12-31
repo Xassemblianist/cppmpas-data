@@ -2746,6 +2746,8 @@ CLOCK_SPELLINGS = {"RGDATE": ("%Y-%m-%d", "{0.year}-{0.month}-{0.day}_{0.hour}:{
 FORM_CASES["MWPER"], FORM_HISTORY["MWPER"], CASES["MWPER"] = ("MW", 10, None), 2, CASES["MW"]
 PLANE_GEOMETRY = ("edgeNormalVectors", "coeffs_reconstruct", "deformation_coef_c2", "deformation_coef_s2", "deformation_coef_cs", "deformation_coef_c",
                   "deformation_coef_s", "uReconstructX", "uReconstructY", "uReconstructZ")
+# RGBOOT: the mesh from the file of the day before, another state in it, and the state from the start's; not run yet
+FORM_CASES["RGBOOT"], CASES["RGBOOT"] = ("RGR", 12, None), CASES["RGR"]
 # RGINVAR: the init file in two, the fields of the stream `invariant` (Registry.xml:506-598) and the others; the checkpoint has the others alone. Not run yet
 FORM_CASES["RGINVAR"], CASES["RGINVAR"] = ("RGR", 12, (6, 12)), CASES["RGR"]
 INVARIANT_FIELDS = (
@@ -4359,6 +4361,9 @@ def prepare_forms(case, trial):
             for name, value in (("input_interval", "00:00:00"), ("record_interval", duration(2 * dt)), ("filename_interval", "none")):
                 stream(root, "surface").set(name, value)
             add_stream(root, "sea", ("sst", "xice", "xicem", "skintemp"), duration(dt))
+        if case == "RGBOOT":
+            for name, value in (("filename_template", "ic.$Y-$M-$D.nc"), ("filename_interval", "none"), ("reference_time", stamp_of(start - timedelta(days=1)))):
+                stream(root, "input").set(name, value)
         if case == "RGINVAR":
             root.insert(0, ET.Element("immutable_stream", name="invariant", type="input", filename_template="invariant.nc", filename_interval="none",
                                       input_interval="initial_only"))
@@ -4518,6 +4523,17 @@ def stage_forms(trial, phase):
                 o.variables[field][0] = o.variables[field][0] + 2.0
         (run / name).unlink()
         copy_records(run / name, [(source, 0), (source, 0)], change)
+    if case == "RGBOOT":
+        source, start = trial / "init" / plan["init_file"], form_start(trial)
+
+        def earlier(o):  # the bootstrap's fields stay
+            o.variables["xtime"][0] = letters(stamp_of(start - timedelta(days=1)))
+            for field in ("theta", "skintemp", "tslb"):
+                o.variables[field][0] = o.variables[field][0] + 2.0
+            o.variables["fEdge"][:] = o.variables["fEdge"][:] * 0.5
+        (run / plan["init_file"]).unlink()
+        copy_records(run / f"ic.{start - timedelta(days=1):%Y-%m-%d}.nc", [(source, 0)], earlier)
+        copy_records(run / f"ic.{start:%Y-%m-%d}.nc", [(source, 0)])
     if case == "RGSSTPKG":  # an ice cover that would show at once if MPAS read it
         source = trial / SFC_PHASE / plan["sfc"]["file"]
 
@@ -4792,7 +4808,9 @@ def validate_forms(trial):
             with nc.Dataset(path) as data:
                 if set(INVARIANT_FIELDS) & set(data.variables) or not {"u", "rho", "u_init", "skintemp"} <= set(data.variables):
                     raise ValueError(f"{case}: {path.name} has fields of the invariant stream, or not its own")
-    if case == "RGINREC":  # the first history is the start's state: theta is diagnosed anew from theta_m, the record before is 2 K warmer
+    if case == "RGBOOT" and "input file 'ic.2026-10-11.nc'" not in (trial / "forecast" / "log.atmosphere.0000.out").read_text():
+        raise ValueError(f"{case}: the mesh is not from the file of the reference time")
+    if case in ("RGINREC", "RGBOOT"):  # the first history is the start's state: theta is diagnosed anew from theta_m, the record before is 2 K warmer
         with nc.Dataset(trial / "init" / plan["init_file"]) as a, nc.Dataset(sorted((trial / "forecast").glob("history.*.nc"))[0]) as b:
             if float(np.abs(np.ma.getdata(a["theta"][0]) - np.ma.getdata(b["theta"][0])).max()) > 0.1:
                 raise ValueError(f"{case}: the first history does not hold the second record's theta")
