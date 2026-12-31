@@ -2746,6 +2746,15 @@ CLOCK_SPELLINGS = {"RGDATE": ("%Y-%m-%d", "{0.year}-{0.month}-{0.day}_{0.hour}:{
 FORM_CASES["MWPER"], FORM_HISTORY["MWPER"], CASES["MWPER"] = ("MW", 10, None), 2, CASES["MW"]
 PLANE_GEOMETRY = ("edgeNormalVectors", "coeffs_reconstruct", "deformation_coef_c2", "deformation_coef_s2", "deformation_coef_cs", "deformation_coef_c",
                   "deformation_coef_s", "uReconstructX", "uReconstructY", "uReconstructZ")
+# RGINVAR: the init file in two, the fields of the stream `invariant` (Registry.xml:506-598) and the others; the checkpoint has the others alone. Not run yet
+FORM_CASES["RGINVAR"], CASES["RGINVAR"] = ("RGR", 12, (6, 12)), CASES["RGR"]
+INVARIANT_FIELDS = (
+    "latCell lonCell xCell yCell zCell indexToCellID latEdge lonEdge xEdge yEdge zEdge indexToEdgeID latVertex lonVertex xVertex yVertex zVertex "
+    "indexToVertexID cellsOnEdge nEdgesOnCell nEdgesOnEdge edgesOnCell edgesOnEdge weightsOnEdge dvEdge dcEdge angleEdge areaCell areaTriangle "
+    "edgeNormalVectors localVerticalUnitVectors cellTangentPlane cellsOnCell verticesOnCell verticesOnEdge edgesOnVertex cellsOnVertex "
+    "kiteAreasOnVertex fEdge fVertex meshDensity nominalMinDc bdyMaskCell bdyMaskEdge bdyMaskVertex cf1 cf2 cf3 zgrid rdzw dzu rdzu fzm fzp zxu "
+    "zz zb zb3 dss deriv_two coeffs_reconstruct isltyp ivgtyp mminlu isice_lu iswater_lu landmask shdmin shdmax snoalb albedo12m greenfrac var2d "
+    "con oa1 oa2 oa3 oa4 ol1 ol2 ol3 ol4 soilcomp soilcl1 soilcl2 soilcl3 soilcl4").split()
 SURFACE_PACKAGES = {None: "bl_ysu_in", "sst": "mp_wsm6_in", "xice": "mp_thompson_in"}  # of the stream (None) and of its fields; the last is off
 UGWP_TEMPLATES = {"ugwp_oro_data_in": "ugwp_oro.$Y.nc", "ugwp_ngw_in": "ugwp_limb.$Y.nc"}
 
@@ -4327,6 +4336,9 @@ def prepare_forms(case, trial):
                 surface.remove(listed)
             for name in ("sst", "xice"):
                 ET.SubElement(surface, "var", name=name, packages=SURFACE_PACKAGES[name])
+        if case == "RGINVAR":
+            root.insert(0, ET.Element("immutable_stream", name="invariant", type="input", filename_template="invariant.nc", filename_interval="none",
+                                      input_interval="initial_only"))
         if case == "RGNGWTOK":
             for name, new in UGWP_TEMPLATES.items():
                 stream(root, name).set("filename_template", new)
@@ -4370,8 +4382,9 @@ def prepare_forms(case, trial):
     (trial / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
 
 
-def copy_records(out, wanted, change=None, single=()):
-    """`out`, a CDF-5 file with the records `wanted` = [(path, index)] of files with one layout, the variables `single` in single precision.
+def copy_records(out, wanted, change=None, single=(), only=lambda name: True):
+    """`out`, a CDF-5 file with the records `wanted` = [(path, index)] of files with one layout, the variables `single` in single precision,
+    of the variables those that only(name) takes.
     change(data) works on the open result."""
     import netCDF4 as nc
 
@@ -4388,8 +4401,12 @@ def copy_records(out, wanted, change=None, single=()):
                     for name, dim in a.dimensions.items():
                         o.createDimension(name, None if dim.isunlimited() else len(dim))
                     for name, v in a.variables.items():
+                        if not only(name):
+                            continue
                         o.createVariable(name, "f4" if name in single else v.dtype, v.dimensions).setncatts({x: v.getncattr(x) for x in v.ncattrs()})
                 for name, v in a.variables.items():
+                    if not only(name):
+                        continue
                     if "Time" in v.dimensions:
                         o.variables[name][n] = v[index]
                     elif n == 0:
@@ -4485,6 +4502,12 @@ def stage_forms(trial, phase):
             o.variables["xice"][:] = 1.0 - o.variables["xice"][:]
         (run / source.name).unlink()
         copy_records(run / source.name, [(source, n) for n in range(len(records(source)))], change)
+    if case == "RGINVAR":
+        source, name = trial / "init" / plan["init_file"], plan["init_file"]
+        copy_records(run / "invariant.nc", [(source, 0)], only=lambda v: v in INVARIANT_FIELDS)
+        (run / name).unlink(missing_ok=True)
+        if phase != RESTART_PHASE:
+            copy_records(run / name, [(source, 0)], only=lambda v: v not in INVARIANT_FIELDS)
     if case == "RGNGWTOK":  # the files of the start's year, and beside them the year before with half of every value
         year = form_start(trial).year
         for name, old in (("ugwp_oro_data_in", plan["ugwp"]["oro_file"]), ("ugwp_ngw_in", plan["ugwp"]["ngw_file"])):
@@ -4722,6 +4745,11 @@ def validate_forms(trial):
         found = sorted(p.name for p in (trial / "forecast").glob("*.snd"))
         if found != wanted:
             raise ValueError(f"{case}: soundings {found}")
+    if case == "RGINVAR":
+        for path in sorted((trial / "forecast").glob("restart.*.nc")):
+            with nc.Dataset(path) as data:
+                if set(INVARIANT_FIELDS) & set(data.variables) or not {"u", "rho", "u_init", "skintemp"} <= set(data.variables):
+                    raise ValueError(f"{case}: {path.name} has fields of the invariant stream, or not its own")
     if case == "RGINREC":  # the first history is the start's state: theta is diagnosed anew from theta_m, the record before is 2 K warmer
         with nc.Dataset(trial / "init" / plan["init_file"]) as a, nc.Dataset(sorted((trial / "forecast").glob("history.*.nc"))[0]) as b:
             if float(np.abs(np.ma.getdata(a["theta"][0]) - np.ma.getdata(b["theta"][0])).max()) > 0.1:

@@ -577,6 +577,23 @@ class Scripts(unittest.TestCase):
         with nc.Dataset(trial / "init" / "o.nc") as whole, nc.Dataset(trial / "forecast" / "ugwp_oro.2026.nc") as now, nc.Dataset(trial / "forecast" / "ugwp_oro.2025.nc") as old:
             self.assertEqual(whole["theta"][:].tobytes(), now["theta"][:].tobytes())
             self.assertEqual((whole["theta"][:] * 0.5).tobytes(), old["theta"][:].tobytes())
+        # the init file in two
+        trial = self.path / "RGINVAR"
+        for phase in ("init", "forecast", "restart", "package"):
+            (trial / phase).mkdir(parents=True)
+        write(trial / "init" / "i.nc", moments[:1], ("theta", "zgrid", "landmask"))
+        (trial / "forecast" / "i.nc").symlink_to("../init/i.nc")
+        (trial / "package" / "namelist.atmosphere").write_text("config_start_time = '2026-10-12_00:00:00'\n")
+        (trial / "plan.json").write_text(json.dumps({"case": "RGINVAR", "init_file": "i.nc"}))
+        for phase in ("forecast", "restart"):
+            cases.stage_forms(trial, phase)
+            with nc.Dataset(trial / phase / "invariant.nc") as mesh:
+                self.assertEqual(set(mesh.variables), {"zgrid", "landmask"})
+        with nc.Dataset(trial / "init" / "i.nc") as whole, nc.Dataset(trial / "forecast" / "i.nc") as state:
+            self.assertEqual(set(state.variables), set(whole.variables) - {"zgrid", "landmask"})
+            self.assertEqual(state["theta"][:].tobytes(), whole["theta"][:].tobytes())
+        self.assertFalse((trial / "restart" / "i.nc").exists())
+        self.assertEqual((len(cases.INVARIANT_FIELDS), cases.INVARIANT_FIELDS[0], cases.INVARIANT_FIELDS[-1]), (87, "latCell", "soilcl4"))
         trial = self.path / "RGFLT1"
         for phase in ("init", "forecast"):
             (trial / phase).mkdir(parents=True)
