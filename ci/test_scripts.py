@@ -2826,7 +2826,7 @@ exec {shutil.which('rm')} "$@"
             self.assertRegex(inputs, rf"[ |]{case}[|)]")
             (_, dt, first), (long, _) = cases.RESTART_STEPS[base], cases.LONG_CASES[base]
             self.assertEqual((long, cases.FORECAST_RESTART_SECONDS[base] + cases.RESTART_CASES[base][0]), (12 * dt, 12 * dt), case)
-            self.assertEqual(cases.PARALLEL_CASES[case], (base, 4))
+            self.assertEqual(cases.PARALLEL_CASES[case], (base, before if before > 1 else after))
             self.assertEqual(first, 5 if "R5P" in case else 6)
             self.assertTrue(before != after or file, case)
             if file:

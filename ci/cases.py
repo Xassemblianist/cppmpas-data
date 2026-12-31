@@ -2645,10 +2645,12 @@ for _case, (_base, _dt, _first) in RESTART_STEPS.items():
     INTERVAL_CASES[_case] = (*INTERVAL_CASES.get(_base, ()), ("config_dt", f"{_dt}.0"))
     LONG_CASES[_case], FORECAST_RESTART_SECONDS[_case], RESTART_CASES[_case] = (12 * _dt,) * 2, _first * _dt, ((12 - _first) * _dt,) * 3
 RESTART_BLOCKS = {  # case: its one-rank case, the ranks before the checkpoint and after it, a file with the blocks of the restart run or None for rg_partition's
-    "RGR5P14": ("RGR5", 1, 4, None), "RGCPR5P42": ("RGCPR5", 4, 2, None), "RGMETP4": ("RGR6D3", 4, 4, "x1.10242.graph.info.part.4"),
+    "RGR5P14": ("RGR5", 1, 4, None), "RGR5P12": ("RGR5", 1, 2, None), "RGR5P21": ("RGR5", 2, 1, None), "RGR5P41": ("RGR5", 4, 1, None),
+    "RGR5P42": ("RGR5", 4, 2, None), "RGR5P24": ("RGR5", 2, 4, None), "RGCPR5P42": ("RGCPR5", 4, 2, None), "RGMETP4": ("RGR6D3", 4, 4, "x1.10242.graph.info.part.4"),
     "RGCPMETP4": ("RGCPR6D11", 4, 4, "x1.10242.graph.info.part.4")}
 for _case, (_base, _before, _after, _) in RESTART_BLOCKS.items():
-    PARALLEL_CASES[_case], CASES[_case] = (_base, max(_before, _after)), CASES[_base]
+    # plan.json's mpi_ranks and partition_file: the forecast's, or the restart run's if the forecast is on one rank
+    PARALLEL_CASES[_case], CASES[_case] = (_base, _before if _before > 1 else _after), CASES[_base]
 # Two forms of ci/rgsio: a checkpoint with a field that no active package has, and an output file with the name of MPAS's restart_timestamp
 FORM_CASES.update({"RGRAUX": ("RGR", 12, (6, 12)), "RGSTRSTAMP": ("RGR", 12, None)})
 CASES.update({case: CASES["RGR"] for case in ("RGRAUX", "RGSTRSTAMP")})
@@ -3766,7 +3768,7 @@ def prepare_phases(case, downloads, build, trial):
     if sorted(set(blocks)) != list(range(ranks)):
         raise ValueError(f"{partition} does not use exactly the blocks 0..{ranks - 1}")
     _, before, after, file = RESTART_BLOCKS.get(case, (base, ranks, ranks, None))
-    if file or after != ranks:  # the restart run's own blocks
+    if file or after not in (1, ranks):  # the restart run's own blocks; one rank reads none
         again = f"{partition}.{RESTART_PHASE}" if after == ranks else flat_name(f"{prefix}{after}")
         if file:
             shutil.copyfile(CI_DIR / "rgranks" / file, package / again)
