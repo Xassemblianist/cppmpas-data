@@ -2508,7 +2508,7 @@ exec {shutil.which('rm')} "$@"
         """ci/rgone: the options of &damping are in that group, once and in every run of the case; the others in &nhyd_model."""
         inputs = (CI / "inputs.sh").read_text()
         base = (CI / "rg" / "namelist.atmosphere").read_text()
-        for case in (*cases.DAMPING_CASES, "RGPDF", "MWRK3", "SCRK3", "RGLRK3", "SCMPT", "SCBUK", "SCTKESP"):
+        for case in (*cases.DAMPING_CASES, "RGPDF", "MWRK3", "SCRK3", "RGLRK3", "SCMPT", "SCBUK", "SCTKESP", "RGLESV"):
             self.assertRegex(inputs, rf"[ |]{case}[|)]")
             self.assertIn(case, cases.CASES)
             self.assertNotIn(case, cases.PARTITION_DIR_CASES)
@@ -2529,6 +2529,7 @@ exec {shutil.which('rm')} "$@"
                          [t["RGDYL"] for t in (cases.LBC_CASES, cases.LONG_CASES, cases.RESTART_CASES)])
         self.assertEqual([[key for key, *_ in cases.IDEAL_PHYSICS[case]] for case in ("SCMPT", "SCBUK")],
                          [["config_microphysics_top"], ["config_bucket_update", "config_bucket_rainnc"]])
+        self.assertEqual(dict(cases.DYN_CASES["RGLESV"]), {"config_les_model": "'3d_smagorinsky'", "config_les_surface": "'varying'", "config_mix_scalars": "true"})
         self.assertEqual(cases.LES_CASES["SCTKESP"], cases.LES_CASES["SCTKE"])
         self.assertEqual({key: value for key, value, _ in cases.IDEAL_PHYSICS["SCTKESP"]}, {"config_split_dynamics_transport": "true", "config_dynamics_split_steps": "3"})
 

@@ -2371,6 +2371,9 @@ IDEAL_PHYSICS = {
     "SCMPT": (("config_microphysics_top", "8000.0", "config_microp_scheme"),),
     "SCBUK": (("config_bucket_update", "'00:05:00'", None), ("config_bucket_rainnc", "0.1", "config_bucket_update")),
 }
+# RGLESV: RGN with the 3-d Smagorinsky model, which mixes the scalars too and takes the surface layer's fluxes; not run yet
+same_set_up("RGLESV", "RGN")
+DYN_CASES["RGLESV"] = (("config_les_model", "'3d_smagorinsky'"), ("config_les_surface", "'varying'"), ("config_mix_scalars", "true"))
 # SCTKESP: SCTKE with three dynamics steps to one of the transport; not run yet
 same_set_up("SCTKESP", "SCTKE")
 LES_CASES["SCTKESP"] = LES_CASES["SCTKE"]
