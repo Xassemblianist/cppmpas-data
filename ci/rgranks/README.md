@@ -20,6 +20,16 @@ Definitions: `RESTART_STEPS` and `RESTART_BLOCKS` in `ci/cases.py`. Only RGR5P14
 | RGMETP4 | `mesoscale_reference` | 180 | 6 | 4 | 4, METIS's blocks |
 | RGCPMETP4 | `convection_permitting` | 660 | 6 | 4 | 4, METIS's blocks |
 
+The option sets that have a reference on 4 ranks (`RESTART_SETS`), each at the `config_dt` of its own namelist, from 1 rank to 4 (`P14`) and from 4 to 1 (`P41`). None has run.
+
+| Cases | config_dt, s | Steps | Checkpoint after step |
+| --- | --- | --- | --- |
+| RGKFR6, RGNMPR6, RGCFTR6, RGSFCR6, RGTDKR6, RGTHAR6, RGTHAGR6, RGRER6, RGOVR6, RGOFFR6, RGCPOVR6, RGCPOFFR6 | 720 | 12 | 6 |
+| RGCAMR5, RGOMLR5, RGIAUR5, RGCPRER5 | 600 | 12 | 5 |
+| RGSSTR30, RGCPSSTR30 | 720 | 36 | 30 (06:00): the restart run reads the surface stream's second record |
+
+RGKFR6's forecast also writes `nca` every hour, and the job fails without active convection. RGIAUR5 lies inside the 6 h window of the increments, checkpoint included.
+
 The blocks are sectors of longitude (`rg_partition`) where the table does not say METIS. Step 5 of 600 s is between two calls of the radiation (every 30 minutes). A run that starts again counts its alarms from the checkpoint, so
 its end is not the forecast's: `continuity.txt` records the differences.
 

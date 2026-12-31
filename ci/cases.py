@@ -2392,7 +2392,7 @@ NEW_STEPS = {
     "RGCPTHAS90": ("RGCPTHA", 90), "RGCPTHADT2": ("RGCPTHA", 120), "RGCPTHAS135": ("RGCPTHA", 135), "RGCPTHADT5": ("RGCPTHA", 300), "RGCPTHAD315": ("RGCPTHA", 315),
     "RGCPTHAD585": ("RGCPTHA", 585), "RGCPTHADT15": ("RGCPTHA", 900),
     # between two references of the same set-up (ci/rgbetween/README.md)
-    "RGCPD15": ("RGCPN", 900), "RGSSTD11": ("RGSST", 660), "RG120D10": ("RG120", 600), "RGCP480S130": ("RGCP480", 130)}
+    "RGCPD15": ("RGCPN", 900), "RGSSTD11": ("RGSST", 660), "RGCP480S130": ("RGCP480", 130)}
 STEP_LENGTH = {_dt: max(12, -(-1800 // _dt) + 2) for _, _dt in NEW_STEPS.values()}
 STEP_LENGTH.update({120: 18, 135: 18})  # RGCPTHADT2, RGCPTHAS135
 for _case, (_base, _dt) in NEW_STEPS.items():
@@ -2412,7 +2412,6 @@ SWAP_GIB.update({"RG120DT20": 16, "RGCP120DT20": 16})
 STEP_LENGTH_KF = 21
 LONG_CASES["RGKFDT3"], FORECAST_RESTART_SECONDS["RGKFDT3"] = (STEP_LENGTH_KF * 180,) * 2, STEP_LENGTH_KF * 180
 NCA_CASES["RGKFDT3"] = 1800
-SWAP_GIB["RG120D10"] = 16
 # RGSSTD11: past the surface stream's second read, in the first step that starts at or after 06:00 (the 34th)
 SFC_CASES["RGSSTD11"] = (21600, SFC_CASES["RGSST"][1][:2])  # 00 and 06 UTC
 LONG_CASES["RGSSTD11"], FORECAST_RESTART_SECONDS["RGSSTD11"] = (36 * 660,) * 2, 36 * 660
@@ -2423,7 +2422,14 @@ WARM_CASES += ("RGCP480S130",)
 # Those of them whose settings also have to start again: steps 0-10, a forecast with a checkpoint, and the restart run from it to the forecast's end.
 # <case>: the base, config_dt, the forecast's steps, the step of the checkpoint, which lies between two calls of the radiation (every 30 minutes)
 BETWEEN_STEPS = {"RGD12": ("RGN", 720, 12, 6), "RGCPD12": ("RGCPN", 720, 12, 6), "RGCPTHAD12": ("RGCPTHA", 720, 12, 6), "RGCPTHAD30": ("RGCPTHA", 30, 62, 31),
-                 "RGKFD15": ("RGKF", 900, 12, 5), "RG480S600": ("RG480", 600, 12, 5), "RGCP480S600": ("RGCP480", 600, 12, 5)}
+                 "RGKFD15": ("RGKF", 900, 12, 5), "RG480S600": ("RG480", 600, 12, 5), "RGCP480S600": ("RGCP480", 600, 12, 5),
+                 "RG120D10": ("RG120", 600, 12, 5)}
+# More steps that ordinary runs take on these meshes. At 1800 s every step calls the radiation. 120 s takes 18 steps, for a call before the checkpoint and one after it
+USUAL_STEPS = {"RGD15": ("RGN", 900, 12, 5), "RGCPD15R": ("RGCPN", 900, 12, 5), "RGD30": ("RGN", 1800, 12, 5), "RGCPD30": ("RGCPN", 1800, 12, 5),
+               **{f"{base}D{name}": (base, dt, 12, first) for base in ("RG480", "RGCP480") for name, dt, first in (("12", 720, 6), ("15", 900, 5), ("40", 2400, 5))},
+               "RGCP120D10": ("RGCP120", 600, 12, 5), **{f"{base}D{name}": (base, dt, 12, first) for base in ("RG120", "RGCP120") for name, dt, first in (("6", 360, 7), ("15", 900, 5))},
+               **{f"{base}{name}": (base, dt, steps, first) for base in ("RGV48R", "RGCPV48") for name, dt, steps, first in (("S120", 120, 18, 10), ("S180", 180, 12, 7))}}
+BETWEEN_STEPS.update(USUAL_STEPS)
 for _case, (_base, _dt, _steps, _first) in BETWEEN_STEPS.items():
     if _case in CASES:
         raise ValueError(f"{_case} is already a case")
@@ -2436,6 +2442,8 @@ for _case, (_base, _dt, _steps, _first) in BETWEEN_STEPS.items():
     else:
         INTERVAL_CASES[_case] = (*INTERVAL_CASES.get(_base, ()), ("config_dt", f"{_dt}.0"))
 NCA_CASES["RGKFD15"] = 1800
+SWAP_GIB.update({case: 16 for case, (base, *_) in BETWEEN_STEPS.items() if base in ("RG120", "RGCP120")})
+STATIC_CASES += tuple(case for case, (base, *_) in BETWEEN_STEPS.items() if base in STATIC_CASES)
 
 # ---- Rank counts and blocks between the references' (ci/rgbetween/README.md); none has run ---------------------------------
 # <case>: the one-rank case whose runs it repeats, and the owned cells of each rank. Smallest and largest block lie within those of the references on
@@ -2674,14 +2682,35 @@ DISK_GIB["RGPOM60"] = 40
 # ---- Restart runs on other blocks than the forecast (ci/rgranks/README.md); none has run ---------------------
 # case: the case whose set-up it takes, config_dt in s, the step of the checkpoint; 12 steps, the restart run from the checkpoint to their end
 RESTART_STEPS = {"RGR5": ("RGN", 600, 5), "RGCPR5": ("RGCPN", 600, 5), "RGR6D3": ("RGN", 180, 6), "RGCPR6D11": ("RGCPN", 660, 6),
-                 "RGLR5": ("RGL", 720, 5)}
+                 "RGLR5": ("RGL", 720, 5),
+                 **{f"{_base}S{_dt}": (_base, _dt, _first) for _base in ("RGL", "RGCPL") for _dt, _first in ((600, 5), (360, 7))}}
+# The option sets that run on 4 ranks, each at its own config_dt. The checkpoint lies between two calls of the radiation, or for the SST updates at 06:00,
+# where the restart run reads the surface stream's second record
+RESTART_SETS = ("RGKF", "RGNMP", "RGCFT", "RGSFC", "RGTDK", "RGTHA", "RGTHAG", "RGCAM", "RGOML", "RGIAU", "RGRE", "RGSST", "RGOV", "RGOFF",
+                "RGCPRE", "RGCPSST", "RGCPOV", "RGCPOFF")
+SETS_600 = ("RGCAM", "RGOML", "RGIAU", "RGCPRE")  # ci/rg's namelist; the others have MPAS's generated 720 s
+RESTART_LENGTH = {f"{_base}R30": 36 for _base in RESTART_SETS if _base in SFC_CASES}  # steps of the forecast; the others 12
+RESTART_STEPS.update({f"{_base}R{_first}": (_base, _dt, _first) for _base in RESTART_SETS
+                      for _dt, _first in [(600, 5) if _base in SETS_600 else (720, 30 if _base in SFC_CASES else 6)]})
 for _case, (_base, _dt, _first) in RESTART_STEPS.items():
     if _case in CASES:
         raise ValueError(f"{_case} is already a case")
     same_set_up(_case, _base)
     INTERVAL_CASES[_case] = (*INTERVAL_CASES.get(_base, ()), ("config_dt", f"{_dt}.0"))
-    LONG_CASES[_case], FORECAST_RESTART_SECONDS[_case], RESTART_CASES[_case] = (12 * _dt,) * 2, _first * _dt, ((12 - _first) * _dt,) * 3
-LBC_CASES["RGLR5"], LBC_SIX_HOURS = (21600, LBC_CASES["RGL"][1][:2]), (*LBC_SIX_HOURS, "RGLR5")
+    _steps = RESTART_LENGTH.get(_case, 12)
+    LONG_CASES[_case], FORECAST_RESTART_SECONDS[_case], RESTART_CASES[_case] = (_steps * _dt,) * 2, _first * _dt, ((_steps - _first) * _dt,) * 3
+    for _table in (CAM_CASES, IAU_CASES):
+        if _base in _table:
+            _table[_case] = _table[_base]
+    if _base in SFC_CASES:
+        SFC_CASES[_case] = (21600, SFC_CASES[_base][1][:2])  # 00 and 06 UTC
+    if _base in OML_CASES:
+        OML_CASES += (_case,)
+    if _base in GOCART_CASES:
+        GOCART_CASES += (_case,)
+    if _base in LBC_CASES:
+        LBC_CASES[_case], LBC_SIX_HOURS = (21600, LBC_CASES[_base][1][:2]), (*LBC_SIX_HOURS, _case)
+NCA_CASES["RGKFR6"] = 3600
 RESTART_BLOCKS = {  # case: its one-rank case, the ranks before the checkpoint and after it, a file with the blocks of the restart run or None for rg_partition's
     "RGR5P14": ("RGR5", 1, 4, None), "RGR5P12": ("RGR5", 1, 2, None), "RGR5P21": ("RGR5", 2, 1, None), "RGR5P41": ("RGR5", 4, 1, None),
     "RGR5P42": ("RGR5", 4, 2, None), "RGR5P24": ("RGR5", 2, 4, None), "RGCPR5P42": ("RGCPR5", 4, 2, None), "RGMETP4": ("RGR6D3", 4, 4, "x1.10242.graph.info.part.4"),
@@ -2689,7 +2718,8 @@ RESTART_BLOCKS = {  # case: its one-rank case, the ranks before the checkpoint a
     "RGCPR5P14": ("RGCPR5", 1, 4, None), "RGCPR5P41": ("RGCPR5", 4, 1, None), "RGLR5P14": ("RGLR5", 1, 4, None), "RGLR5P41": ("RGLR5", 4, 1, None),
     # METIS's blocks with single cells moved, so that their sizes have the remainders by 4 of rg_partition's
     "RGBLKP4": ("RGR5", 4, 4, "x1.10242.graph.info.part.4.moved"), "RGCPBLKP4": ("RGCPR5", 4, 4, "x1.10242.graph.info.part.4.moved"),
-    "RGBLKP2": ("RGR5", 2, 2, "x1.10242.graph.info.part.2.moved"), "RGLRBLKP4": ("RGLR5", 4, 4, "rgl.graph.info.part.4.moved")}
+    "RGBLKP2": ("RGR5", 2, 2, "x1.10242.graph.info.part.2.moved"), "RGLRBLKP4": ("RGLR5", 4, 4, "rgl.graph.info.part.4.moved"),
+    **{f"{case}P{before}{after}": (case, before, after, None) for case, (base, *_) in RESTART_STEPS.items() if base in RESTART_SETS for before, after in ((1, 4), (4, 1))}}
 for _case, (_base, _before, _after, _) in RESTART_BLOCKS.items():
     # plan.json's mpi_ranks and partition_file: the forecast's, or the restart run's if the forecast is on one rank
     PARALLEL_CASES[_case], CASES[_case] = (_base, _before if _before > 1 else _after), CASES[_base]
@@ -2963,7 +2993,7 @@ def configure_rg(case, downloads, package):
             if text.count(SURFACE_INPUT[0]) != 1:
                 raise ValueError(f"{case}: expected the 'surface' stream's {SURFACE_INPUT[0]} once")
             path.write_text(text.replace(*SURFACE_INPUT))
-    if case in OFF_CASES or (case in (*SET_FORMS, *NEW_STEPS) and case in SFC_CASES):
+    if case in OFF_CASES or (case in (*SET_FORMS, *NEW_STEPS, *RESTART_STEPS) and case in SFC_CASES):
         stage_off_mesh(case, package)
     if case in SWITCH_CASES:
         path = package / "namelist.atmosphere"

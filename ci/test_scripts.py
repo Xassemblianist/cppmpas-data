@@ -2141,9 +2141,9 @@ exec {shutil.which('rm')} "$@"
             self.assertNotIn(case, cases.NEW_STEPS)
             self.assertEqual(cases.LONG_CASES[case], (steps * dt,) * 2, case)
             self.assertEqual((cases.FORECAST_RESTART_SECONDS[case], cases.RESTART_CASES[case]), (first * dt, ((steps - first) * dt,) * 3), case)
-            self.assertTrue(first * dt % 1800, case)
+            self.assertTrue(first * dt % 1800 or not dt % 1800, case)
             self.assertGreaterEqual(steps * dt, 1800 + dt, case)
-            for table in ("CP_CASES", "THOMPSON_CASES", "RG_CASES", "NO_STEPS_CASES"):
+            for table in ("CP_CASES", "THOMPSON_CASES", "RG_CASES", "NO_STEPS_CASES", "STATIC_CASES"):
                 self.assertEqual(case in getattr(cases, table), base in getattr(cases, table), (case, table))
             for table in ("OPTION_CASES", "RG_PACKAGES", "CASES"):
                 self.assertEqual(getattr(cases, table).get(case), getattr(cases, table).get(base), (case, table))
@@ -3002,9 +3002,11 @@ exec {shutil.which('rm')} "$@"
         for case, (base, before, after, file) in cases.RESTART_BLOCKS.items():
             self.assertRegex(inputs, rf"[ |]{case}[|)]")
             (_, dt, first), (long, _) = cases.RESTART_STEPS[base], cases.LONG_CASES[base]
-            self.assertEqual((long, cases.FORECAST_RESTART_SECONDS[base] + cases.RESTART_CASES[base][0]), (12 * dt, 12 * dt), case)
+            steps = 36 if "SST" in case else 12
+            self.assertEqual((long, cases.FORECAST_RESTART_SECONDS[base] + cases.RESTART_CASES[base][0]), (steps * dt, steps * dt), case)
             self.assertEqual(cases.PARALLEL_CASES[case], (base, before if before > 1 else after))
-            self.assertEqual(first, 6 if "MET" in case else 5)
+            self.assertEqual(first, 30 if "SST" in case else 6 if "MET" in case or (dt == 720 and "RGL" not in case) else 5, case)
+            self.assertEqual(bool(first * dt % 1800), "SST" not in case and base != "RGLR5", case)
             self.assertTrue(before != after or file, case)
             if file:
                 blocks = (CI / "rgranks" / file).read_text().split()
@@ -3012,6 +3014,22 @@ exec {shutil.which('rm')} "$@"
                 self.assertEqual((len(blocks), sorted(set(blocks))), (cells, [str(n) for n in range(after)]))
                 if file.endswith(".moved"):  # the remainders by 4 of rg_partition's blocks
                     self.assertEqual({blocks.count(str(n)) % 4 for n in range(after)}, {(cells + r) // after % 4 for r in (0, after - 1)}, case)
+        sets = [case for case, row in cases.RESTART_BLOCKS.items() if cases.RESTART_STEPS[row[0]][0] in cases.RESTART_SETS]
+        self.assertEqual((len(sets), len(cases.RESTART_SETS)), (36, 18))
+        for case in sets:
+            base = cases.RESTART_BLOCKS[case][0]
+            own, dt, _ = cases.RESTART_STEPS[base]
+            package = (CI / cases.RG_PACKAGES[own][0] / "namelist.atmosphere").read_text()
+            self.assertEqual(float(cases.nml_value(package, "config_dt")), dt, case)  # the set's own step
+            self.assertEqual(cases.PARALLEL_CASES[own + "P4"], (own, 4))
+            for table in ("CAM_CASES", "IAU_CASES", "OML_CASES", "GOCART_CASES", "SFC_CASES", "CP_CASES", "THOMPSON_CASES", "OPTION_CASES", "SURFACE_CASES", "SWITCH_CASES",
+                          "CADENCE_CASES", "NOAHMP_CASES", "MYNN_CASES", "DYN_CASES", "UGWP_CASES", "SOUNDING_CASES"):
+                self.assertEqual(base in getattr(cases, table), own in getattr(cases, table), (case, table))
+        self.assertEqual(cases.NCA_CASES["RGKFR6"], 3600)
+        for case in ("RGLS600", "RGLS360", "RGCPLS600", "RGCPLS360"):
+            _, dt, first = cases.RESTART_STEPS[case]
+            self.assertTrue(first * dt % 1800 and case in cases.LBC_SIX_HOURS and len(cases.LBC_CASES[case][1]) == 2, case)
+            self.assertEqual(case in cases.CP_CASES, "CP" in case)
         for phase in ("package", "forecast", cases.RESTART_PHASE):
             (self.path / phase).mkdir()
         for name in ("g.graph.info.part.4", "g.graph.info.part.2"):

@@ -11,7 +11,6 @@ Form as in `ci/rgstep/README.md`: one forecast without a restart, 12 steps unles
 | --- | --- | --- | --- | --- |
 | RGCPD15 | RGCPN | 900 | 12 | 600 and 1200 |
 | RGSSTD11 | RGSST | 660 | 36 | 595 and 720; the surface file has 00 and 06 UTC, and the second is read in the 34th step, the first that starts at or after 06:00 |
-| RG120D10 | RG120 | 600 | 12 | 480 and 720 |
 | RGCP480S130 | RGCP480 | 130 | 60 | the Thompson scheme's branch `dt > 120` (`module_mp_thompson.F:2558`) on x1.2562: steps of 121 to 134 s alone have one call longer than 120 s. The state of every step stays, and the job fails if the branch had no cell to work in (`WARM_CASES`) |
 
 With a restart: steps 0-10, a forecast with a checkpoint, and the restart run from it to the forecast's end. The checkpoint lies between two calls of the radiation.
@@ -23,6 +22,24 @@ With a restart: steps 0-10, a forecast with a checkpoint, and the restart run fr
 | RGCPTHAD30 | RGCPTHA | 30 | 62 | 31 | 15 and 60 |
 | RGKFD15 | RGKF | 900 | 12 | 5 | 720 and 1200; `nca` every 30 minutes, and the job fails without active convection |
 | RG480S600, RGCP480S600 | RG480, RGCP480 | 600 | 12 | 5 | 15 and 1200 |
+| RG120D10 | RG120 | 600 | 12 | 5 | 480 and 720 |
+
+Other steps that ordinary runs take (`USUAL_STEPS`), in the same form. None has run.
+
+| Case | Base | `config_dt` (s) | Steps | Checkpoint after step |
+| --- | --- | --- | --- | --- |
+| RGD15, RGCPD15R | RGN, RGCPN | 900 | 12 | 5 |
+| RGD30, RGCPD30 | RGN, RGCPN | 1800 | 12 | 5; every step calls the radiation |
+| RG480D12, RGCP480D12 | RG480, RGCP480 | 720 | 12 | 6 |
+| RG480D15, RGCP480D15 | RG480, RGCP480 | 900 | 12 | 5 |
+| RG480D40, RGCP480D40 | RG480, RGCP480 | 2400 | 12 | 5 |
+| RG120D6, RGCP120D6 | RG120, RGCP120 | 360 | 12 | 7 |
+| RGCP120D10 | RGCP120 | 600 | 12 | 5 |
+| RG120D15, RGCP120D15 | RG120, RGCP120 | 900 | 12 | 5 |
+| RGV48RS120, RGCPV48S120 | RGV48R, RGCPV48 | 120 | 18 | 10 |
+| RGV48RS180, RGCPV48S180 | RGV48R, RGCPV48 | 180 | 12 | 7 |
+
+On the limited area (`RESTART_STEPS`): RGLS600 and RGCPLS600 with 600 s, checkpoint after step 5; RGLS360 and RGCPLS360 with 360 s, after step 7; 12 steps, the boundaries of 00 and 06 UTC.
 
 ## Ranks and blocks
 
