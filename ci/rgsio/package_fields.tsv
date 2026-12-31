@@ -1,0 +1,205 @@
+# The fields of the restart stream that a package switches on, and those members of scalars: name, type, dimensions as in the file, packages.
+# From the pinned Registry.xml and physics/Registry_noahmp.xml.
+soilcomp	real	nCells nSoilComps	sf_noahmp_in
+soilcl1	real	nCells	sf_noahmp_in
+soilcl2	real	nCells	sf_noahmp_in
+soilcl3	real	nCells	sf_noahmp_in
+soilcl4	real	nCells	sf_noahmp_in
+rainprod	real	Time nCells nVertLevels	mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+evapprod	real	Time nCells nVertLevels	mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+re_cloud	real	Time nCells nVertLevels	mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+re_ice	real	Time nCells nVertLevels	mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+re_snow	real	Time nCells nVertLevels	mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+nwfa2d	real	Time nCells	mp_thompson_aers_in
+nifa2d	real	Time nCells	mp_thompson_aers_in
+nt_c	real	nCells	mp_thompson_in;mp_thompson_aers_in
+mu_c	real	nCells	mp_thompson_in;mp_thompson_aers_in
+refl10cm_max	real	Time nCells	mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+i_rainnc	integer	Time nCells	mp_kessler_in;mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+rainncv	real	Time nCells	mp_kessler_in;mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+rainnc	real	Time nCells	mp_kessler_in;mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+snowncv	real	Time nCells	mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+snownc	real	Time nCells	mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+graupelncv	real	Time nCells	mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+graupelnc	real	Time nCells	mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+i_rainc	integer	Time nCells	cu_grell_freitas_in;cu_kain_fritsch_in;cu_ntiedtke_in
+cuprec	real	Time nCells	cu_grell_freitas_in;cu_kain_fritsch_in;cu_ntiedtke_in
+rainc	real	Time nCells	cu_grell_freitas_in;cu_kain_fritsch_in;cu_ntiedtke_in
+raincv	real	Time nCells	cu_grell_freitas_in;cu_kain_fritsch_in;cu_ntiedtke_in
+nca	real	Time nCells	cu_kain_fritsch_in
+cubot	real	Time nCells	cu_grell_freitas_in;cu_kain_fritsch_in
+cutop	real	Time nCells	cu_grell_freitas_in;cu_kain_fritsch_in
+w0avg	real	Time nCells nVertLevels	cu_kain_fritsch_in
+qcg	real	Time nCells	sfclayer
+sh3d	real	Time nCells nVertLevels	bl_mynn_in
+sm3d	real	Time nCells nVertLevels	bl_mynn_in
+qke	real	Time nCells nVertLevels	bl_mynn_in
+qke_adv	real	Time nCells nVertLevels	bl_mynn_in
+cov	real	Time nCells nVertLevels	bl_mynn_in
+qsq	real	Time nCells nVertLevels	bl_mynn_in
+tsq	real	Time nCells nVertLevels	bl_mynn_in
+tke_pbl	real	Time nCells nVertLevels	bl_mynn_in
+wstar	real	Time nCells	bl_ysu_in
+delta	real	Time nCells	bl_ysu_in
+el_pbl	real	Time nCells nVertLevels	bl_mynn_in
+edmf_a	real	Time nCells nVertLevels	bl_mynn_in
+edmf_w	real	Time nCells nVertLevels	bl_mynn_in
+edmf_qt	real	Time nCells nVertLevels	bl_mynn_in
+edmf_qc	real	Time nCells nVertLevels	bl_mynn_in
+edmf_thl	real	Time nCells nVertLevels	bl_mynn_in
+edmf_ent	real	Time nCells nVertLevels	bl_mynn_in
+sub_thl	real	Time nCells nVertLevels	bl_mynn_in
+sub_qv	real	Time nCells nVertLevels	bl_mynn_in
+det_thl	real	Time nCells nVertLevels	bl_mynn_in
+det_qv	real	Time nCells nVertLevels	bl_mynn_in
+cldfrac_bl	real	Time nCells nVertLevels	bl_mynn_in
+qc_bl	real	Time nCells nVertLevels	bl_mynn_in
+qi_bl	real	Time nCells nVertLevels	bl_mynn_in
+ch	real	Time nCells	sfclayer
+kpbl	integer	Time nCells	bl_mynn_in;bl_ysu_in
+hpbl	real	Time nCells	bl_mynn_in;bl_ysu_in;sfclayer
+hfx	real	Time nCells	sfclayer
+mavail	real	Time nCells	sfclayer
+mol	real	Time nCells	sfclayer
+qfx	real	Time nCells	sfclayer
+qsfc	real	Time nCells	sfclayer
+ust	real	Time nCells	sfclayer
+ustm	real	Time nCells	sfclayer
+zol	real	Time nCells	sfclayer
+br	real	Time nCells	sfclayer
+cd	real	Time nCells	sfclayer
+cda	real	Time nCells	sfclayer
+chs	real	Time nCells	sfclayer
+chs2	real	Time nCells	sfclayer
+cqs2	real	Time nCells	sfclayer
+ck	real	Time nCells	sfclayer
+cka	real	Time nCells	sfclayer
+cpm	real	Time nCells	sfclayer
+flhc	real	Time nCells	sfclayer
+flqc	real	Time nCells	sfclayer
+gz1oz0	real	Time nCells	sfclayer
+lh	real	Time nCells	sfclayer
+psim	real	Time nCells	sfclayer
+psih	real	Time nCells	sfclayer
+qgh	real	Time nCells	sfclayer
+regime	real	Time nCells	sfclayer
+rmol	real	Time nCells	sfclayer
+wspd	real	Time nCells	sfclayer
+fh	real	Time nCells	sfclayer
+fm	real	Time nCells	sfclayer
+u10	real	Time nCells	sfclayer
+v10	real	Time nCells	sfclayer
+q2	real	Time nCells	sfclayer
+t2m	real	Time nCells	sfclayer
+th2m	real	Time nCells	sfclayer
+k22_shallow	integer	Time nCells	cu_grell_freitas_in
+kbcon_shallow	integer	Time nCells	cu_grell_freitas_in
+ktop_shallow	integer	Time nCells	cu_grell_freitas_in
+ktop_deep	integer	Time nCells	cu_grell_freitas_in
+xmb_total	real	Time nCells	cu_grell_freitas_in
+xmb_shallow	real	Time nCells	cu_grell_freitas_in
+qc_cu	real	Time nCells nVertLevels	cu_grell_freitas_in
+qi_cu	real	Time nCells nVertLevels	cu_grell_freitas_in
+rthmpten	real	Time nCells nVertLevels	mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+rqvmpten	real	Time nCells nVertLevels	mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+rqcmpten	real	Time nCells nVertLevels	mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+rqrmpten	real	Time nCells nVertLevels	mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+rqimpten	real	Time nCells nVertLevels	mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+rqsmpten	real	Time nCells nVertLevels	mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+rqgmpten	real	Time nCells nVertLevels	mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+rncmpten	real	Time nCells nVertLevels	mp_thompson_aers_in
+rnimpten	real	Time nCells nVertLevels	mp_thompson_in;mp_thompson_aers_in
+rnrmpten	real	Time nCells nVertLevels	mp_thompson_in;mp_thompson_aers_in
+rnifampten	real	Time nCells nVertLevels	mp_thompson_aers_in
+rnwfampten	real	Time nCells nVertLevels	mp_thompson_aers_in
+rthcuten	real	Time nCells nVertLevels	cu_grell_freitas_in;cu_kain_fritsch_in;cu_ntiedtke_in
+rqvcuten	real	Time nCells nVertLevels	cu_grell_freitas_in;cu_kain_fritsch_in;cu_ntiedtke_in
+rqccuten	real	Time nCells nVertLevels	cu_grell_freitas_in;cu_kain_fritsch_in;cu_ntiedtke_in
+rqicuten	real	Time nCells nVertLevels	cu_grell_freitas_in;cu_kain_fritsch_in;cu_ntiedtke_in
+rqrcuten	real	Time nCells nVertLevels	cu_kain_fritsch_in
+rqscuten	real	Time nCells nVertLevels	cu_kain_fritsch_in
+rqvdynten	real	Time nCells nVertLevels	cu_grell_freitas_in;cu_ntiedtke_in
+rucuten	real	Time nCells nVertLevels	cu_grell_freitas_in;cu_ntiedtke_in
+rvcuten	real	Time nCells nVertLevels	cu_grell_freitas_in;cu_ntiedtke_in
+rublten	real	Time nCells nVertLevels	bl_mynn_in;bl_ysu_in
+rvblten	real	Time nCells nVertLevels	bl_mynn_in;bl_ysu_in
+rthblten	real	Time nCells nVertLevels	bl_mynn_in;bl_ysu_in
+rqvblten	real	Time nCells nVertLevels	bl_mynn_in;bl_ysu_in
+rqcblten	real	Time nCells nVertLevels	bl_mynn_in;bl_ysu_in
+rqiblten	real	Time nCells nVertLevels	bl_mynn_in;bl_ysu_in
+rqsblten	real	Time nCells nVertLevels	bl_mynn_in
+rncblten	real	Time nCells nVertLevels	bl_mynn_in
+rniblten	real	Time nCells nVertLevels	bl_mynn_in
+rnifablten	real	Time nCells nVertLevels	bl_mynn_in
+rnwfablten	real	Time nCells nVertLevels	bl_mynn_in
+irnumsi	integer	Time nCells	sf_noahmp_in
+irnummi	integer	Time nCells	sf_noahmp_in
+irnumfi	integer	Time nCells	sf_noahmp_in
+isnowxy	integer	Time nCells	sf_noahmp_in
+irwatsi	real	Time nCells	sf_noahmp_in
+irwatmi	real	Time nCells	sf_noahmp_in
+irwatfi	real	Time nCells	sf_noahmp_in
+ireloss	real	Time nCells	sf_noahmp_in
+irsivol	real	Time nCells	sf_noahmp_in
+irmivol	real	Time nCells	sf_noahmp_in
+irfivol	real	Time nCells	sf_noahmp_in
+irrsplh	real	Time nCells	sf_noahmp_in
+irfract	real	Time nCells	sf_noahmp_in
+sifract	real	Time nCells	sf_noahmp_in
+mifract	real	Time nCells	sf_noahmp_in
+fifract	real	Time nCells	sf_noahmp_in
+loctim	real	Time nCells	sf_noahmp_in
+tvxy	real	Time nCells	sf_noahmp_in
+tgxy	real	Time nCells	sf_noahmp_in
+canicexy	real	Time nCells	sf_noahmp_in
+canliqxy	real	Time nCells	sf_noahmp_in
+eahxy	real	Time nCells	sf_noahmp_in
+tahxy	real	Time nCells	sf_noahmp_in
+cmxy	real	Time nCells	sf_noahmp_in
+chxy	real	Time nCells	sf_noahmp_in
+fwetxy	real	Time nCells	sf_noahmp_in
+sneqvoxy	real	Time nCells	sf_noahmp_in
+alboldxy	real	Time nCells	sf_noahmp_in
+qrainxy	real	Time nCells	sf_noahmp_in
+qsnowxy	real	Time nCells	sf_noahmp_in
+wslakexy	real	Time nCells	sf_noahmp_in
+zwtxy	real	Time nCells	sf_noahmp_in
+waxy	real	Time nCells	sf_noahmp_in
+wtxy	real	Time nCells	sf_noahmp_in
+lfmassxy	real	Time nCells	sf_noahmp_in
+rtmassxy	real	Time nCells	sf_noahmp_in
+stmassxy	real	Time nCells	sf_noahmp_in
+woodxy	real	Time nCells	sf_noahmp_in
+grainxy	real	Time nCells	sf_noahmp_in
+gddxy	real	Time nCells	sf_noahmp_in
+stblcpxy	real	Time nCells	sf_noahmp_in
+fastcpxy	real	Time nCells	sf_noahmp_in
+xsaixy	real	Time nCells	sf_noahmp_in
+taussxy	real	Time nCells	sf_noahmp_in
+deeprechxy	real	Time nCells	sf_noahmp_in
+rechxy	real	Time nCells	sf_noahmp_in
+tsnoxy	real	Time nCells nSnowLevels	sf_noahmp_in
+zsnsoxy	real	Time nCells nzSnowLevels	sf_noahmp_in
+snicexy	real	Time nCells nSnowLevels	sf_noahmp_in
+snliqxy	real	Time nCells nSnowLevels	sf_noahmp_in
+acc_ssoil	real	Time nCells	sf_noahmp_in
+acc_qinsur	real	Time nCells	sf_noahmp_in
+acc_qseva	real	Time nCells	sf_noahmp_in
+acc_dwater	real	Time nCells	sf_noahmp_in
+acc_prcp	real	Time nCells	sf_noahmp_in
+acc_ecan	real	Time nCells	sf_noahmp_in
+acc_etran	real	Time nCells	sf_noahmp_in
+acc_edir	real	Time nCells	sf_noahmp_in
+acc_etrani	real	Time nCells nSoilLevels	sf_noahmp_in
+gecros_state	real	Time nCells SIXTY	sf_noahmp_in
+qc	real	Time nCells nVertLevels	bl_mynn_in;bl_ysu_in;cu_ntiedtke_in;mp_kessler_in;mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+qr	real	Time nCells nVertLevels	mp_kessler_in;mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+qi	real	Time nCells nVertLevels	bl_mynn_in;bl_ysu_in;cu_ntiedtke_in;mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+qs	real	Time nCells nVertLevels	bl_mynn_in;mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+qg	real	Time nCells nVertLevels	mp_thompson_in;mp_thompson_aers_in;mp_wsm6_in
+ni	real	Time nCells nVertLevels	bl_mynn_in;mp_thompson_in;mp_thompson_aers_in
+nr	real	Time nCells nVertLevels	mp_thompson_in;mp_thompson_aers_in
+nc	real	Time nCells nVertLevels	mp_thompson_aers_in
+nifa	real	Time nCells nVertLevels	mp_thompson_aers_in
+nwfa	real	Time nCells nVertLevels	mp_thompson_aers_in
+tke	real	Time nCells nVertLevels	les

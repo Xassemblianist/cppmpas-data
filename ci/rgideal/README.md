@@ -19,6 +19,7 @@ steps 0-10 with every state, and a forecast with two history intervals and a che
 | SCLESDT6, SCTKEDT6 | SCLES, SCTKE | as SCDT6 | 150 | the LES models with another step than 3 s |
 | SCY6 | SC | the plane six times beside itself in y: 168,480 cells | 12 | a plane of more than 56,160 cells |
 | SCSED90 | SCSED | 30 times SC's mesh, 90 s | 12 | split sedimentation with 90 s and 40 levels |
+| SCSED129 | SCSED | 129 levels, 10 times SC's mesh, 30 s | 30 | split sedimentation with more than 128 levels |
 | SCLESSED, SCTKESED | SCLES, SCTKE | mesh, `config_len_disp` and step 20 times SC's (60 s), rain in the initial state | 15 | split sedimentation with the LES models |
 | SCSEDP4 | SCSED | 4 ranks | 15 | split sedimentation on several ranks |
 

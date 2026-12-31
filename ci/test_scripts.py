@@ -285,11 +285,17 @@ class Scripts(unittest.TestCase):
             for path in [root / mesh, *root.glob("namelist.*"), *root.glob("streams.*")]:
                 out.add(path, path.name)
         runs = {"RGSCA": 2, "RGVEL": 2, "RGNL101": 12, "RGCPNL101": 12, "RGTH": 12, "RGINTOK": 12,
-                "RGR24TS": 144, "RGSTRAEX": 24, "RGR24MULT": 73, "MWSTR": 10,
-                "RGSUSROT": 38, "RGSUSREF": 38, "RGSUSDATE": 38, "RGSSTROT": 65, "RGSSTREF": 35, "RGSSTTOK": 12}
+                "RGR24TS": 144, "RGSTRAEX": 24, "RGR24MULT": 73, "MWSTR": 10, "MWPER": 10, "RGRQUOTE": 12, "RGSNDCR": 12,
+                "RGRECSFC": 33, "RGSFCZERO": 6, "RGSUSROT": 38, "RGSUSREF": 38, "RGSUSDATE": 38, "RGSSTROT": 65, "RGSSTREF": 35, "RGSSTTOK": 12}
         whole = ["x1.10242.sfc_update.nc"]
         names = {"RGSUSDATE": ["sfc.2026-10-12.nc"], "RGSUSROT": [f"sfc.2026-10-12_{h}.00.00.nc" for h in ("00", "06")],
-                 "RGSSTROT": [f"surface.{h}.nc" for h in ("00", "06", "12")], "RGSUSREF": whole, "RGSSTREF": whole, "RGSSTTOK": whole}
+                 "RGSSTROT": [f"surface.{h}.nc" for h in ("00", "06", "12")], "RGSUSREF": whole, "RGRECSFC": whole, "RGSSTREF": whole, "RGSSTTOK": whole}
+        for case, times in {"RGDATE": ("2026-10-12", "2026-10-13_0:0:0"), "RGDATE2": ("2026-10-12_0:0:0", "2026-10-13")}.items():
+            with self.subTest(case):
+                cases.prepare(case, root, root, root / case)
+                nml = (root / case / "forecast" / "namelist.atmosphere").read_text()
+                self.assertEqual(tuple(cases.nml_value(nml, f"config_{x}_time") for x in ("start", "stop")), times)
+                self.assertEqual(cases.nml_value(nml, "config_run_duration"), "none")
         for case, steps in runs.items():
             with self.subTest(case):
                 trial = root / case
@@ -325,11 +331,33 @@ class Scripts(unittest.TestCase):
                         app = cases.stream(ET.parse(run / "streams.atmosphere").getroot(), "app")
                         self.assertEqual(app.find("var[@name='hfx']") is not None, run == cold)
                         self.assertIsNotNone(app.find("var[@name='t2m']"))
+                if case == "RGSNDCR":
+                    cases.stage_forms(trial, "forecast")
+                    text = (cold / plan["soundings"]["locations"]).read_bytes()
+                    self.assertEqual(text.count(b"\r\n"), text.count(b"\n"))
+                    self.assertEqual(text.replace(b"\r\n", b"\n"), (CI / "rgsnd" / plan["soundings"]["locations"]).read_bytes())
+                if case == "RGRQUOTE":
+                    cases.stage_forms(trial, cases.RESTART_PHASE)
+                    self.assertEqual((resume / "restart_timestamp").read_bytes(), b"\r\n '2026-10-12_01:00:00'\r\n")
+                    again = ET.parse(resume / "streams.atmosphere").getroot()
+                    self.assertEqual(cases.stream(again, "restart").get("output_interval"), "none")
+                    self.assertEqual(cases.nml_value((resume / "namelist.atmosphere").read_text(), "config_start_time"), "file")
+                if case == "MWPER":
+                    geometry = cases.stream(xml, "geometry")
+                    self.assertEqual(geometry.get("output_interval"), "initial_only")
+                    self.assertEqual([v.get("name") for v in geometry.findall("var")][-len(cases.PLANE_GEOMETRY):], list(cases.PLANE_GEOMETRY))
+                    self.assertFalse(resume.exists())
+                if case == "RGSFCZERO":
+                    surface = cases.stream(xml, "surface")
+                    self.assertEqual((dt, *(surface.get(n) for n in ("input_interval", "record_interval", "filename_interval"))), (600, "00:00:00", cases.duration(1200), "none"))
+                    write(trial / "sfc" / plan["sfc"]["file"], [START + timedelta(hours=6*i) for i in range(9)], ("sst", "xice"))
+                    cases.before_phase(trial, "forecast")
+                    self.assertEqual(cases.records(cold / plan["sfc"]["file"]), [cases.stamp_of(START + timedelta(minutes=20 * n)) for n in range(3)])
                 if case in ("MWSTR", "RGR24MULT"):
                     self.assertTrue((resume / plan["input_restart"]).is_symlink())
                     self.assertEqual(cases.interval(cases.stream(xml, "restart").get("output_interval")), 30 if case == "MWSTR" else 22200)
                 if case in cases.SST_FORMS:
-                    self.assertEqual(dt, 600 if case.startswith("RGSUS") else 720)
+                    self.assertEqual(dt, 600 if case.startswith("RGSUS") or case == "RGRECSFC" else 720)
                     times = [START + timedelta(hours=6*i) for i in range(9)]
                     source = trial / "sfc" / plan["sfc"]["file"]
                     write(source, times, ("sst", "xice"))
@@ -357,7 +385,7 @@ class Scripts(unittest.TestCase):
                 "RGWARN": ("0_00:10:00", stamp(2)), "RGOVER": ("none", "2026-10-12_00:00:01"), "RGDOVER": ("0_00:00:01", "none")}
         self.assertEqual(set(ends), set(cases.CLOCK_ENDS))
         alarms = {"RGAUX": [2, 4], "RGCPAUXREV": [2, 4], "RGCPTHAAUXOFF": [2, 4], "RGAUXDIA": [2, 4], "RGCPAUXSAME": [2, 4], "RGAUXNONE": [], "RGCPAUXONCE": [2, 4],
-                  "RGCPTHAMAX": [1, 2, 3, 4]}
+                  "RGCPTHAMAX": [1, 2, 3, 4], "RGINACTD": [2, 4], "RGINACTR": [2, 4], "RGRECDIA": [1, 2, 3, 4]}
         # the intervals of ci/rgout/README.md: output, diagnostics, the state stream
         tails = {"AUX": (2, 3, "step"), "AUXREV": (3, 2, "step"), "AUXOFF": (2, 0, "step"), "AUXDIA": (0, 2, "step"), "AUXSAME": (2, 2, "step"),
                  "AUXNONE": (0, 0, "step"), "AUXONCE": (2, 3, "final_only"), "MAX": (1, 0, "step")}
@@ -404,9 +432,13 @@ class Scripts(unittest.TestCase):
                     listed = [v.get("name") for v in cases.stream(root, "state")]
                     self.assertEqual(listed, ["xtime", *(cases.DIAG_FIELDS[:-1] if case.endswith("MAX") else cases.DIAG_FIELDS)])
                     self.assertEqual([v.get("name") for v in cases.stream(root, "output")], ["xtime", "u"])
-                    _, a, b, when = cases.DIAG_ALARMS[case]
+                    _, a, b, when = {**cases.DIAG_ALARMS, **cases.OTHER_ALARMS}[case]
                     self.assertEqual((every("output"), every("diagnostics")), tuple(cases.duration(600 * n) if n else "none" for n in (a, b)))
-                    for name, n in (("history", a), ("diag", b)):
+                    self.assertEqual({n: cases.stream(root, n).get("packages") for n in ("restart", "diagnostics")},
+                                     {n: "iau" if cases.INACTIVE.get(case) == n else None for n in ("restart", "diagnostics")})
+                    if case == "RGINACTR":
+                        (run / "restart_timestamp").write_text(f" {stamp(4)}\n")
+                    for name, n in (("history", a), ("diag", 0 if case == "RGINACTD" else b)):
                         if n:
                             make(name, range(0, 5, n))
                     make("state", range(5) if when == "step" else [4], cases.DIAG_FIELDS)
@@ -416,6 +448,8 @@ class Scripts(unittest.TestCase):
                             with nc.Dataset(path, "a") as data:
                                 for name in cases.DIAG_FIELDS:
                                     data[name][:] = 1 + sum(k <= n for k in alarms[case])
+                                if case == "RGINACTD" and n == 4:
+                                    data["refl10cm_1km_max"][:] = 0.5
                     log += "".join(f" --- time to calculate additional physics_diagnostics               = {'T' if n in alarms[case] else 'F'}\n" for n in range(1, 5))
                     spoil = lambda: (run / "log.atmosphere.0000.out").write_text(log.replace("= T", "= F") if "= T" in log else log.replace("= F", "= T"))
                 else:
@@ -487,6 +521,106 @@ class Scripts(unittest.TestCase):
             self.assertEqual(cases.records(trial / "forecast" / "a.nc"), [first, "2026-10-12_01:00:00"])
             with nc.Dataset(trial / "forecast" / "a.nc") as data:
                 self.assertEqual((data["sst"][0] * 0.5).tobytes(), data["sst"][1].tobytes())
+        # two records in the init file: the first an hour early and warmer
+        trial = self.path / "RGINREC"
+        for phase in ("init", "forecast"):
+            (trial / phase).mkdir(parents=True)
+        write(trial / "init" / "i.nc", moments[:1], ("theta", "skintemp", "tslb", "u"))
+        (trial / "forecast" / "i.nc").symlink_to("../init/i.nc")
+        (trial / "plan.json").write_text(json.dumps({"case": "RGINREC", "init_file": "i.nc"}))
+        cases.stage_forms(trial, "forecast")
+        made = trial / "forecast" / "i.nc"
+        self.assertFalse(made.is_symlink())
+        self.assertEqual(cases.records(made), ["2026-10-11_23:00:00", "2026-10-12_00:00:00"])
+        with nc.Dataset(trial / "init" / "i.nc") as whole, nc.Dataset(made) as data:
+            for name in ("theta", "skintemp", "tslb"):
+                self.assertEqual(whole[name][0].tobytes(), data[name][1].tobytes())
+                self.assertEqual((whole[name][0] + 2.0).tobytes(), data[name][0].tobytes())
+            self.assertEqual(data["u"][0].tobytes(), data["u"][1].tobytes())
+        # another ice cover in the file, the same sst
+        trial = self.path / "RGSSTPKG"
+        for phase in ("sfc", "forecast"):
+            (trial / phase).mkdir(parents=True)
+        write(trial / "sfc" / "s.nc", moments, ("sst", "xice"))
+        (trial / "forecast" / "s.nc").symlink_to("../sfc/s.nc")
+        (trial / "plan.json").write_text(json.dumps({"case": "RGSSTPKG", "sfc": {"file": "s.nc"}}))
+        cases.stage_forms(trial, "forecast")
+        with nc.Dataset(trial / "sfc" / "s.nc") as whole, nc.Dataset(trial / "forecast" / "s.nc") as data:
+            self.assertEqual(whole["sst"][:].tobytes(), data["sst"][:].tobytes())
+            self.assertEqual((1.0 - whole["xice"][:]).tobytes(), data["xice"][:].tobytes())
+        # a plane of 4 columns of two hexagons, joined at its sides
+        trial = self.path / "MWPER"
+        for phase in ("init", "forecast"):
+            (trial / phase).mkdir(parents=True)
+        dx, dc = 500.0, 1000.0 / 3.0 ** 0.5
+        place = [(dx * (i + 1), dc * (j + 0.5 * (i % 2))) for i in range(4) for j in range(2)]
+        joined = []
+        for a, (xa, ya) in enumerate(place):
+            for ex, ey in ((0.0, dc), (dx, 0.5 * dc), (dx, -0.5 * dc)):
+                far = [b for b, (xb, yb) in enumerate(place)
+                       if abs((xb - xa - ex + 2 * dx) % (4 * dx) - 2 * dx) < 1 and abs((yb - ya - ey + dc) % (2 * dc) - dc) < 1]
+                joined.append((a + 1, far[0] + 1))
+        with nc.Dataset(trial / "init" / "i.nc", "w") as data:
+            for name, n in (("nCells", 8), ("nEdges", 24), ("TWO", 2)):
+                data.createDimension(name, n)
+            for name, n, values in (("xCell", "nCells", [p[0] for p in place]), ("yCell", "nCells", [p[1] for p in place]), ("dcEdge", "nEdges", [dc] * 24)):
+                data.createVariable(name, "f8", (n,))[:] = values
+            data.createVariable("cellsOnEdge", "i4", ("nEdges", "TWO"))[:] = joined
+            data.setncatts({"is_periodic": "NO", "x_period": 0.0, "y_period": 0.0})
+        (trial / "forecast" / "i.nc").symlink_to("../init/i.nc")
+        (trial / "plan.json").write_text(json.dumps({"case": "MWPER", "init_file": "i.nc"}))
+        cases.stage_forms(trial, "forecast")
+        with nc.Dataset(trial / "init" / "i.nc") as whole, nc.Dataset(trial / "forecast" / "i.nc") as data:
+            self.assertEqual((whole.is_periodic, data.is_periodic, float(data.x_period)), ("NO", "YES", 2000.0))
+            self.assertAlmostEqual(float(data.y_period), 2 * dc, 9)
+            self.assertEqual(whole["xCell"][:].tobytes(), data["xCell"][:].tobytes())
+        # the drag's files of two years
+        trial = self.path / "RGNGWTOK"
+        for phase in ("init", "forecast", "package"):
+            (trial / phase).mkdir(parents=True)
+        for name in ("o.nc", "n.nc"):
+            write(trial / "init" / name, moments[:1], ("theta",))
+            (trial / "forecast" / name).symlink_to(f"../init/{name}")
+        (trial / "package" / "namelist.atmosphere").write_text("config_start_time = '2026-10-12_00:00:00'\n")
+        (trial / "plan.json").write_text(json.dumps({"case": "RGNGWTOK", "ugwp": {"oro_file": "o.nc", "ngw_file": "n.nc"}}))
+        cases.stage_forms(trial, "forecast")
+        self.assertEqual(sorted(p.name for p in (trial / "forecast").glob("*.nc")),
+                         ["ugwp_limb.2025.nc", "ugwp_limb.2026.nc", "ugwp_oro.2025.nc", "ugwp_oro.2026.nc"])
+        with nc.Dataset(trial / "init" / "o.nc") as whole, nc.Dataset(trial / "forecast" / "ugwp_oro.2026.nc") as now, nc.Dataset(trial / "forecast" / "ugwp_oro.2025.nc") as old:
+            self.assertEqual(whole["theta"][:].tobytes(), now["theta"][:].tobytes())
+            self.assertEqual((whole["theta"][:] * 0.5).tobytes(), old["theta"][:].tobytes())
+        # the mesh and the state from two files
+        trial = self.path / "RGBOOT"
+        for phase in ("init", "forecast", "package"):
+            (trial / phase).mkdir(parents=True)
+        write(trial / "init" / "i.nc", moments[:1], ("theta", "skintemp", "tslb", "fEdge", "u"))
+        (trial / "forecast" / "i.nc").symlink_to("../init/i.nc")
+        (trial / "package" / "namelist.atmosphere").write_text("config_start_time = '2026-10-12_00:00:00'\n")
+        (trial / "plan.json").write_text(json.dumps({"case": "RGBOOT", "init_file": "i.nc"}))
+        cases.stage_forms(trial, "forecast")
+        self.assertEqual(sorted(p.name for p in (trial / "forecast").iterdir()), ["ic.2026-10-11.nc", "ic.2026-10-12.nc"])
+        self.assertEqual(cases.records(trial / "forecast" / "ic.2026-10-11.nc"), ["2026-10-11_00:00:00"])
+        with nc.Dataset(trial / "init" / "i.nc") as whole, nc.Dataset(trial / "forecast" / "ic.2026-10-11.nc") as mesh, nc.Dataset(trial / "forecast" / "ic.2026-10-12.nc") as state:
+            self.assertEqual(state["theta"][:].tobytes(), whole["theta"][:].tobytes())
+            self.assertEqual((whole["theta"][:] + 2.0).tobytes(), mesh["theta"][:].tobytes())
+            self.assertEqual(whole["u"][:].tobytes(), mesh["u"][:].tobytes())
+        # the init file in two
+        trial = self.path / "RGINVAR"
+        for phase in ("init", "forecast", "restart", "package"):
+            (trial / phase).mkdir(parents=True)
+        write(trial / "init" / "i.nc", moments[:1], ("theta", "zgrid", "landmask"))
+        (trial / "forecast" / "i.nc").symlink_to("../init/i.nc")
+        (trial / "package" / "namelist.atmosphere").write_text("config_start_time = '2026-10-12_00:00:00'\n")
+        (trial / "plan.json").write_text(json.dumps({"case": "RGINVAR", "init_file": "i.nc"}))
+        for phase in ("forecast", "restart"):
+            cases.stage_forms(trial, phase)
+            with nc.Dataset(trial / phase / "invariant.nc") as mesh:
+                self.assertEqual(set(mesh.variables), {"zgrid", "landmask"})
+        with nc.Dataset(trial / "init" / "i.nc") as whole, nc.Dataset(trial / "forecast" / "i.nc") as state:
+            self.assertEqual(set(state.variables), set(whole.variables) - {"zgrid", "landmask"})
+            self.assertEqual(state["theta"][:].tobytes(), whole["theta"][:].tobytes())
+        self.assertFalse((trial / "restart" / "i.nc").exists())
+        self.assertEqual((len(cases.INVARIANT_FIELDS), cases.INVARIANT_FIELDS[0], cases.INVARIANT_FIELDS[-1]), (87, "latCell", "soilcl4"))
         trial = self.path / "RGFLT1"
         for phase in ("init", "forecast"):
             (trial / phase).mkdir(parents=True)
@@ -1980,18 +2114,40 @@ exec {shutil.which('rm')} "$@"
             self.assertRegex(inputs, rf"[ |]{case}[|)]")
             if base == "RGCPTHA":
                 calls[dt] = max(1, int(dt / 90 + 0.5))
-        self.assertEqual(calls, {30: 1, 90: 1, 120: 1, 135: 2, 300: 3, 315: 4, 585: 7, 720: 8, 900: 10})
+        self.assertEqual(calls, {90: 1, 120: 1, 135: 2, 300: 3, 315: 4, 585: 7, 900: 10})
         self.assertEqual([cases.LONG_CASES[c][0] // cases.NEW_STEPS[c][1] for c in ("RGCPTHADT2", "RGCPTHAS135")], [18, 18])
-        self.assertEqual((cases.NCA_CASES["RGKFDT3"], cases.NCA_CASES["RGKFD15"]), (1800, 1800))
+        self.assertEqual(cases.NCA_CASES["RGKFDT3"], 1800)
         every, files = cases.SFC_CASES["RGSSTD11"]
         self.assertEqual((every, files), (cases.SFC_CASES["RGSST"][0], cases.SFC_CASES["RGSST"][1][:2]))
         self.assertGreaterEqual(cases.LONG_CASES["RGSSTD11"][0] // 660, -(-every // 660) + 2)  # the second surface read has a step after it
 
+    def test_between_steps(self):
+        """ci/rgbetween: config_dt alone differs from the base; the checkpoint lies between two calls of the radiation, one of which comes before and one after it"""
+        inputs = (CI / "inputs.sh").read_text()
+        for case, (base, dt, steps, first) in cases.BETWEEN_STEPS.items():
+            self.assertNotIn(case, cases.NEW_STEPS)
+            self.assertEqual(cases.LONG_CASES[case], (steps * dt,) * 2, case)
+            self.assertEqual((cases.FORECAST_RESTART_SECONDS[case], cases.RESTART_CASES[case]), (first * dt, ((steps - first) * dt,) * 3), case)
+            self.assertTrue(first * dt % 1800, case)
+            self.assertGreaterEqual(steps * dt, 1800 + dt, case)
+            for table in ("CP_CASES", "THOMPSON_CASES", "RG_CASES", "NO_STEPS_CASES"):
+                self.assertEqual(case in getattr(cases, table), base in getattr(cases, table), (case, table))
+            for table in ("OPTION_CASES", "RG_PACKAGES", "CASES"):
+                self.assertEqual(getattr(cases, table).get(case), getattr(cases, table).get(base), (case, table))
+            without = lambda c: tuple(x for x in cases.INTERVAL_CASES.get(c, ()) if x[0] != "config_dt")
+            self.assertEqual(without(case), without(base), case)
+            if base in cases.MESH_CASES:
+                self.assertEqual(cases.MESH_CASES[case], (cases.MESH_CASES[base][0], f"{dt}.0", cases.MESH_CASES[base][2]), case)
+            else:
+                self.assertEqual(dict(cases.INTERVAL_CASES[case])["config_dt"], f"{dt}.0", case)
+            self.assertRegex(inputs, rf"[ |]{case}[|)]")
+        self.assertEqual(cases.NCA_CASES["RGKFD15"], 1800)
+
     def test_between_ranks(self):
         """ci/rgbetween: blocks between the references', of the mesh's number of cells, with the remainders by 4; inputs are known"""
         inputs = (CI / "inputs.sh").read_text()
-        cells = {"RGD12": 10242, "RGCPD12": 10242, "RGN": 10242, "RGCPN": 10242, "RGIV": 10242, "RGCPIV": 10242, "RGV48R": 30210, "RGCPV48": 30210, "RGL": 3621,
-                 "RGCPL": 3621, "RGCPF03": 4375, "RGCPF06": 4375, "RGLT15": 4375, "RGCPVL": 5743}
+        cells = {"RGD12": 10242, "RGCPD12": 10242, "RGN": 10242, "RGCPN": 10242, "RGIV": 10242, "RGCPIV": 10242, "RGV48R": 30210, "RGCPV48": 30210, "RGLR": 3621,
+                 "RGCPL": 3621, "RGCPLR": 3621, "RGCPF03": 4375, "RGCPF06": 4375, "RGLT15": 4375, "RGCPVL": 5743}
         for case, (base, sizes) in cases.BETWEEN_RANKS.items():
             ranks = len(sizes) if sizes else 4
             self.assertEqual((cases.PARALLEL_CASES[case], cases.CASES[case]), ((base, ranks), cases.CASES[base]), case)
@@ -2000,6 +2156,8 @@ exec {shutil.which('rm')} "$@"
             self.assertNotIn(case, cases.METIS_PARTITIONS)
             if sizes:
                 self.assertEqual((sum(sizes), cases.SIZED_PARTITIONS[case]), (cells[base], sizes), case)
+            if case not in ("RGCPLP3", "RG60LP4"):  # cold starts only
+                self.assertIn(base, cases.RESTART_CASES)
         for case in ("RGD12P4", "RGCPD12P4", "RG60LP4"):  # longitude sectors, as RGP4 and RGCPP4 have
             self.assertFalse(case in cases.SIZED_PARTITIONS or case in cases.ARCHIVE_PARTITIONS, case)
             self.assertIn(cases.PARALLEL_CASES[case][0], cases.RG_CASES)
@@ -2012,8 +2170,8 @@ exec {shutil.which('rm')} "$@"
         """ci/rgideal: what each case changes, its lengths, its inputs and its ranks."""
         inputs = (CI / "inputs.sh").read_text()
         steps = {"JW": 450, "JW642": 450, "MW": 6, "SC": 3, "SCLES": 3, "SCTKE": 3, "SCSED": 3}
-        levels = {"JW642L4": 4, "JW642L256": 256, "MWNL4": 4, "MWNL25": 25, "MWNL256": 256}
-        rain = {"SCSED90": 30, "SCLESSED": 20, "SCTKESED": 20}
+        levels = {"JW642L4": 4, "JW642L256": 256, "MWNL4": 4, "MWNL25": 25, "MWNL256": 256, "SCSED129": 129}
+        rain = {"SCSED90": 30, "SCSED129": 10, "SCLESSED": 20, "SCTKESED": 20}
         plane = {"SCDT6": 2, "SCLESDT6": 2, "SCTKEDT6": 2, "SCY6": 1}
         for case, (base, lengths) in cases.IDEAL_CASES.items():
             dt = float(cases.TIME_STEP_CASES.get(case, steps[base])) * rain.get(case, 1)
@@ -2309,7 +2467,7 @@ exec {shutil.which('rm')} "$@"
     def test_input_cases(self):
         """ci/rginputs: what each case changes, its lengths and its inputs."""
         inputs = (CI / "inputs.sh").read_text()
-        others = {*cases.BETWEEN_MESHES, *cases.WEATHER_CASES, "RGCPL30"}  # test_between_meshes, test_weather_cases
+        others = {*cases.BETWEEN_MESHES, *cases.WEATHER_CASES, "RGCPL30", *cases.THREE_STEPS}  # test_between_meshes, test_weather_cases
         for case in (case for case in cases.TWELVE_STEPS if case not in others):
             dt = 720 if case in (*cases.SWDNB_CASES, "RGNMPRUC", "RGNMTEXTRA", "RGNMTORDER", "RGNMTUNUSED") else 600
             want = (14400, 2880) if case in cases.SWDNB_CASES else (7200, 3600) if case == "RGLW14" else (12 * dt, 12 * dt)
@@ -2418,7 +2576,7 @@ exec {shutil.which('rm')} "$@"
         """ci/rgone: the options of &damping are in that group, once and in every run of the case; the others in &nhyd_model."""
         inputs = (CI / "inputs.sh").read_text()
         base = (CI / "rg" / "namelist.atmosphere").read_text()
-        for case in (*cases.DAMPING_CASES, "RGPDF", "MWRK3", "SCRK3", "RGLRK3", "SCMPT", "SCBUK"):
+        for case in (*cases.DAMPING_CASES, "RGPDF", "MWRK3", "SCRK3", "RGLRK3", "SCMPT", "SCBUK", "SCTKESP", "RGLESV"):
             self.assertRegex(inputs, rf"[ |]{case}[|)]")
             self.assertIn(case, cases.CASES)
             self.assertNotIn(case, cases.PARTITION_DIR_CASES)
@@ -2439,6 +2597,9 @@ exec {shutil.which('rm')} "$@"
                          [t["RGDYL"] for t in (cases.LBC_CASES, cases.LONG_CASES, cases.RESTART_CASES)])
         self.assertEqual([[key for key, *_ in cases.IDEAL_PHYSICS[case]] for case in ("SCMPT", "SCBUK")],
                          [["config_microphysics_top"], ["config_bucket_update", "config_bucket_rainnc"]])
+        self.assertEqual(dict(cases.DYN_CASES["RGLESV"]), {"config_les_model": "'3d_smagorinsky'", "config_les_surface": "'varying'", "config_mix_scalars": "true"})
+        self.assertEqual(cases.LES_CASES["SCTKESP"], cases.LES_CASES["SCTKE"])
+        self.assertEqual({key: value for key, value, _ in cases.IDEAL_PHYSICS["SCTKESP"]}, {"config_split_dynamics_transport": "true", "config_dynamics_split_steps": "3"})
 
     def test_axes(self):
         """ci/rgaxis: every case has inputs, whole steps, a restart run to the forecast's end, and what its name says beside its base case."""
@@ -2573,7 +2734,7 @@ exec {shutil.which('rm')} "$@"
                     out.add(mesh, cases.RG_PACKAGES[base][1])
                 trial = self.path / "trial"
                 with self.subTest(case):
-                    if case in cases.SINGLE_ONLY and cases.FLAVOUR != "single":
+                    if case in cases.SINGLE_ONLY and cases.FLAVOUR != "single" or case in cases.THREE_STEPS and cases.FLAVOUR != "double":
                         continue
                     cases.prepare(case, downloads, build, trial)
                     phases += 1
@@ -2697,7 +2858,7 @@ exec {shutil.which('rm')} "$@"
         run.mkdir()
         (run / "namelist.atmosphere").write_text(f"    config_start_time = '{cases.stamp_of(START)}'\n")
         name = lambda n: cases.expand(cases.BISECTION_TEMPLATE, START + timedelta(seconds=240 * n))
-        self.assertEqual(cases.DROP_STATES, ("RG40", "RGCPL30"))
+        self.assertEqual(cases.DROP_STATES, ("RG40", "RGCPL30", *cases.THREE_STEPS))
         (self.path / "plan.json").write_text(json.dumps({**plan, "case": "RG384"}))
         for n in range(3):
             (run / name(n)).write_bytes(b"")
@@ -2877,6 +3038,17 @@ exec {shutil.which('rm')} "$@"
         cases.validate_forms(self.path)
         write(run / names[3].format("restart"), [moments[3]], ["theta", "soilcomp"])
         self.assertRaisesRegex(ValueError, "has soilcomp", cases.validate_forms, self.path)
+        # every field whose package is off
+        fields = cases.package_fields()
+        self.assertEqual((len(fields), len({name for name, *_ in fields})), (203, 203))
+        (run / names[3].format("restart")).unlink()
+        plan["case"] = "RGRAUXF"
+        (self.path / "plan.json").write_text(json.dumps(plan))
+        with mock.patch.dict(cases.AUX_DIMS, nVertLevels=3, nSoilLevels=4):
+            cases.stage_forms(self.path, cases.RESTART_PHASE)
+        cases.validate_forms(self.path)
+        write(run / names[3].format("restart"), [moments[3]], ["theta", "nwfa"])
+        self.assertRaisesRegex(ValueError, r"has \['nwfa'\]", cases.validate_forms, self.path)
         stamp = self.path / "restart_timestamp"
         stamp.write_text("2026-10-12_01:00:00\n")
         self.assertEqual(ref.nc_same.is_netcdf(stamp), False)
@@ -2894,9 +3066,9 @@ exec {shutil.which('rm')} "$@"
         g = (1 + 5 ** 0.5) / 2
         corners = icosahedron.unit(np.array([p for a in (1, -1) for b in (g, -g) for p in ((0, a, b), (a, b, 0), (b, 0, a))], "f8"))
         self.assertEqual({case: row[1:] for case, row in cases.BETWEEN_MESHES.items()},
-                         {"RG384": (4002, 600, 384000), "RG40": (368642, 240, 40000), "RGL90": (72252, 540, 90000), "RGCP160D11": (23042, 660, 160000), "RGN10243": (10243, 480, 240000)})
+                         {"RG384": (4002, 600, 384000), "RG40": (368642, 240, 40000), "RG40S3": (368642, 240, 40000), "RGL90": (72252, 540, 90000), "RGCP160D11": (23042, 660, 160000), "RGN10243": (10243, 480, 240000)})
         for case, (_, cells, dt, length) in cases.BETWEEN_MESHES.items():
-            self.assertEqual((cases.MESH_CASES[case], cases.TINY_CASES[case], cases.LONG_CASES[case]), ((f"x1.{cells}", f"{dt}.0", f"{length}.0"), cells, (12 * dt, 12 * dt)))
+            self.assertEqual((cases.MESH_CASES[case], cases.TINY_CASES[case], cases.LONG_CASES[case]), ((f"x1.{cells}", f"{dt}.0", f"{length}.0"), cells, ((3 if case in cases.THREE_STEPS else 12) * dt,) * 2))
             self.assertEqual((cases.tiny_source(case), case in cases.TWELVE_STEPS, case in cases.INTERVAL_CASES), ("x1.10242.static.nc", True, False))
         self.assertRaisesRegex(ValueError, "other corners", icosahedron.one_more, corners)
         rows = [line.split() for line in (CI / "rg12" / "x1.10243.points").read_text().splitlines()]
@@ -2950,6 +3122,13 @@ exec {shutil.which('rm')} "$@"
             self.assertEqual((cases.LONG_CASES[case], case in cases.CP_CASES, case in cases.THOMPSON_CASES), ((12 * dt,) * 2, "CP" in case, "CP" in case), case)
             self.assertTrue(case in cases.TWELVE_STEPS and case not in cases.RESTART_CASES, case)
         self.assertEqual(cases.REGION_CASES["RGCPL30"], cases.REGION_CASES["RGL30"])
+        for case, base in cases.THREE_STEPS.items():  # the same set-up, 3 steps, no restart run
+            dt = {"RGCPL30S3": 180, "RG40S3": 240}[case]
+            self.assertEqual((cases.LONG_CASES[case], cases.FORECAST_RESTART_SECONDS[case], case in cases.RESTART_CASES), ((3 * dt,) * 2, 3 * dt, False), case)
+            for table in (cases.CASES, cases.RG_PACKAGES, cases.SWAP_GIB, cases.DISK_GIB, cases.REGION_CASES, cases.REGION_DT, cases.LBC_CASES, cases.MESH_CASES):
+                self.assertEqual(table.get(case), table.get(base), case)
+            for table in (cases.RG_CASES, cases.CP_CASES, cases.THOMPSON_CASES, cases.ONE_TRIAL_CASES, cases.DROP_STATES):
+                self.assertEqual(case in table, base in table, case)
         for case, row in cases.REGION_CASES.items():  # every cut is pinned but the one whose global mesh the job makes
             self.assertEqual([bool(re.fullmatch("[0-9a-f]{64}", str(digest))) for digest in row[2:]], [case != "RGL90"] * 2, case)
         init, first, last = (self.path / f"{name}.nc" for name in ("init", "first", "last"))

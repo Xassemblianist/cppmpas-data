@@ -2371,6 +2371,13 @@ IDEAL_PHYSICS = {
     "SCMPT": (("config_microphysics_top", "8000.0", "config_microp_scheme"),),
     "SCBUK": (("config_bucket_update", "'00:05:00'", None), ("config_bucket_rainnc", "0.1", "config_bucket_update")),
 }
+# RGLESV: RGN with the 3-d Smagorinsky model, which mixes the scalars too and takes the surface layer's fluxes; not run yet
+same_set_up("RGLESV", "RGN")
+DYN_CASES["RGLESV"] = (("config_les_model", "'3d_smagorinsky'"), ("config_les_surface", "'varying'"), ("config_mix_scalars", "true"))
+# SCTKESP: SCTKE with three dynamics steps to one of the transport; not run yet
+same_set_up("SCTKESP", "SCTKE")
+LES_CASES["SCTKESP"] = LES_CASES["SCTKE"]
+IDEAL_PHYSICS["SCTKESP"] = (("config_split_dynamics_transport", "true", None), ("config_dynamics_split_steps", "3", None))
 
 # ---- Time steps between and beyond the references' (ci/rgstep/README.md); none has run ------------------------------------
 # <case>: the case it differs from in config_dt alone, and that step. One run without a restart, of STEP_LENGTH's steps: the state after steps 1, 2 and 10,
@@ -2385,8 +2392,7 @@ NEW_STEPS = {
     "RGCPTHAS90": ("RGCPTHA", 90), "RGCPTHADT2": ("RGCPTHA", 120), "RGCPTHAS135": ("RGCPTHA", 135), "RGCPTHADT5": ("RGCPTHA", 300), "RGCPTHAD315": ("RGCPTHA", 315),
     "RGCPTHAD585": ("RGCPTHA", 585), "RGCPTHADT15": ("RGCPTHA", 900),
     # between two references of the same set-up (ci/rgbetween/README.md)
-    "RGD12": ("RGN", 720), "RGCPD12": ("RGCPN", 720), "RGCPD15": ("RGCPN", 900), "RGKFD15": ("RGKF", 900), "RGSSTD11": ("RGSST", 660), "RGCPTHAD30": ("RGCPTHA", 30), "RGCPTHAD12": ("RGCPTHA", 720),
-    "RG120D10": ("RG120", 600), "RG480S600": ("RG480", 600), "RGCP480S600": ("RGCP480", 600), "RGCP480S130": ("RGCP480", 130)}
+    "RGCPD15": ("RGCPN", 900), "RGSSTD11": ("RGSST", 660), "RG120D10": ("RG120", 600), "RGCP480S130": ("RGCP480", 130)}
 STEP_LENGTH = {_dt: max(12, -(-1800 // _dt) + 2) for _, _dt in NEW_STEPS.values()}
 STEP_LENGTH.update({120: 18, 135: 18})  # RGCPTHADT2, RGCPTHAS135
 for _case, (_base, _dt) in NEW_STEPS.items():
@@ -2405,7 +2411,7 @@ SWAP_GIB.update({"RG120DT20": 16, "RGCP120DT20": 16})
 # Kain-Fritsch must have started somewhere within 63 minutes (validate_nca)
 STEP_LENGTH_KF = 21
 LONG_CASES["RGKFDT3"], FORECAST_RESTART_SECONDS["RGKFDT3"] = (STEP_LENGTH_KF * 180,) * 2, STEP_LENGTH_KF * 180
-NCA_CASES.update({"RGKFDT3": 1800, "RGKFD15": 1800})
+NCA_CASES["RGKFDT3"] = 1800
 SWAP_GIB["RG120D10"] = 16
 # RGSSTD11: past the surface stream's second read, in the first step that starts at or after 06:00 (the 34th)
 SFC_CASES["RGSSTD11"] = (21600, SFC_CASES["RGSST"][1][:2])  # 00 and 06 UTC
@@ -2413,6 +2419,23 @@ LONG_CASES["RGSSTD11"], FORECAST_RESTART_SECONDS["RGSSTD11"] = (36 * 660,) * 2, 
 # RGCP480S130: one Thompson call of 130 s, whose branch `dt > 120` must have work (WARM_CASES), in DT130's number of steps
 LONG_CASES["RGCP480S130"], FORECAST_RESTART_SECONDS["RGCP480S130"] = (60 * 130,) * 2, 60 * 130
 WARM_CASES += ("RGCP480S130",)
+
+# Those of them whose settings also have to start again: steps 0-10, a forecast with a checkpoint, and the restart run from it to the forecast's end.
+# <case>: the base, config_dt, the forecast's steps, the step of the checkpoint, which lies between two calls of the radiation (every 30 minutes)
+BETWEEN_STEPS = {"RGD12": ("RGN", 720, 12, 6), "RGCPD12": ("RGCPN", 720, 12, 6), "RGCPTHAD12": ("RGCPTHA", 720, 12, 6), "RGCPTHAD30": ("RGCPTHA", 30, 62, 31),
+                 "RGKFD15": ("RGKF", 900, 12, 5), "RG480S600": ("RG480", 600, 12, 5), "RGCP480S600": ("RGCP480", 600, 12, 5)}
+for _case, (_base, _dt, _steps, _first) in BETWEEN_STEPS.items():
+    if _case in CASES:
+        raise ValueError(f"{_case} is already a case")
+    same_set_up(_case, _base)
+    LONG_CASES[_case], FORECAST_RESTART_SECONDS[_case], RESTART_CASES[_case] = (_steps * _dt,) * 2, _first * _dt, ((_steps - _first) * _dt,) * 3
+    if _base in MESH_CASES:
+        MESH_CASES[_case] = (MESH_CASES[_base][0], f"{_dt}.0", MESH_CASES[_base][2])
+        if _base in TINY_CASES:
+            TINY_CASES[_case] = TINY_CASES[_base]
+    else:
+        INTERVAL_CASES[_case] = (*INTERVAL_CASES.get(_base, ()), ("config_dt", f"{_dt}.0"))
+NCA_CASES["RGKFD15"] = 1800
 
 # ---- Rank counts and blocks between the references' (ci/rgbetween/README.md); none has run ---------------------------------
 # <case>: the one-rank case whose runs it repeats, and the owned cells of each rank. Smallest and largest block lie within those of the references on
@@ -2422,11 +2445,11 @@ _BETWEEN_V48 = {3: (7552, 7553, 15105), 6: (3762, 4720, 4721, 4723, 4731, 7553)}
 BETWEEN_RANKS = {
     "RGD12P4": ("RGD12", None), "RGCPD12P4": ("RGCPD12", None),  # None: rg_partition's longitude sectors, the blocks of RGP4 and RGCPP4
     **{f"{base}P{len(sizes)}": (base, sizes) for base in ("RGN", "RGCPN")
-       for sizes in ((41, 1546, 1547, 1549, 1551, 4008), _BETWEEN_12, (1, *(208,) * 24, *(207,) * 6, 4007))},
+       for sizes in ((1262, 1500, 1501, 1603, 1815, 2561), _BETWEEN_12, (1, *(208,) * 24, *(207,) * 6, 4007))},
     **{f"{base}P12": (base, _BETWEEN_12) for base in ("RGIV", "RGCPIV")},
     **{f"{base}P{ranks}": (base, sizes) for base in ("RGV48R", "RGCPV48") for ranks, sizes in _BETWEEN_V48.items()},
-    **{f"{base}P3": (base, (905, 905, 1811)) for base in ("RGL", "RGCPL")},
-    "RGLP6": ("RGL", (5, 598, 599, 599, 599, 1221)), "RGCPLP6": ("RGCPL", (1, 466, 466, 466, 467, 1755)),
+    **{f"{base}P3": (base, (905, 905, 1811)) for base in ("RGLR", "RGCPL")},
+    "RGLRP6": ("RGLR", (5, 598, 599, 599, 599, 1221)), "RGCPLRP6": ("RGCPLR", (1, 466, 466, 466, 467, 1755)),
     "RGCPF03P6": ("RGCPF03", (1, 598, 598, 599, 599, 1980)), "RGCPF06P10": ("RGCPF06", (265, 373, 373, *(374,) * 6, 1120)),
     "RGLT15B4": ("RGLT15", (419, 1147, 1148, 1661)), "RGLT15P10": ("RGLT15", (1, 336, *(339,) * 6, 343, 1661)),
     "RGCPVLP6": ("RGCPVL", (1, 737, 737, 738, 738, 2792)),
@@ -2445,7 +2468,7 @@ IDEAL_CASES = {  # case: the case whose set-up it takes, (forecast, history) in 
     "JW642L4": ("JW642", None), "JW642L256": ("JW642", None), "MWDT1": ("MW", (1200, 600)), "MWDT2": ("MW", (1200, 600)), "MWDT7": ("MW", (1400, 700)),
     "MWNL4": ("MW", (360, 180)), "MWNL25": ("MW", (360, 180)), "MWNL256": ("MW", (360, 180)),
     "SCDT1": ("SC", (900, 300)), "SCDT2": ("SC", (900, 300)), "SCDT6": ("SC", (900, 300)), "SCLESDT6": ("SCLES", (900, 300)), "SCTKEDT6": ("SCTKE", (900, 300)),
-    "SCY6": ("SC", (36, 18)), "SCSED90": ("SCSED", (1080, 540)), "SCLESSED": ("SCLES", (900, 300)), "SCTKESED": ("SCTKE", (900, 300))}
+    "SCY6": ("SC", (36, 18)), "SCSED90": ("SCSED", (1080, 540)), "SCSED129": ("SCSED", (900, 300)), "SCLESSED": ("SCLES", (900, 300)), "SCTKESED": ("SCTKE", (900, 300))}
 for _case, (_base, _lengths) in IDEAL_CASES.items():
     if _case in CASES:
         raise ValueError(f"{_case} is already a case")
@@ -2456,7 +2479,7 @@ for _case, (_base, _lengths) in IDEAL_CASES.items():
         LONG_CASES[_case] = _lengths
 TIME_STEP_CASES.update({"JWDT3": "180.0", "JWDT750": "750.0", "JW30S180": "180.0", "MWDT1": "1.0", "MWDT2": "2.0", "MWDT7": "7.0", "SCDT1": "1.0", "SCDT2": "2.0",
                         "SCDT6": "6.0", "SCLESDT6": "6.0", "SCTKEDT6": "6.0"})
-SC_LEVEL_CASES.update({"JW642L4": 4, "JW642L256": 256, "MWNL4": 4, "MWNL25": 25, "MWNL256": 256})
+SC_LEVEL_CASES.update({"JW642L4": 4, "JW642L256": 256, "MWNL4": 4, "MWNL25": 25, "MWNL256": 256, "SCSED129": 129})
 JW_GRIDS.update({"JW642L4": 642, "JW642L256": 642})
 # twice SC's spacing and diffusion length with twice its step; SCY6: SC's plane six times beside itself, 168,480 cells
 PLANE_CASES.update({"SCDT6": ("SC", 2), "SCLESDT6": ("SCLES", 2), "SCTKEDT6": ("SCTKE", 2), "SCY6": ("SC", 1)})
@@ -2464,6 +2487,7 @@ PLANE_COPIES = {"SCY6": 6}
 # make_rain on a mesh RAIN_SCALE times SC's, 60 s, with the LES models; SCSED90: 30 times, 90 s, 12 steps (MPAS ends in NaN after half an hour)
 RAIN_CASES.update({"SCLESSED": None, "SCTKESED": None})
 RAIN_SCALES["SCSED90"] = 30
+RAIN_SCALES["SCSED129"] = 10  # 30 s: 0.19 s for each metre of the 155 m layers, as SCSED63 has
 # JW on NCAR's 30-km mesh: the static file's mesh brought back to the unit sphere that init_atmosphere's case 2 reads (unit_sphere)
 JW_SPHERES = {case: ("x1.655362_static.tar.gz", "x1.655362.static.nc", "30000.0") for case in ("JW30", "JW30S180")}
 CASES.update({case: (*CASES["JW"][:2], "x1.655362.grid.nc") for case in JW_SPHERES})
@@ -2608,6 +2632,18 @@ DROPPED = set()
 # of 7.3 (6.5), diagnostics 2, the static file 4.6, the boundaries 7.8; and the inputs and the image. RG40 in double precision does not fit: it needs 53 GiB
 # of files and 75 to 78 of memory, and ci/host.sh refuses it before anything is made
 DISK_GIB.update({"RGCPL30": 51, "RG40": 53 if os.environ.get("FLAVOUR", "double") == "double" else 45})
+# RGCPL30 and RG40 in double precision (ci/ulift/README.md): 3 steps, a cold start only. RGCPL30's twelve steps took 3204 s each there, most of
+# it swapping (run 52815511056): 10.7 h, and a job has 6. The states after steps 1 and 2 stay, and the checkpoint is the state after step 3
+THREE_STEPS = {"RGCPL30S3": "RGCPL30", "RG40S3": "RG40"}
+for _case, _base in THREE_STEPS.items():
+    _dt = 180 if _base == "RGCPL30" else 240
+    twelve_steps(_case, _base, _dt, forecast=3 * _dt, history=3 * _dt)
+    ONE_TRIAL_CASES += (_case,)
+REGION_CASES["RGCPL30S3"], REGION_DT["RGCPL30S3"], LBC_CASES["RGCPL30S3"] = REGION_CASES["RGCPL30"], REGION_DT["RGCPL30"], LBC_CASES["RGCPL30"]
+del INTERVAL_CASES["RG40S3"]  # MESH_CASES has the step
+MESH_CASES["RG40S3"], TINY_CASES["RG40S3"], BETWEEN_MESHES["RG40S3"] = MESH_CASES["RG40"], TINY_CASES["RG40"], BETWEEN_MESHES["RG40"]
+DROP_STATES += tuple(THREE_STEPS)
+DISK_GIB.update({case: DISK_GIB[base] for case, base in THREE_STEPS.items()})
 SOIL_BELOW = 0.5  # m, the thickness of each soil layer below MPAS's four
 # What table_text changes in MPAS's NoahmpTable.TBL
 NOAHMP_TABLES = {"RGNMPRUC": "ruc", "RGNMPRUCD10": "ruc", "RGNMTEXTRA": "extra", "RGNMTORDER": "order", "RGNMTUNUSED": "unused"}
@@ -2654,6 +2690,11 @@ for _case, (_base, _before, _after, _) in RESTART_BLOCKS.items():
 # Two forms of ci/rgsio: a checkpoint with a field that no active package has, and an output file with the name of MPAS's restart_timestamp
 FORM_CASES.update({"RGRAUX": ("RGR", 12, (6, 12)), "RGSTRSTAMP": ("RGR", 12, None)})
 CASES.update({case: CASES["RGR"] for case in ("RGRAUX", "RGSTRSTAMP")})
+# The checkpoint with every field of the restart stream whose package is off, as a run with other schemes may leave them (not run yet)
+AUX_ALL = {"RGRAUXF": "RGR", "RGCPRAUXF": "RGCPR"}
+FORM_CASES.update({case: (base, 12, (6, 12)) for case, base in AUX_ALL.items()})
+CASES.update({case: CASES[base] for case, base in AUX_ALL.items()})
+AUX_DIMS = {"nSoilComps": 8, "nSnowLevels": 3, "nzSnowLevels": 7, "SIXTY": 60}  # Registry_noahmp.xml:7-19, with four soil levels
 AUX_FIELD, AUX_VALUE = "soilcomp", -9999.0  # Noah-MP's, on nSoilComps = 8 (Registry_noahmp.xml:27)
 # The step enters Kessler's scheme: there must be cloud water after the start (validate_cloud)
 CLOUD_CASES = ("SCDT1", "SCDT2", "SCDT6", "SCDT6P4", "SCLESDT6", "SCTKEDT6")
@@ -2731,6 +2772,40 @@ FORM_HISTORY = {"MWSTR": 2, "RGR24MULT": 73, "RGSUSDATE": 19, "RGSUSROT": 19,
                 "RGSUSREF": 19, "RGSSTREF": 35, "RGSSTROT": 65}
 CASES.update({case: CASES[FORM_CASES[case][0]] for case in (*SST_FORMS, "MWSTR", "RGR24MULT")})
 
+# Input files of other forms (ci/rgsio/README.md), not run yet: an init file of two records, packages in the surface stream, the gravity
+# wave drag's files by the year of the start
+FORM_CASES.update({"RGINREC": ("RGR", 12, None), "RGSSTPKG": ("RGSST", 36, None), "RGNGWTOK": ("RGNGW", 12, None)})
+CASES.update({case: CASES[FORM_CASES[case][0]] for case in ("RGINREC", "RGSSTPKG", "RGNGWTOK")})
+# Other spellings of what list-directed READs take: restart_timestamp, the soundings' places, the clock's two times; not run yet
+FORM_CASES.update({"RGRQUOTE": ("RGR", 12, (6, 6)), "RGSNDCR": ("RGSND", 12, None), "RGDATE": ("RGR24", 144, None), "RGDATE2": ("RGR24", 144, None)})
+CASES.update({case: CASES[FORM_CASES[case][0]] for case in ("RGRQUOTE", "RGSNDCR", "RGDATE", "RGDATE2")})
+FORM_HISTORY.update(RGDATE=24, RGDATE2=24)
+CLOCK_SPELLINGS = {"RGDATE": ("%Y-%m-%d", "{0.year}-{0.month}-{0.day}_{0.hour}:{0.minute}:{0.second}"),  # config_start_time, config_stop_time
+                   "RGDATE2": ("{0.year}-{0.month}-{0.day}_{0.hour}:{0.minute}:{0.second}", "%Y-%m-%d")}
+# The mountain wave's mesh, which is joined at its four sides, with is_periodic = YES and its two periods; not run yet
+FORM_CASES["MWPER"], FORM_HISTORY["MWPER"], CASES["MWPER"] = ("MW", 10, None), 2, CASES["MW"]
+PLANE_GEOMETRY = ("edgeNormalVectors", "coeffs_reconstruct", "deformation_coef_c2", "deformation_coef_s2", "deformation_coef_cs", "deformation_coef_c",
+                  "deformation_coef_s", "uReconstructX", "uReconstructY", "uReconstructZ")
+# RGBOOT: the mesh from the file of the day before, another state in it, and the state from the start's; not run yet
+FORM_CASES["RGBOOT"], CASES["RGBOOT"] = ("RGR", 12, None), CASES["RGR"]
+# RGINVAR: the init file in two, the fields of the stream `invariant` (Registry.xml:506-598) and the others; the checkpoint has the others alone. Not run yet
+FORM_CASES["RGINVAR"], CASES["RGINVAR"] = ("RGR", 12, (6, 12)), CASES["RGR"]
+INVARIANT_FIELDS = (
+    "latCell lonCell xCell yCell zCell indexToCellID latEdge lonEdge xEdge yEdge zEdge indexToEdgeID latVertex lonVertex xVertex yVertex zVertex "
+    "indexToVertexID cellsOnEdge nEdgesOnCell nEdgesOnEdge edgesOnCell edgesOnEdge weightsOnEdge dvEdge dcEdge angleEdge areaCell areaTriangle "
+    "edgeNormalVectors localVerticalUnitVectors cellTangentPlane cellsOnCell verticesOnCell verticesOnEdge edgesOnVertex cellsOnVertex "
+    "kiteAreasOnVertex fEdge fVertex meshDensity nominalMinDc bdyMaskCell bdyMaskEdge bdyMaskVertex cf1 cf2 cf3 zgrid rdzw dzu rdzu fzm fzp zxu "
+    "zz zb zb3 dss deriv_two coeffs_reconstruct isltyp ivgtyp mminlu isice_lu iswater_lu landmask shdmin shdmax snoalb albedo12m greenfrac var2d "
+    "con oa1 oa2 oa3 oa4 ol1 ol2 ol3 ol4 soilcomp soilcl1 soilcl2 soilcl3 soilcl4").split()
+# The surface stream with a record_interval of an hour, which the physics' alarm has, beside reads at the start and at 05:00 (RGSUSREF's file); lbc_in's of three
+# hours; a surface input_interval of zero, a read in every step from a file with records 20 minutes apart. Not run yet
+SST_FORMS["RGRECSFC"], FORM_EARLY["RGRECSFC"] = SST_FORMS["RGSUSREF"], 3600
+FORM_CASES.update({"RGRECSFC": ("RGSUS", 33, None), "RGRECLBC": ("RGL", 6, None), "RGSFCZERO": ("RGSUS", 6, None)})
+FORM_HISTORY.update(RGRECSFC=33, RGSFCZERO=3)
+CASES.update({case: CASES[FORM_CASES[case][0]] for case in ("RGRECSFC", "RGRECLBC", "RGSFCZERO")})
+SURFACE_PACKAGES = {None: "bl_ysu_in", "sst": "mp_wsm6_in", "xice": "mp_thompson_in"}  # of the stream (None) and of its fields; the last is off
+UGWP_TEMPLATES = {"ugwp_oro_data_in": "ugwp_oro.$Y.nc", "ugwp_ngw_in": "ugwp_limb.$Y.nc"}
+
 # ci/rgout: the ends of the clock, the alarm of the physics diagnostics, fields of the dynamics in a stream.
 # CLOCK_ENDS: config_run_duration and config_stop_time in s from the start, None for 'none'; the final_only stream's file.
 CLOCK_ENDS = {"RGZERO": (0, None, "last.nc"), "RGEQUAL": (None, 0, "last.nc"), "RGEQUALR": (None, 0, "last.nc"), "RGLZERO": (0, None, "last.nc"),
@@ -2747,13 +2822,17 @@ DYNAMICS_FIELDS = {
                "euler_tend_theta east north tend_w_pgf tend_w_buoy").split(),
     "RGIAUH": ["u_amb", "rho_amb", "theta_amb"],
     "RGLHIST": "lbc_u lbc_ru lbc_w lbc_rho lbc_rho_zz lbc_rho_edge lbc_theta lbc_rtheta_m".split(),
-    "SCLESH": "bn2 eddy_visc_vert eddy_visc_horz prandtl_3d_inv".split(), "SCTKEH": "bn2 eddy_visc_vert eddy_visc_horz prandtl_3d_inv".split()}
+    "SCLESH": "bn2 eddy_visc_vert eddy_visc_horz prandtl_3d_inv".split(), "SCTKEH": "bn2 eddy_visc_vert eddy_visc_horz prandtl_3d_inv".split(),
+    "RGNGWOUT": ["LATS", "DAYS", "ABSMF"]}  # not run yet
 DYNAMICS_ZERO = {"RGHIST": ("tend_w_pgf", "tend_w_buoy"), "SCLESH": ("prandtl_3d_inv",)}  # never assigned: the Registry's default in every record
-OUTPUT_CASES = (*CLOCK_ENDS, *DIAG_ALARMS, *DYNAMICS_FIELDS)
+# The same with a stream whose packages are all inactive (INACTIVE) or the diagnostics' record_interval of one step; not run yet
+OTHER_ALARMS = {"RGINACTD": ("RG", 2, 3, "step"), "RGINACTR": ("RG", 2, 3, "step"), "RGRECDIA": ("RG", 4, 2, "step")}
+INACTIVE = {"RGINACTD": "diagnostics", "RGINACTR": "restart"}
+OUTPUT_CASES = (*CLOCK_ENDS, *DIAG_ALARMS, *OTHER_ALARMS, *DYNAMICS_FIELDS)
 FORM_CASES.update({case: ("RGL" if case == "RGLZERO" else "RGR", 0 if 0 in ends[:2] else 1, None) for case, ends in CLOCK_ENDS.items()})
 FORM_CASES["RGEQUALR"] = ("RGR", 6, (6, 0))
-FORM_CASES.update({case: (row[0], 4, None) for case, row in DIAG_ALARMS.items()})
-FORM_CASES.update({case: (base, 2, None) for case, base in zip(DYNAMICS_FIELDS, ("RG", "RGIAU", "RGL", "SCLES", "SCTKE"))})
+FORM_CASES.update({case: (row[0], 4, None) for case, row in {**DIAG_ALARMS, **OTHER_ALARMS}.items()})
+FORM_CASES.update({case: (base, 2, None) for case, base in zip(DYNAMICS_FIELDS, ("RG", "RGIAU", "RGL", "SCLES", "SCTKE", "RGNGW"))})
 CASES.update({case: CASES[FORM_CASES[case][0]] for case in OUTPUT_CASES})
 
 # The I/O tasks (ci/rgpio/README.md): RG[CP]PIO<tasks>S<stride>P<ranks>, config_pio_num_iotasks and config_pio_stride as written, 0 for the
@@ -3711,6 +3790,8 @@ def prepare_phases(case, downloads, build, trial):
         raise ValueError(f"{case}: precision {FLAVOUR} is not requested")
     if case in SINGLE_ONLY and FLAVOUR != "single":
         raise ValueError(f"{case} in double precision needs about 145 GiB of memory; a runner has 13 GiB and 76 GiB of swap")
+    if case in THREE_STEPS and FLAVOUR != "double":
+        raise ValueError(f"{case} is {THREE_STEPS[case]} in double precision; single precision runs {THREE_STEPS[case]} itself")
     if case in STREAMS_CASES:
         prepare_phases(STREAMS_CASES[case], downloads, build, trial)
         prepare_streams(case, trial)
@@ -4122,7 +4203,7 @@ def form_start(trial):
 
 
 def form_stamp(case, moment):
-    return re.sub("^2000-", "0000-", stamp_of(moment)) if case in (*FORM_DRY, "MWSTR", "SCLESH", "SCTKEH") else stamp_of(moment)
+    return re.sub("^2000-", "0000-", stamp_of(moment)) if case in (*FORM_DRY, "MWSTR", "MWPER", "SCLESH", "SCTKEH") else stamp_of(moment)
 
 
 def output_clock(case, text, start):
@@ -4154,13 +4235,19 @@ def output_streams(case, root, dt):
         stream(root, "extra").set("filename_template", "extra.nc")
         stream(root, "extra").set("filename_interval", "none")
         return
-    _, *steps, when = DIAG_ALARMS[case]
+    _, *steps, when = {**DIAG_ALARMS, **OTHER_ALARMS}[case]
     for item, every in zip((output, diagnostics), steps):
         item.set("output_interval", duration(every * dt) if every else "none")
         for child in list(item):
             item.remove(child)
         for name in ("xtime", "u"):
             ET.SubElement(item, "var", name=name)
+    if case in INACTIVE:  # config_IAU_option is 'off'
+        stream(root, INACTIVE[case]).set("packages", "iau")
+    if case == "RGINACTR":
+        stream(root, "restart").set("output_interval", duration(2 * dt))
+    if case == "RGRECDIA":
+        diagnostics.set("record_interval", duration(dt))
     # each write of w_velocity_max sets it back: MAX, whose state files are compared for some steps only, goes without
     add_stream(root, "state", DIAG_FIELDS[:-1] if case.endswith("MAX") else DIAG_FIELDS, duration(dt) if when == "step" else when)
     if when != "step":
@@ -4178,7 +4265,7 @@ def prepare_forms(case, trial):
     if not again and (trial / RESTART_PHASE).exists():
         shutil.rmtree(trial / RESTART_PHASE)
     dt = int(plan["dt_seconds"])
-    if case.startswith("RGSUS"):
+    if case.startswith("RGSUS") or case in ("RGRECSFC", "RGSFCZERO"):
         dt = plan["dt_seconds"] = 600
     if case == "MWSTR":
         shutil.copytree(trial / "forecast", trial / RESTART_PHASE, symlinks=True)
@@ -4194,12 +4281,17 @@ def prepare_forms(case, trial):
         text = set_nml((run / "namelist.atmosphere").read_text(), "config_run_duration", f"'{duration((steps if phase == 'forecast' else again[1]) * dt)}'")
         if case in CLOCK_ENDS and (case != "RGEQUALR" or phase == RESTART_PHASE):
             text = output_clock(case, text, checkpoint or start)
-        if case in SST_FORMS:
+        if case in SST_FORMS or case == "RGSFCZERO":
             text = set_nml(text, "config_dt", f"{dt}.0")
         if phase == RESTART_PHASE:
-            text = set_nml(text, "config_start_time", "'file'" if case in ("RGTSN", "RGEQUALR") else f"'{form_stamp(case, checkpoint)}'")
+            text = set_nml(text, "config_start_time", "'file'" if case in ("RGTSN", "RGEQUALR", "RGRQUOTE") else f"'{form_stamp(case, checkpoint)}'")
             if case == "MWSTR":
                 text = set_nml(text, "config_do_restart", "true")
+        if case in CLOCK_SPELLINGS:
+            first, last = (moment.strftime(form) if "%" in form else form.format(moment)
+                           for form, moment in zip(CLOCK_SPELLINGS[case], (start, start + timedelta(seconds=steps * dt))))
+            text = set_nml(set_nml(text, "config_start_time", f"'{first}'"), "config_run_duration", "'none'")
+            text = (set_nml if assignment(text, "config_stop_time") else lambda t, n, v: add_nml(t, "config_run_duration", n, v))(text, "config_stop_time", f"'{last}'")
         if case == "RGTSN":
             text = add_nml(text, "config_pio_stride", "config_restart_timestamp_name", f"'{FORM_TIMESTAMP}'")
         if case in FORM_TASKS:
@@ -4215,7 +4307,7 @@ def prepare_forms(case, trial):
         diagnostics.set("output_interval", duration(3 * dt))
         restart.set("filename_template", template)
         # the restart run of a file with several records does not write into the file it has open for reading
-        restart.set("output_interval", "none" if not again or (case == "RGRREC" and phase == RESTART_PHASE)
+        restart.set("output_interval", "none" if not again or (case in ("RGRREC", "RGRQUOTE") and phase == RESTART_PHASE)
                     else duration(again[0] * dt if phase == "forecast" and case != "RGRREC" else 6 * dt))
         if case in SST_FORMS:
             surface = stream(root, "surface")
@@ -4237,6 +4329,12 @@ def prepare_forms(case, trial):
             for name, when in (("begin", "initial_only"), ("end", "final_only")):
                 add_stream(root, name, ("u", "w", "theta", "rho"), when)
                 del stream(root, name).attrib["filename_interval"]
+        if case == "MWPER":
+            output.set("filename_template", "history.$Y-$M-$D_$h.$m.$s.nc")
+            output.attrib.pop("filename_interval", None)
+            diagnostics.set("output_interval", "none")
+            add_stream(root, "geometry", PLANE_GEOMETRY, "initial_only")
+            del stream(root, "geometry").attrib["filename_interval"]
         if case == "RGR24MULT":
             diagnostics.set("output_interval", duration(every * dt))
             if phase == "forecast":
@@ -4290,6 +4388,31 @@ def prepare_forms(case, trial):
                 stream(root, "input").set("filename_template", "x1.$M242.init.nc")
             if case in FORM_EARLY:
                 surface.set("reference_time", stamp_of(start - timedelta(seconds=FORM_EARLY[case])))
+        if case == "RGSSTPKG":
+            surface = stream(root, "surface")
+            surface.set("packages", SURFACE_PACKAGES[None])
+            for listed in surface.findall("file") + surface.findall("var"):
+                surface.remove(listed)
+            for name in ("sst", "xice"):
+                ET.SubElement(surface, "var", name=name, packages=SURFACE_PACKAGES[name])
+        if case == "RGRECSFC":
+            stream(root, "surface").set("record_interval", "01:00:00")
+        if case == "RGRECLBC":
+            stream(root, "lbc_in").set("record_interval", "03:00:00")
+        if case == "RGSFCZERO":
+            for name, value in (("input_interval", "00:00:00"), ("record_interval", duration(2 * dt)), ("filename_interval", "none")):
+                stream(root, "surface").set(name, value)
+            add_stream(root, "sea", ("sst", "xice", "xicem", "skintemp"), duration(dt))
+        if case == "RGBOOT":
+            for name, value in (("filename_template", "ic.$Y-$M-$D.nc"), ("filename_interval", "none"), ("reference_time", stamp_of(start - timedelta(days=1)))):
+                stream(root, "input").set(name, value)
+        if case == "RGINVAR":
+            root.insert(0, ET.Element("immutable_stream", name="invariant", type="input", filename_template="invariant.nc", filename_interval="none",
+                                      input_interval="initial_only"))
+        if case == "RGNGWTOK":
+            for name, new in UGWP_TEMPLATES.items():
+                stream(root, name).set("filename_template", new)
+                stream(root, name).set("filename_interval", "none")
         if case == "RGLONE":
             stream(root, "lbc_in").set("filename_template", "lbc.nc")
             stream(root, "lbc_in").set("filename_interval", "none")
@@ -4307,7 +4430,7 @@ def prepare_forms(case, trial):
             if case == "MWSTR":
                 name = name.replace("2000-", "0000-")
             plan["input_restart"] = name
-            if case not in ("RGRATT", "RGRAUX"):  # stage_forms makes theirs
+            if case not in ("RGRATT", "RGRAUX", *AUX_ALL):  # stage_forms makes theirs
                 (run / name).parent.mkdir(exist_ok=True)
                 (run / name).symlink_to(os.path.relpath(trial / "forecast" / name, (run / name).parent))
     if case == "RGFLT":  # the init file in single precision
@@ -4329,8 +4452,9 @@ def prepare_forms(case, trial):
     (trial / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
 
 
-def copy_records(out, wanted, change=None, single=()):
-    """`out`, a CDF-5 file with the records `wanted` = [(path, index)] of files with one layout, the variables `single` in single precision.
+def copy_records(out, wanted, change=None, single=(), only=lambda name: True):
+    """`out`, a CDF-5 file with the records `wanted` = [(path, index)] of files with one layout, the variables `single` in single precision,
+    of the variables those that only(name) takes.
     change(data) works on the open result."""
     import netCDF4 as nc
 
@@ -4347,14 +4471,46 @@ def copy_records(out, wanted, change=None, single=()):
                     for name, dim in a.dimensions.items():
                         o.createDimension(name, None if dim.isunlimited() else len(dim))
                     for name, v in a.variables.items():
+                        if not only(name):
+                            continue
                         o.createVariable(name, "f4" if name in single else v.dtype, v.dimensions).setncatts({x: v.getncattr(x) for x in v.ncattrs()})
                 for name, v in a.variables.items():
+                    if not only(name):
+                        continue
                     if "Time" in v.dimensions:
                         o.variables[name][n] = v[index]
                     elif n == 0:
                         o.variables[name][...] = v[...]
         if change:
             change(o)
+
+
+def plane_periods(data):
+    """The two periods of a plane of cells in rows and columns; every edge must then join cells dcEdge apart, some of them over each seam."""
+    import numpy as np
+
+    x, y, dc = (np.ma.getdata(data[name][:]).astype("f8") for name in ("xCell", "yCell", "dcEdge"))
+    columns, rows = (np.unique(np.round(a, 2)) for a in (x, y))
+    periods = [float(np.round(columns[-1] - columns[0] + columns[1] - columns[0], 2)), 0.5 * float(dc[0]) * len(rows)]
+    ends = np.ma.getdata(data["cellsOnEdge"][:]) - 1
+    if ends.min() < 0 or ends.max() >= len(x):
+        raise ValueError("an edge of the plane has one cell")
+    gaps = []
+    for a, period in zip((x, y), periods):
+        gap = a[ends[:, 1]] - a[ends[:, 0]]
+        over = np.abs(gap) > 0.5 * period
+        if not over.any():
+            raise ValueError("no edge crosses a side of the plane")
+        gaps.append(np.where(over, gap - np.sign(gap) * period, gap))
+    if np.abs(np.hypot(*gaps) - dc).max() > 1e-3 * dc.mean():
+        raise ValueError(f"periods {periods}: an edge does not join neighbours")
+    return periods
+
+
+def package_fields():
+    """(name, type, dimensions as in the file) of the restart stream's fields that a package switches on."""
+    rows = [line.split("\t") for line in (CI_DIR / "rgsio" / "package_fields.tsv").read_text().splitlines() if not line.startswith("#")]
+    return [(name, kind, tuple(dims.split())) for name, kind, dims, _ in rows]
 
 
 def stage_forms(trial, phase):
@@ -4395,6 +4551,71 @@ def stage_forms(trial, phase):
     if case == "RGFLT1":
         (run / plan["init_file"]).unlink()
         copy_records(run / plan["init_file"], [(trial / "init" / plan["init_file"], 0)], single=("theta",))
+    if case == "MWPER":
+        name = plan["init_file"]
+        (run / name).unlink()
+        shutil.copyfile(trial / "init" / name, run / name)
+        with nc.Dataset(run / name, "a") as o:
+            periods = plane_periods(o)
+            o.setncattr("is_periodic", "YES")
+            for att, value in zip(("x_period", "y_period"), periods):
+                o.setncattr(att, type(o.getncattr(att))(value))
+    if case == "RGINREC":  # an hour before the start another state, then the start's: MPAS must read the second record everywhere
+        name = plan["init_file"]
+        source = trial / "init" / name
+        start = datetime.strptime(records(source)[0], "%Y-%m-%d_%H:%M:%S")
+
+        def change(o):
+            o.variables["xtime"][0] = letters(stamp_of(start - timedelta(hours=1)))
+            for field in ("theta", "skintemp", "tslb"):  # the state, the physics' fields of one and of several levels
+                o.variables[field][0] = o.variables[field][0] + 2.0
+        (run / name).unlink()
+        copy_records(run / name, [(source, 0), (source, 0)], change)
+    if case == "RGBOOT":
+        source, start = trial / "init" / plan["init_file"], form_start(trial)
+
+        def earlier(o):  # the bootstrap's fields stay
+            o.variables["xtime"][0] = letters(stamp_of(start - timedelta(days=1)))
+            for field in ("theta", "skintemp", "tslb"):
+                o.variables[field][0] = o.variables[field][0] + 2.0
+            o.variables["fEdge"][:] = o.variables["fEdge"][:] * 0.5
+        (run / plan["init_file"]).unlink()
+        copy_records(run / f"ic.{start - timedelta(days=1):%Y-%m-%d}.nc", [(source, 0)], earlier)
+        copy_records(run / f"ic.{start:%Y-%m-%d}.nc", [(source, 0)])
+    if case == "RGSSTPKG":  # an ice cover that would show at once if MPAS read it
+        source = trial / SFC_PHASE / plan["sfc"]["file"]
+
+        def change(o):
+            o.variables["xice"][:] = 1.0 - o.variables["xice"][:]
+        (run / source.name).unlink()
+        copy_records(run / source.name, [(source, n) for n in range(len(records(source)))], change)
+    if case == "RGSFCZERO":
+        source = trial / SFC_PHASE / plan["sfc"]["file"]
+        (run / source.name).unlink()
+
+        def times(data):
+            for n in range(3):
+                data["xtime"][n] = letters(stamp_of(form_start(trial) + timedelta(minutes=20 * n)))
+        copy_records(run / source.name, [(source, n) for n in range(3)], times)
+    if case == "RGINVAR":
+        source, name = trial / "init" / plan["init_file"], plan["init_file"]
+        copy_records(run / "invariant.nc", [(source, 0)], only=lambda v: v in INVARIANT_FIELDS)
+        (run / name).unlink(missing_ok=True)
+        if phase != RESTART_PHASE:
+            copy_records(run / name, [(source, 0)], only=lambda v: v not in INVARIANT_FIELDS)
+    if case == "RGNGWTOK":  # the files of the start's year, and beside them the year before with half of every value
+        year = form_start(trial).year
+        for name, old in (("ugwp_oro_data_in", plan["ugwp"]["oro_file"]), ("ugwp_ngw_in", plan["ugwp"]["ngw_file"])):
+            source = (run / old).resolve()
+            (run / old).unlink()
+            for y in (year - 1, year):
+                shutil.copyfile(source, run / UGWP_TEMPLATES[name].replace("$Y", str(y)))
+            (run / UGWP_TEMPLATES[name].replace("$Y", str(year - 1))).chmod(0o644)
+            with nc.Dataset(run / UGWP_TEMPLATES[name].replace("$Y", str(year - 1)), "a") as o:
+                o.set_auto_maskandscale(False)
+                for v in o.variables.values():
+                    if v.dtype in ("f4", "f8"):
+                        v[...] = v[...] * 0.5
     if case == "RGAPH" and phase == RESTART_PHASE:
         shutil.copyfile(trial / "forecast" / "history.nc", run / "history.nc")
     if case == "RGLONE":
@@ -4436,9 +4657,32 @@ def stage_forms(trial, phase):
             o.createDimension("nSoilComps", 8)
             o.createVariable(AUX_FIELD, "f8" if FLAVOUR == "double" else "f4", ("nCells", "nSoilComps"))[:] = np.full((len(o.dimensions["nCells"]), 8), AUX_VALUE)
         copy_records(run / plan["input_restart"], [(trial / "forecast" / plan["input_restart"], 0)], change)
+    if case in AUX_ALL and phase == RESTART_PHASE:
+        def change(o):
+            for name, kind, dims in package_fields():
+                if name in o.variables:
+                    continue
+                for d in dims:
+                    if d not in o.dimensions:
+                        o.createDimension(d, AUX_DIMS[d])
+                o.createVariable(name, "i4" if kind == "integer" else "f8" if FLAVOUR == "double" else "f4", dims)
+            for name, kind, dims in package_fields():
+                if name not in before:
+                    shape = [1 if d == "Time" else len(o.dimensions[d]) for d in dims]
+                    o.variables[name][:] = np.full(shape, AUX_VALUE)
+        with nc.Dataset(trial / "forecast" / plan["input_restart"]) as data:
+            before = set(data.variables)
+        copy_records(run / plan["input_restart"], [(trial / "forecast" / plan["input_restart"], 0)], change)
     if case == "RGEQUALR" and phase == RESTART_PHASE:
         (run / "restart_timestamp").unlink(missing_ok=True)
         (run / "restart_timestamp").write_text((trial / "forecast" / "restart_timestamp").read_text())
+    if case == "RGRQUOTE" and phase == RESTART_PHASE:  # an empty record, then the forecast's stamp in apostrophes, with CR LF
+        stamp = stamp_of(form_start(trial) + timedelta(seconds=FORM_CASES[case][2][0] * plan["dt_seconds"]))
+        (run / "restart_timestamp").unlink(missing_ok=True)
+        (run / "restart_timestamp").write_bytes(b"\r\n '" + stamp.encode() + b"'\r\n")
+    if case == "RGSNDCR":
+        places = run / plan["soundings"]["locations"]
+        places.write_bytes(places.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
     if case == "RGTSN" and phase == RESTART_PHASE:
         (run / FORM_TIMESTAMP).write_text((trial / "forecast" / FORM_TIMESTAMP).read_text())
 
@@ -4493,12 +4737,16 @@ def validate_outputs(trial, plan):
                 if case == "RGIAUH" and not (busy[0] and values[0].tobytes() == values[1].tobytes() == values[2].tobytes()):
                     raise ValueError(f"{case}: the increments {name} change")
         return
-    base, output, diagnostics, when = DIAG_ALARMS[case]
-    for name, every in (("history", output), ("diag", diagnostics)):
+    base, output, diagnostics, when = {**DIAG_ALARMS, **OTHER_ALARMS}[case]
+    for name, every in (("history", output), ("diag", 0 if case == "RGINACTD" else diagnostics)):
         if written(run, name) != (at(range(0, steps + 1, every)) if every else []):
             raise ValueError(f"{case}: {name} at {written(run, name)}")
     if written(run, "state") != at(range(steps + 1) if when == "step" else [steps]):
         raise ValueError(f"{case}: state at {written(run, 'state')}")
+    if case == "RGINACTR" and (list(run.glob("restart.*.nc")) or (run / "restart_timestamp").read_text().split() != at([steps])):
+        raise ValueError(f"{case}: a checkpoint, or no restart_timestamp of the last alarm")
+    if case == "RGRECDIA":
+        diagnostics = 1
     # mpas_atmphys_manager.F:615-644: the shorter of the two intervals, or the one there is
     alarm = min((n for n in (output, diagnostics) if n), default=0)
     found = [flag == "T" for flag in re.findall(r"time to calculate additional physics_diagnostics\s*=\s*([TF])", log)]
@@ -4516,6 +4764,8 @@ def validate_outputs(trial, plan):
         same = all(values[n][name].tobytes() == values[n - 1][name].tobytes() for name in ("relhum", "refl10cm", "refl10cm_1km"))
         if same == found[n - 1]:
             raise ValueError(f"{case}: step {n} {'computed' if found[n - 1] else 'did not compute'} the diagnostics, but the arrays say otherwise")
+    if case == "RGINACTD" and not (values[4]["refl10cm_1km_max"] < values[3]["refl10cm_1km_max"]).any():
+        raise ValueError(f"{case}: the maximum was not set back after step 3")
     if alarm and not (values[-1]["refl10cm_max"] > 0).any():
         raise ValueError(f"{case}: no column with a radar return")
 
@@ -4579,14 +4829,14 @@ def validate_forms(trial):
                             # Only the physics alarm changes the saved ice after initialization.
                             ice = data["xicem"][0]
                             changed = n > 1 and not np.array_equal(ice, previous)
-                            if changed != (n == 21600 // dt + 1):
+                            if changed != (n == (18000 if case == "RGRECSFC" else 21600) // dt + 1):
                                 raise ValueError(f"{case}: unexpected saved ice at step {n}")
                             previous = ice
                         held = np.ma.getdata(data["sst"][0])
                         same = np.mean(np.ma.getdata(source["sst"][:]) == held, axis=1)
                         if same[index] <= 0.5 or same.argmax() != index:
                             raise ValueError(f"{case} {phase} step {n}: expected SST record {index}, matches {same}")
-    if case in FORM_SURFACE + ("RGSSTM", "RGSSTH"):  # each history holds sst (stream_list.atmosphere.output): the record that MPAS had to read last before it
+    if case in FORM_SURFACE + ("RGSSTM", "RGSSTH", "RGSSTPKG"):  # each history holds sst (stream_list.atmosphere.output): the record that MPAS had to read last before it
         source, reads = trial / SFC_PHASE / plan["sfc"]["file"], []
         stamps, shift = records(source), FORM_EARLY.get(case, 0)
         for path in [p for phase in ("forecast", RESTART_PHASE) for p in sorted((trial / phase).glob("history.*.nc"))]:
@@ -4604,6 +4854,30 @@ def validate_forms(trial):
         print(case, "surface records in the history files:", *reads, flush=True)
         if len(set(reads)) < 2:
             raise ValueError(f"{case}: one record only")
+    if case == "RGRQUOTE" and not (trial / RESTART_PHASE / "restart_timestamp").read_bytes().startswith(b"\r\n '"):
+        raise ValueError(f"{case}: the restart run did not keep its restart_timestamp")
+    if case == "RGSNDCR":
+        every, stations = plan["soundings"]["interval_seconds"], plan["soundings"]["stations"]
+        wanted = sorted(f"{name}.{start + timedelta(seconds=s):%Y%m%d%H%M}.snd" for s in range(0, steps * dt + 1, every) for name in stations)
+        found = sorted(p.name for p in (trial / "forecast").glob("*.snd"))
+        if found != wanted:
+            raise ValueError(f"{case}: soundings {found}")
+    if case in ("RGSFCZERO", "RGRECSFC"):
+        log = (trial / "forecast" / "log.atmosphere.0000.out").read_text()
+        read = re.findall(r"Read 'surface' input stream valid at (\S+)", log)
+        if case == "RGSFCZERO" and read != [stamp_of(start + timedelta(minutes=20 * (n // 2))) for n in range(steps)]:
+            raise ValueError(f"{case}: read {read}")
+    if case == "RGINVAR":
+        for path in sorted((trial / "forecast").glob("restart.*.nc")):
+            with nc.Dataset(path) as data:
+                if set(INVARIANT_FIELDS) & set(data.variables) or not {"u", "rho", "u_init", "skintemp"} <= set(data.variables):
+                    raise ValueError(f"{case}: {path.name} has fields of the invariant stream, or not its own")
+    if case == "RGBOOT" and "input file 'ic.2026-10-11.nc'" not in (trial / "forecast" / "log.atmosphere.0000.out").read_text():
+        raise ValueError(f"{case}: the mesh is not from the file of the reference time")
+    if case in ("RGINREC", "RGBOOT"):  # the first history is the start's state: theta is diagnosed anew from theta_m, the record before is 2 K warmer
+        with nc.Dataset(trial / "init" / plan["init_file"]) as a, nc.Dataset(sorted((trial / "forecast").glob("history.*.nc"))[0]) as b:
+            if float(np.abs(np.ma.getdata(a["theta"][0]) - np.ma.getdata(b["theta"][0])).max()) > 0.1:
+                raise ValueError(f"{case}: the first history does not hold the second record's theta")
     if case == "RGFLT1":
         with nc.Dataset(trial / "forecast" / plan["init_file"]) as data:
             if [n for n, v in data.variables.items() if v.dtype == np.float32] != ["theta"]:
@@ -4633,6 +4907,21 @@ def validate_forms(trial):
                     raise ValueError(f"{case}: {path.name} has {AUX_FIELD}")
         if not any(path.name.startswith("restart.") for path in written):
             raise ValueError(f"{case}: the restart run wrote no checkpoint")
+    if case in AUX_ALL:
+        with nc.Dataset(trial / "forecast" / plan["input_restart"]) as data:
+            own = set(data.variables)
+        added = [name for name, *_ in package_fields() if name not in own]
+        with nc.Dataset(trial / RESTART_PHASE / plan["input_restart"]) as data:
+            if not {"soilcomp", "isnowxy", "nwfa"} <= set(added) or not all((data[name][:] == AUX_VALUE).all() for name in added):
+                raise ValueError(f"{case}: the checkpoint has not the fields it was given")
+        written = [path for path in (trial / RESTART_PHASE).glob("*.nc") if not path.is_symlink() and path.name != plan["input_restart"]]
+        for path in written:
+            with nc.Dataset(path) as data:
+                if set(added) & set(data.variables):
+                    raise ValueError(f"{case}: {path.name} has {sorted(set(added) & set(data.variables))}")
+        if not any(path.name.startswith("restart.") for path in written):
+            raise ValueError(f"{case}: the restart run wrote no checkpoint")
+        print(f"{case}: {len(added)} fields of packages that are off in the checkpoint: {' '.join(added)}")
     if case == "RGSTRSTAMP" and any(not path.is_symlink() for path in (trial / "forecast").glob("*.nc")):
         raise ValueError(f"{case}: more than one output file")
     if case == "RGRREC":
@@ -4897,7 +5186,7 @@ def prepare_one(case, downloads, build, trial):
                     "initdump_fields"):
             plan.pop(key, None)
     if one_phase:
-        plan.update(state_steps=list(RETAINED[case] if case in GENERATED else OFF_STATES), bisection_template=BISECTION_TEMPLATE, bisection_fields=[*BISECTION_FIELDS, "scalars"])
+        plan.update(state_steps=list(RETAINED[case] if case in GENERATED else OFF_STATES[:2] if case in THREE_STEPS else OFF_STATES), bisection_template=BISECTION_TEMPLATE, bisection_fields=[*BISECTION_FIELDS, "scalars"])
 
     restart_run = plan.get("restart_run")
     for phase, seconds in (("steps", STEPS * dt), ("forecast", forecast_seconds),
