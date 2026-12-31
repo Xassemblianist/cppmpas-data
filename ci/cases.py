@@ -2673,17 +2673,23 @@ ONE_TRIAL_CASES += ("RGPOM60",)
 DISK_GIB["RGPOM60"] = 40
 # ---- Restart runs on other blocks than the forecast (ci/rgranks/README.md); none has run ---------------------
 # case: the case whose set-up it takes, config_dt in s, the step of the checkpoint; 12 steps, the restart run from the checkpoint to their end
-RESTART_STEPS = {"RGR5": ("RGN", 600, 5), "RGCPR5": ("RGCPN", 600, 5), "RGR6D3": ("RGN", 180, 6), "RGCPR6D11": ("RGCPN", 660, 6)}
+RESTART_STEPS = {"RGR5": ("RGN", 600, 5), "RGCPR5": ("RGCPN", 600, 5), "RGR6D3": ("RGN", 180, 6), "RGCPR6D11": ("RGCPN", 660, 6),
+                 "RGLR5": ("RGL", 720, 5)}
 for _case, (_base, _dt, _first) in RESTART_STEPS.items():
     if _case in CASES:
         raise ValueError(f"{_case} is already a case")
     same_set_up(_case, _base)
     INTERVAL_CASES[_case] = (*INTERVAL_CASES.get(_base, ()), ("config_dt", f"{_dt}.0"))
     LONG_CASES[_case], FORECAST_RESTART_SECONDS[_case], RESTART_CASES[_case] = (12 * _dt,) * 2, _first * _dt, ((12 - _first) * _dt,) * 3
+LBC_CASES["RGLR5"], LBC_SIX_HOURS = (21600, LBC_CASES["RGL"][1][:2]), (*LBC_SIX_HOURS, "RGLR5")
 RESTART_BLOCKS = {  # case: its one-rank case, the ranks before the checkpoint and after it, a file with the blocks of the restart run or None for rg_partition's
     "RGR5P14": ("RGR5", 1, 4, None), "RGR5P12": ("RGR5", 1, 2, None), "RGR5P21": ("RGR5", 2, 1, None), "RGR5P41": ("RGR5", 4, 1, None),
     "RGR5P42": ("RGR5", 4, 2, None), "RGR5P24": ("RGR5", 2, 4, None), "RGCPR5P42": ("RGCPR5", 4, 2, None), "RGMETP4": ("RGR6D3", 4, 4, "x1.10242.graph.info.part.4"),
-    "RGCPMETP4": ("RGCPR6D11", 4, 4, "x1.10242.graph.info.part.4")}
+    "RGCPMETP4": ("RGCPR6D11", 4, 4, "x1.10242.graph.info.part.4"),
+    "RGCPR5P14": ("RGCPR5", 1, 4, None), "RGCPR5P41": ("RGCPR5", 4, 1, None), "RGLR5P14": ("RGLR5", 1, 4, None), "RGLR5P41": ("RGLR5", 4, 1, None),
+    # METIS's blocks with single cells moved, so that their sizes have the remainders by 4 of rg_partition's
+    "RGBLKP4": ("RGR5", 4, 4, "x1.10242.graph.info.part.4.moved"), "RGCPBLKP4": ("RGCPR5", 4, 4, "x1.10242.graph.info.part.4.moved"),
+    "RGBLKP2": ("RGR5", 2, 2, "x1.10242.graph.info.part.2.moved"), "RGLRBLKP4": ("RGLR5", 4, 4, "rgl.graph.info.part.4.moved")}
 for _case, (_base, _before, _after, _) in RESTART_BLOCKS.items():
     # plan.json's mpi_ranks and partition_file: the forecast's, or the restart run's if the forecast is on one rank
     PARALLEL_CASES[_case], CASES[_case] = (_base, _before if _before > 1 else _after), CASES[_base]
@@ -2768,7 +2774,13 @@ FORM_CASES.update({
     "RGSUSREF": ("RGSUS", 38, None), "RGSSTREF": ("RGSUS", 35, None),
     "RGSSTROT": ("RGSUS", 65, None), "RGSSTTOK": ("RGSUS", 12, None),
     "MWSTR": ("MW", 10, (5, 5)), "RGR24MULT": ("RGR24", 73, (73, 71))})
-FORM_HISTORY = {"MWSTR": 2, "RGR24MULT": 73, "RGSUSDATE": 19, "RGSUSROT": 19,
+# Restart runs of the idealized cases on other ranks than the forecast (ci/rgranks/README.md), with NCAR's own blocks; not run yet
+IDEAL_RESTARTS = {"MWR5P12": ("MW", 1, 2), "MWR5P14": ("MW", 1, 4), "MWR5P21": ("MW", 2, 1), "MWR5P41": ("MW", 4, 1), "MWR5P24": ("MW", 2, 4),
+                  "MWR5P42": ("MW", 4, 2), "SCR5P41": ("SC", 4, 1)}
+FORM_CASES.update({case: (f"{base}P{before if before > 1 else after}", *((10, (5, 5)) if base == "MW" else (300, (200, 100))))
+                   for case, (base, before, after) in IDEAL_RESTARTS.items()})
+CASES.update({case: CASES[base] for case, (base, *_) in IDEAL_RESTARTS.items()})
+FORM_HISTORY = {**{case: 2 if base == "MW" else 100 for case, (base, *_) in IDEAL_RESTARTS.items()}, "MWSTR": 2, "RGR24MULT": 73, "RGSUSDATE": 19, "RGSUSROT": 19,
                 "RGSUSREF": 19, "RGSSTREF": 35, "RGSSTROT": 65}
 CASES.update({case: CASES[FORM_CASES[case][0]] for case in (*SST_FORMS, "MWSTR", "RGR24MULT")})
 
@@ -3784,6 +3796,33 @@ def prepare(case, downloads, build, trial):
     check_boundaries(trial)
 
 
+def archive_partition(archive, partition, package):
+    """The blocks NCAR's archive has for a number of ranks."""
+    with tarfile.open(archive, "r:gz") as source:
+        found = [m for m in source.getmembers() if m.isfile() and Path(m.name).name == partition]
+        if len(found) != 1:
+            raise ValueError(f"{archive.name} has {len(found)} files {partition}")
+        with source.extractfile(found[0]) as data, (package / partition).open("xb") as out:
+            shutil.copyfileobj(data, out)
+
+
+def restart_ranks(case, trial, downloads):
+    """Each run of an IDEAL_RESTARTS trial gets the blocks of its own number of ranks; a run on one rank gets none."""
+    base, before, after = IDEAL_RESTARTS[case]
+    plan = json.loads((trial / "plan.json").read_text())
+    plan["phase_ranks"] = {"forecast": before, RESTART_PHASE: after}
+    if before == 1:
+        (trial / "forecast" / plan["partition_file"]).unlink()
+    elif after != before:
+        (trial / RESTART_PHASE / plan["partition_file"]).unlink()
+        if after > 1:
+            again = f"{plan['partition_file'].rpartition('.')[0]}.{after}"
+            archive_partition(downloads / CASES[base][1], again, trial / "package")
+            (trial / RESTART_PHASE / again).symlink_to(Path("..") / "package" / again)
+            plan["restart_partition_file"] = again
+    (trial / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+
+
 def prepare_phases(case, downloads, build, trial):
     """Stage one trial of `case`; a multi-rank case (PARALLEL_CASES) is its one-rank case's trial plus the partition."""
     if case in GENERATED and FLAVOUR not in GENERATED[case].precisions:
@@ -3801,6 +3840,8 @@ def prepare_phases(case, downloads, build, trial):
             raise ValueError(f"{case}: the single-precision build has no other precision to read")
         prepare_phases(FORM_CASES[case][0], downloads, build, trial)
         prepare_forms(case, trial)
+        if case in IDEAL_RESTARTS:
+            restart_ranks(case, trial, downloads)
         return
     if case not in PARALLEL_CASES:
         prepare_one(case, downloads, build, trial)
@@ -3837,12 +3878,7 @@ def prepare_phases(case, downloads, build, trial):
     elif base in RG_CASES and case not in ARCHIVE_PARTITIONS:
         (package / partition).write_text(rg_partition(package / plan["mesh"], ranks))
     else:
-        with tarfile.open(downloads / CASES[base][1], "r:gz") as source:
-            found = [m for m in source.getmembers() if m.isfile() and Path(m.name).name == partition]
-            if len(found) != 1:
-                raise ValueError(f"{CASES[base][1]} has {len(found)} files {partition}")
-            with source.extractfile(found[0]) as data, (package / partition).open("xb") as out:
-                shutil.copyfileobj(data, out)
+        archive_partition(downloads / CASES[base][1], partition, package)
     blocks = [int(line) for line in (package / partition).read_text().split()]
     if case in GENERATED:
         spec.check_blocks(package / partition, GENERATED[case].run)
@@ -4203,7 +4239,7 @@ def form_start(trial):
 
 
 def form_stamp(case, moment):
-    return re.sub("^2000-", "0000-", stamp_of(moment)) if case in (*FORM_DRY, "MWSTR", "MWPER", "SCLESH", "SCTKEH") else stamp_of(moment)
+    return re.sub("^2000-", "0000-", stamp_of(moment)) if case in (*FORM_DRY, "MWSTR", *IDEAL_RESTARTS, "MWPER", "SCLESH", "SCTKEH") else stamp_of(moment)
 
 
 def output_clock(case, text, start):
@@ -4267,7 +4303,7 @@ def prepare_forms(case, trial):
     dt = int(plan["dt_seconds"])
     if case.startswith("RGSUS") or case in ("RGRECSFC", "RGSFCZERO"):
         dt = plan["dt_seconds"] = 600
-    if case == "MWSTR":
+    if case == "MWSTR" or case in IDEAL_RESTARTS:
         shutil.copytree(trial / "forecast", trial / RESTART_PHASE, symlinks=True)
     start = form_start(trial)
     checkpoint = start + timedelta(seconds=again[0] * dt) if again else None
@@ -4285,7 +4321,7 @@ def prepare_forms(case, trial):
             text = set_nml(text, "config_dt", f"{dt}.0")
         if phase == RESTART_PHASE:
             text = set_nml(text, "config_start_time", "'file'" if case in ("RGTSN", "RGEQUALR", "RGRQUOTE") else f"'{form_stamp(case, checkpoint)}'")
-            if case == "MWSTR":
+            if case == "MWSTR" or case in IDEAL_RESTARTS:
                 text = set_nml(text, "config_do_restart", "true")
         if case in CLOCK_SPELLINGS:
             first, last = (moment.strftime(form) if "%" in form else form.format(moment)
@@ -4329,6 +4365,11 @@ def prepare_forms(case, trial):
             for name, when in (("begin", "initial_only"), ("end", "final_only")):
                 add_stream(root, name, ("u", "w", "theta", "rho"), when)
                 del stream(root, name).attrib["filename_interval"]
+        if case in IDEAL_RESTARTS:
+            output.set("filename_template", "history.$Y-$M-$D_$h.$m.$s.nc")
+            output.attrib.pop("filename_interval", None)
+            diagnostics.set("output_interval", "none")
+            restart.set("output_interval", duration(again[phase == RESTART_PHASE] * dt))
         if case == "MWPER":
             output.set("filename_template", "history.$Y-$M-$D_$h.$m.$s.nc")
             output.attrib.pop("filename_interval", None)
@@ -4427,7 +4468,7 @@ def prepare_forms(case, trial):
             name = template
             for token, value in (("$Y", "%Y"), ("$M", "%m"), ("$D", "%d"), ("$h", "%H"), ("$m", "%M"), ("$s", "%S")):
                 name = name.replace(token, checkpoint.strftime(value))
-            if case == "MWSTR":
+            if case == "MWSTR" or case in IDEAL_RESTARTS:
                 name = name.replace("2000-", "0000-")
             plan["input_restart"] = name
             if case not in ("RGRATT", "RGRAUX", *AUX_ALL):  # stage_forms makes theirs
@@ -4792,11 +4833,21 @@ def validate_forms(trial):
         found = [stamp for path in sorted((trial / phase).rglob("restart_timestamp" if case == "RGSTRSTAMP" else "history*.nc")) if not path.is_symlink() for stamp in records(path)]
         if case in ("RGAPX", "RGAPH") and phase == RESTART_PHASE:  # the forecast's records at steps 0, 6 and 12, then the run's own
             wanted = [stamp_of(start + timedelta(seconds=n * dt)) for n in range(0, again[0] + count + 1, 6)]
-        if phase == RESTART_PHASE and (case in ("MWSTR", "RGR24MULT", "RGSUSDATE") or found == wanted[1:]):
+        if phase == RESTART_PHASE and (case in ("MWSTR", *IDEAL_RESTARTS, "RGR24MULT", "RGSUSDATE") or found == wanted[1:]):
             wanted = wanted[1:]
         if found != wanted:
             raise ValueError(f"{case} {phase}: history at {found}, expected {wanted}")
         print(case, phase, *sorted(str(p.relative_to(trial / phase)) for p in (trial / phase).rglob("*.nc") if not p.is_symlink()), flush=True)
+    if case in IDEAL_RESTARTS:
+        check_blocks(trial, plan)
+        for phase, numbers in (("forecast", [n for n in range(again[0], steps + 1, again[0])]), (RESTART_PHASE, [steps])):
+            files = [p for p in sorted((trial / phase).glob("restart.*.nc")) if not p.is_symlink()]
+            if [s for p in files for s in records(p)] != [form_stamp(case, start + timedelta(seconds=n * dt)) for n in numbers]:
+                raise ValueError(f"{case} {phase}: checkpoints {[p.name for p in files]}")
+        if IDEAL_RESTARTS[case][0] == "SC":
+            with nc.Dataset(files[-1]) as data:
+                if not (data["qc"][:] > 0).any():
+                    raise ValueError(f"{case}: no cloud water at the end")
     if case == "MWSTR":
         for phase, begin in (("forecast", 0), (RESTART_PHASE, 30)):
             for name, seconds in (("begin", [begin]), ("end", [60]), ("restart", [30, 60] if not begin else [60])):

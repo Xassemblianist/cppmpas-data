@@ -278,13 +278,15 @@ class Scripts(unittest.TestCase):
         (root / mesh).touch()
         (root / "namelist.init_atmosphere").write_text("config_init_case = 6\n")
         (root / "namelist.atmosphere").write_text(
-            "config_dt = 6\nconfig_start_time = '0000-01-01_00:00:00'\nconfig_do_restart = false\nconfig_run_duration = '00:10:00'\n")
+            "config_dt = 6\nconfig_start_time = '0000-01-01_00:00:00'\nconfig_do_restart = false\nconfig_run_duration = '00:10:00'\nconfig_block_decomp_file_prefix = 'mtn_wave.graph.info.part.'\n")
         for name in ("streams.init_atmosphere", "streams.atmosphere"):
             (root / name).write_text((CI / "rg" / name).read_text().replace("x1.10242.static.nc", mesh))
         with tarfile.open(root / archive, "w:gz") as out:
-            for path in [root / mesh, *root.glob("namelist.*"), *root.glob("streams.*")]:
+            for ranks in (2, 4):
+                (root / f"mtn_wave.graph.info.part.{ranks}").write_text("".join(f"{n}\n" for n in range(ranks)))
+            for path in [root / mesh, *root.glob("namelist.*"), *root.glob("streams.*"), *root.glob("mtn_wave.graph.*")]:
                 out.add(path, path.name)
-        runs = {"RGSCA": 2, "RGVEL": 2, "RGNL101": 12, "RGCPNL101": 12, "RGTH": 12, "RGINTOK": 12,
+        runs = {**{case: 10 for case in cases.IDEAL_RESTARTS if case.startswith("MW")}, "RGSCA": 2, "RGVEL": 2, "RGNL101": 12, "RGCPNL101": 12, "RGTH": 12, "RGINTOK": 12,
                 "RGR24TS": 144, "RGSTRAEX": 24, "RGR24MULT": 73, "MWSTR": 10, "MWPER": 10, "RGRQUOTE": 12, "RGSNDCR": 12,
                 "RGRECSFC": 33, "RGSFCZERO": 6, "RGSUSROT": 38, "RGSUSREF": 38, "RGSUSDATE": 38, "RGSSTROT": 65, "RGSSTREF": 35, "RGSSTTOK": 12}
         whole = ["x1.10242.sfc_update.nc"]
@@ -321,6 +323,17 @@ class Scripts(unittest.TestCase):
                     self.assertEqual(cases.nml_value(nml, "config_microp_scheme"), "mp_thompson")
                 if case == "RGINTOK":
                     self.assertEqual(cases.stream(xml, "input").get("filename_template"), "x1.$M242.init.nc")
+                if case in cases.IDEAL_RESTARTS:
+                    _, before, after = cases.IDEAL_RESTARTS[case]
+                    self.assertTrue((resume / plan["input_restart"]).is_symlink())
+                    self.assertEqual(plan["input_restart"], "restart.0000-01-01_00.00.30.nc")
+                    again = (resume / "namelist.atmosphere").read_text()
+                    self.assertEqual([cases.nml_value(again, f"config_{x}") for x in ("do_restart", "start_time")], ["true", "0000-01-01_00:00:30"])
+                    self.assertEqual(cases.interval(cases.nml_value(again, "config_run_duration")), 30)
+                    for run, ranks in ((cold, before), (resume, after)):
+                        self.assertEqual(ref.plan_ranks(trial, run.name), ranks)
+                        (run / "log.atmosphere.0000.out").write_text(f"Beginning MPAS-atmosphere Output Log File for task       0 of {ranks:7}\n")
+                    cases.check_blocks(trial, plan)
                 if case == "RGR24TS":
                     (cold / "last_restart").write_text("2026-10-12_12:10:00\n")
                     cases.before_phase(trial, cases.RESTART_PHASE)
@@ -2722,10 +2735,13 @@ exec {shutil.which('rm')} "$@"
         blocks = lambda _, sizes, zones=(): "".join(f"{rank}\n" for rank in range(len(sizes)))
         even = lambda _, ranks: "".join(f"{rank}\n" for rank in range(ranks))
         self.assertIn("RGL90", lbc)
+        four = self.path / "four.part"  # the blocks of a restart run for the mesh of four cells
+        four.write_text("0\n1\n2\n3\n")
+        again = {case: (*row[:3], row[3] and str(four)) for case, row in cases.RESTART_BLOCKS.items()}
         order = {}
         phases = failed = 0
         with mock.patch.multiple(cases.make_mesh, make_mesh=fine, rotate_mesh=lambda *_: None), mock.patch.multiple(
-                cases, cut_region=stand_in, graph_partition=blocks, one_cell_block=lambda _: "0\n1\n", rg_partition=even, extract_geog=lambda _: None, icosahedron=lambda *_: None):
+                cases, RESTART_BLOCKS=again, cut_region=stand_in, graph_partition=blocks, one_cell_block=lambda _: "0\n1\n", rg_partition=even, extract_geog=lambda _: None, icosahedron=lambda *_: None):
             for case in sorted(lbc):
                 archive, name = cases.CASES[case][1:]
                 base = cases.PARALLEL_CASES.get(base := cases.STREAMS_CASES.get(case, case), (base,))[0]
@@ -2988,11 +3004,14 @@ exec {shutil.which('rm')} "$@"
             (_, dt, first), (long, _) = cases.RESTART_STEPS[base], cases.LONG_CASES[base]
             self.assertEqual((long, cases.FORECAST_RESTART_SECONDS[base] + cases.RESTART_CASES[base][0]), (12 * dt, 12 * dt), case)
             self.assertEqual(cases.PARALLEL_CASES[case], (base, before if before > 1 else after))
-            self.assertEqual(first, 5 if "R5P" in case else 6)
+            self.assertEqual(first, 6 if "MET" in case else 5)
             self.assertTrue(before != after or file, case)
             if file:
                 blocks = (CI / "rgranks" / file).read_text().split()
-                self.assertEqual((len(blocks), sorted(set(blocks))), (10242, ["0", "1", "2", "3"]))
+                cells = 3621 if base == "RGLR5" else 10242
+                self.assertEqual((len(blocks), sorted(set(blocks))), (cells, [str(n) for n in range(after)]))
+                if file.endswith(".moved"):  # the remainders by 4 of rg_partition's blocks
+                    self.assertEqual({blocks.count(str(n)) % 4 for n in range(after)}, {(cells + r) // after % 4 for r in (0, after - 1)}, case)
         for phase in ("package", "forecast", cases.RESTART_PHASE):
             (self.path / phase).mkdir()
         for name in ("g.graph.info.part.4", "g.graph.info.part.2"):
