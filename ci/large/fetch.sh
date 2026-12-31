@@ -8,6 +8,7 @@
 # The machine must not be deleted before `once` or `mirror` has printed the end of the session ("ended with") and, if results/KEPT is not empty,
 # you have decided about those files. SSH: another command than ssh (tests).
 set -uo pipefail
+export LC_ALL=C  # [a-z] of a pattern has no q, w, x in a Turkish locale
 what=${1:?once, mirror or kept} host=${2:?user@address} dir=${3:?directory} run=${4:-}
 mkdir -p "$dir" || exit 1
 tools=$(cd "$(dirname "$0")" && pwd)
