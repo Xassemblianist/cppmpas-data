@@ -1,5 +1,5 @@
 # RGNM, RGCPNM, SCNM, SCMIX, RGLUS, RGLUSC, RGLOG, RGSTP, RGDUR, RGMPTH, RGNL127, RGCPNL127, RGDAC, RGCPDAC, RGUGWPP4,
-RGRAY, RGRAY2, RGCAMD, RGCAMD8, RGPDF, MWRK3, SCRK3, RGLRK3, SCMPT, SCBUK, SCTKESP, RGSCA, RGVEL, RGTH, RGNL101, RGCPNL101
+RGRAY, RGRAY2, RGCAMD, RGCAMD8, RGPDF, MWRK3, SCRK3, RGLRK3, SCMPT, SCBUK, SCTKESP, RGLESV, RGSCA, RGVEL, RGTH, RGNL101, RGCPNL101
 
 One change each to a case that has been run. Not run yet.
 
@@ -29,6 +29,7 @@ One change each to a case that has been run. Not run yet.
 | SCMPT | SC | `config_microphysics_top = 8000.0` | Kessler's `qc`, `qr` and `rt_diabatic_tend` set to 0 above it (`mpas_atmphys_interface.F:938-946`) |
 | SCBUK | SC | `config_bucket_update = '00:05:00'`, `config_bucket_rainnc = 0.1` | nothing: without a convection scheme `l_acrain` stays false (`mpas_atmphys_manager.F:344`, 709), so `rainnc` passes 0.1 mm and `i_rainnc` stays 0 |
 | SCTKESP | SCTKE | `config_split_dynamics_transport = true`, `config_dynamics_split_steps = 3` | the TKE's production and the scalars' mixing in the first of three dynamics steps alone (`mpas_atm_dissipation_models.F:440`, 1334) |
+| RGLESV | RGN | `config_les_model = '3d_smagorinsky'`, `config_les_surface = 'varying'`, `config_mix_scalars = true` | the surface layer's `ustm`, `hfx` and `qfx` as the lowest fluxes of the LES model's vertical mixing (`mpas_atm_dissipation_models.F:918-923`, 1532-1534). Whether MPAS is stable with it at 240 km is not known |
 
 **RGLUS has `config_relax_zone_divdamp_coef = 2.0`.** What was seen: with the default 6.0 MPAS 8.4.2 itself fails without the split on RGL's mesh, at 360 s (runs 52366004973,
 52366023255) and at 180 s (runs 52384621093, 52384597344); the largest wind passes 140 m/s in the 8th and in the 9th step. With 2.0 alone changed the run at 180 s keeps
