@@ -2389,8 +2389,7 @@ NEW_STEPS = {
     "RGCPTHAS90": ("RGCPTHA", 90), "RGCPTHADT2": ("RGCPTHA", 120), "RGCPTHAS135": ("RGCPTHA", 135), "RGCPTHADT5": ("RGCPTHA", 300), "RGCPTHAD315": ("RGCPTHA", 315),
     "RGCPTHAD585": ("RGCPTHA", 585), "RGCPTHADT15": ("RGCPTHA", 900),
     # between two references of the same set-up (ci/rgbetween/README.md)
-    "RGD12": ("RGN", 720), "RGCPD12": ("RGCPN", 720), "RGCPD15": ("RGCPN", 900), "RGKFD15": ("RGKF", 900), "RGSSTD11": ("RGSST", 660), "RGCPTHAD30": ("RGCPTHA", 30), "RGCPTHAD12": ("RGCPTHA", 720),
-    "RG120D10": ("RG120", 600), "RG480S600": ("RG480", 600), "RGCP480S600": ("RGCP480", 600), "RGCP480S130": ("RGCP480", 130)}
+    "RGCPD15": ("RGCPN", 900), "RGSSTD11": ("RGSST", 660), "RG120D10": ("RG120", 600), "RGCP480S130": ("RGCP480", 130)}
 STEP_LENGTH = {_dt: max(12, -(-1800 // _dt) + 2) for _, _dt in NEW_STEPS.values()}
 STEP_LENGTH.update({120: 18, 135: 18})  # RGCPTHADT2, RGCPTHAS135
 for _case, (_base, _dt) in NEW_STEPS.items():
@@ -2409,7 +2408,7 @@ SWAP_GIB.update({"RG120DT20": 16, "RGCP120DT20": 16})
 # Kain-Fritsch must have started somewhere within 63 minutes (validate_nca)
 STEP_LENGTH_KF = 21
 LONG_CASES["RGKFDT3"], FORECAST_RESTART_SECONDS["RGKFDT3"] = (STEP_LENGTH_KF * 180,) * 2, STEP_LENGTH_KF * 180
-NCA_CASES.update({"RGKFDT3": 1800, "RGKFD15": 1800})
+NCA_CASES["RGKFDT3"] = 1800
 SWAP_GIB["RG120D10"] = 16
 # RGSSTD11: past the surface stream's second read, in the first step that starts at or after 06:00 (the 34th)
 SFC_CASES["RGSSTD11"] = (21600, SFC_CASES["RGSST"][1][:2])  # 00 and 06 UTC
@@ -2417,6 +2416,23 @@ LONG_CASES["RGSSTD11"], FORECAST_RESTART_SECONDS["RGSSTD11"] = (36 * 660,) * 2, 
 # RGCP480S130: one Thompson call of 130 s, whose branch `dt > 120` must have work (WARM_CASES), in DT130's number of steps
 LONG_CASES["RGCP480S130"], FORECAST_RESTART_SECONDS["RGCP480S130"] = (60 * 130,) * 2, 60 * 130
 WARM_CASES += ("RGCP480S130",)
+
+# Those of them whose settings also have to start again: steps 0-10, a forecast with a checkpoint, and the restart run from it to the forecast's end.
+# <case>: the base, config_dt, the forecast's steps, the step of the checkpoint, which lies between two calls of the radiation (every 30 minutes)
+BETWEEN_STEPS = {"RGD12": ("RGN", 720, 12, 6), "RGCPD12": ("RGCPN", 720, 12, 6), "RGCPTHAD12": ("RGCPTHA", 720, 12, 6), "RGCPTHAD30": ("RGCPTHA", 30, 62, 31),
+                 "RGKFD15": ("RGKF", 900, 12, 5), "RG480S600": ("RG480", 600, 12, 5), "RGCP480S600": ("RGCP480", 600, 12, 5)}
+for _case, (_base, _dt, _steps, _first) in BETWEEN_STEPS.items():
+    if _case in CASES:
+        raise ValueError(f"{_case} is already a case")
+    same_set_up(_case, _base)
+    LONG_CASES[_case], FORECAST_RESTART_SECONDS[_case], RESTART_CASES[_case] = (_steps * _dt,) * 2, _first * _dt, ((_steps - _first) * _dt,) * 3
+    if _base in MESH_CASES:
+        MESH_CASES[_case] = (MESH_CASES[_base][0], f"{_dt}.0", MESH_CASES[_base][2])
+        if _base in TINY_CASES:
+            TINY_CASES[_case] = TINY_CASES[_base]
+    else:
+        INTERVAL_CASES[_case] = (*INTERVAL_CASES.get(_base, ()), ("config_dt", f"{_dt}.0"))
+NCA_CASES["RGKFD15"] = 1800
 
 # ---- Rank counts and blocks between the references' (ci/rgbetween/README.md); none has run ---------------------------------
 # <case>: the one-rank case whose runs it repeats, and the owned cells of each rank. Smallest and largest block lie within those of the references on
@@ -2426,11 +2442,11 @@ _BETWEEN_V48 = {3: (7552, 7553, 15105), 6: (3762, 4720, 4721, 4723, 4731, 7553)}
 BETWEEN_RANKS = {
     "RGD12P4": ("RGD12", None), "RGCPD12P4": ("RGCPD12", None),  # None: rg_partition's longitude sectors, the blocks of RGP4 and RGCPP4
     **{f"{base}P{len(sizes)}": (base, sizes) for base in ("RGN", "RGCPN")
-       for sizes in ((41, 1546, 1547, 1549, 1551, 4008), _BETWEEN_12, (1, *(208,) * 24, *(207,) * 6, 4007))},
+       for sizes in ((1262, 1500, 1501, 1603, 1815, 2561), _BETWEEN_12, (1, *(208,) * 24, *(207,) * 6, 4007))},
     **{f"{base}P12": (base, _BETWEEN_12) for base in ("RGIV", "RGCPIV")},
     **{f"{base}P{ranks}": (base, sizes) for base in ("RGV48R", "RGCPV48") for ranks, sizes in _BETWEEN_V48.items()},
-    **{f"{base}P3": (base, (905, 905, 1811)) for base in ("RGL", "RGCPL")},
-    "RGLP6": ("RGL", (5, 598, 599, 599, 599, 1221)), "RGCPLP6": ("RGCPL", (1, 466, 466, 466, 467, 1755)),
+    **{f"{base}P3": (base, (905, 905, 1811)) for base in ("RGLR", "RGCPL")},
+    "RGLRP6": ("RGLR", (5, 598, 599, 599, 599, 1221)), "RGCPLRP6": ("RGCPLR", (1, 466, 466, 466, 467, 1755)),
     "RGCPF03P6": ("RGCPF03", (1, 598, 598, 599, 599, 1980)), "RGCPF06P10": ("RGCPF06", (265, 373, 373, *(374,) * 6, 1120)),
     "RGLT15B4": ("RGLT15", (419, 1147, 1148, 1661)), "RGLT15P10": ("RGLT15", (1, 336, *(339,) * 6, 343, 1661)),
     "RGCPVLP6": ("RGCPVL", (1, 737, 737, 738, 738, 2792)),
