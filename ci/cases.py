@@ -2728,6 +2728,12 @@ CASES.update({case: CASES[FORM_CASES[case][0]] for case in (*SST_FORMS, "MWSTR",
 # wave drag's files by the year of the start
 FORM_CASES.update({"RGINREC": ("RGR", 12, None), "RGSSTPKG": ("RGSST", 36, None), "RGNGWTOK": ("RGNGW", 12, None)})
 CASES.update({case: CASES[FORM_CASES[case][0]] for case in ("RGINREC", "RGSSTPKG", "RGNGWTOK")})
+# Other spellings of what list-directed READs take: restart_timestamp, the soundings' places, the clock's two times; not run yet
+FORM_CASES.update({"RGRQUOTE": ("RGR", 12, (6, 6)), "RGSNDCR": ("RGSND", 12, None), "RGDATE": ("RGR24", 144, None), "RGDATE2": ("RGR24", 144, None)})
+CASES.update({case: CASES[FORM_CASES[case][0]] for case in ("RGRQUOTE", "RGSNDCR", "RGDATE", "RGDATE2")})
+FORM_HISTORY.update(RGDATE=24, RGDATE2=24)
+CLOCK_SPELLINGS = {"RGDATE": ("%Y-%m-%d", "{0.year}-{0.month}-{0.day}_{0.hour}:{0.minute}:{0.second}"),  # config_start_time, config_stop_time
+                   "RGDATE2": ("{0.year}-{0.month}-{0.day}_{0.hour}:{0.minute}:{0.second}", "%Y-%m-%d")}
 # The mountain wave's mesh, which is joined at its four sides, with is_periodic = YES and its two periods; not run yet
 FORM_CASES["MWPER"], FORM_HISTORY["MWPER"], CASES["MWPER"] = ("MW", 10, None), 2, CASES["MW"]
 PLANE_GEOMETRY = ("edgeNormalVectors", "coeffs_reconstruct", "deformation_coef_c2", "deformation_coef_s2", "deformation_coef_cs", "deformation_coef_c",
@@ -4201,9 +4207,14 @@ def prepare_forms(case, trial):
         if case in SST_FORMS:
             text = set_nml(text, "config_dt", f"{dt}.0")
         if phase == RESTART_PHASE:
-            text = set_nml(text, "config_start_time", "'file'" if case in ("RGTSN", "RGEQUALR") else f"'{form_stamp(case, checkpoint)}'")
+            text = set_nml(text, "config_start_time", "'file'" if case in ("RGTSN", "RGEQUALR", "RGRQUOTE") else f"'{form_stamp(case, checkpoint)}'")
             if case == "MWSTR":
                 text = set_nml(text, "config_do_restart", "true")
+        if case in CLOCK_SPELLINGS:
+            first, last = (moment.strftime(form) if "%" in form else form.format(moment)
+                           for form, moment in zip(CLOCK_SPELLINGS[case], (start, start + timedelta(seconds=steps * dt))))
+            text = set_nml(set_nml(text, "config_start_time", f"'{first}'"), "config_run_duration", "'none'")
+            text = (set_nml if assignment(text, "config_stop_time") else lambda t, n, v: add_nml(t, "config_run_duration", n, v))(text, "config_stop_time", f"'{last}'")
         if case == "RGTSN":
             text = add_nml(text, "config_pio_stride", "config_restart_timestamp_name", f"'{FORM_TIMESTAMP}'")
         if case in FORM_TASKS:
@@ -4219,7 +4230,7 @@ def prepare_forms(case, trial):
         diagnostics.set("output_interval", duration(3 * dt))
         restart.set("filename_template", template)
         # the restart run of a file with several records does not write into the file it has open for reading
-        restart.set("output_interval", "none" if not again or (case == "RGRREC" and phase == RESTART_PHASE)
+        restart.set("output_interval", "none" if not again or (case in ("RGRREC", "RGRQUOTE") and phase == RESTART_PHASE)
                     else duration(again[0] * dt if phase == "forecast" and case != "RGRREC" else 6 * dt))
         if case in SST_FORMS:
             surface = stream(root, "surface")
@@ -4522,6 +4533,13 @@ def stage_forms(trial, phase):
     if case == "RGEQUALR" and phase == RESTART_PHASE:
         (run / "restart_timestamp").unlink(missing_ok=True)
         (run / "restart_timestamp").write_text((trial / "forecast" / "restart_timestamp").read_text())
+    if case == "RGRQUOTE" and phase == RESTART_PHASE:  # an empty record, then the forecast's stamp in apostrophes, with CR LF
+        stamp = stamp_of(form_start(trial) + timedelta(seconds=FORM_CASES[case][2][0] * plan["dt_seconds"]))
+        (run / "restart_timestamp").unlink(missing_ok=True)
+        (run / "restart_timestamp").write_bytes(b"\r\n '" + stamp.encode() + b"'\r\n")
+    if case == "RGSNDCR":
+        places = run / plan["soundings"]["locations"]
+        places.write_bytes(places.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
     if case == "RGTSN" and phase == RESTART_PHASE:
         (run / FORM_TIMESTAMP).write_text((trial / "forecast" / FORM_TIMESTAMP).read_text())
 
@@ -4687,6 +4705,14 @@ def validate_forms(trial):
         print(case, "surface records in the history files:", *reads, flush=True)
         if len(set(reads)) < 2:
             raise ValueError(f"{case}: one record only")
+    if case == "RGRQUOTE" and not (trial / RESTART_PHASE / "restart_timestamp").read_bytes().startswith(b"\r\n '"):
+        raise ValueError(f"{case}: the restart run did not keep its restart_timestamp")
+    if case == "RGSNDCR":
+        every, stations = plan["soundings"]["interval_seconds"], plan["soundings"]["stations"]
+        wanted = sorted(f"{name}.{start + timedelta(seconds=s):%Y%m%d%H%M}.snd" for s in range(0, steps * dt + 1, every) for name in stations)
+        found = sorted(p.name for p in (trial / "forecast").glob("*.snd"))
+        if found != wanted:
+            raise ValueError(f"{case}: soundings {found}")
     if case == "RGINREC":  # the first history is the start's state: theta is diagnosed anew from theta_m, the record before is 2 K warmer
         with nc.Dataset(trial / "init" / plan["init_file"]) as a, nc.Dataset(sorted((trial / "forecast").glob("history.*.nc"))[0]) as b:
             if float(np.abs(np.ma.getdata(a["theta"][0]) - np.ma.getdata(b["theta"][0])).max()) > 0.1:

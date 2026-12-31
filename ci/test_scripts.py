@@ -285,11 +285,17 @@ class Scripts(unittest.TestCase):
             for path in [root / mesh, *root.glob("namelist.*"), *root.glob("streams.*")]:
                 out.add(path, path.name)
         runs = {"RGSCA": 2, "RGVEL": 2, "RGNL101": 12, "RGCPNL101": 12, "RGTH": 12, "RGINTOK": 12,
-                "RGR24TS": 144, "RGSTRAEX": 24, "RGR24MULT": 73, "MWSTR": 10, "MWPER": 10,
+                "RGR24TS": 144, "RGSTRAEX": 24, "RGR24MULT": 73, "MWSTR": 10, "MWPER": 10, "RGRQUOTE": 12, "RGSNDCR": 12,
                 "RGSUSROT": 38, "RGSUSREF": 38, "RGSUSDATE": 38, "RGSSTROT": 65, "RGSSTREF": 35, "RGSSTTOK": 12}
         whole = ["x1.10242.sfc_update.nc"]
         names = {"RGSUSDATE": ["sfc.2026-10-12.nc"], "RGSUSROT": [f"sfc.2026-10-12_{h}.00.00.nc" for h in ("00", "06")],
                  "RGSSTROT": [f"surface.{h}.nc" for h in ("00", "06", "12")], "RGSUSREF": whole, "RGSSTREF": whole, "RGSSTTOK": whole}
+        for case, times in {"RGDATE": ("2026-10-12", "2026-10-13_0:0:0"), "RGDATE2": ("2026-10-12_0:0:0", "2026-10-13")}.items():
+            with self.subTest(case):
+                cases.prepare(case, root, root, root / case)
+                nml = (root / case / "forecast" / "namelist.atmosphere").read_text()
+                self.assertEqual(tuple(cases.nml_value(nml, f"config_{x}_time") for x in ("start", "stop")), times)
+                self.assertEqual(cases.nml_value(nml, "config_run_duration"), "none")
         for case, steps in runs.items():
             with self.subTest(case):
                 trial = root / case
@@ -325,6 +331,17 @@ class Scripts(unittest.TestCase):
                         app = cases.stream(ET.parse(run / "streams.atmosphere").getroot(), "app")
                         self.assertEqual(app.find("var[@name='hfx']") is not None, run == cold)
                         self.assertIsNotNone(app.find("var[@name='t2m']"))
+                if case == "RGSNDCR":
+                    cases.stage_forms(trial, "forecast")
+                    text = (cold / plan["soundings"]["locations"]).read_bytes()
+                    self.assertEqual(text.count(b"\r\n"), text.count(b"\n"))
+                    self.assertEqual(text.replace(b"\r\n", b"\n"), (CI / "rgsnd" / plan["soundings"]["locations"]).read_bytes())
+                if case == "RGRQUOTE":
+                    cases.stage_forms(trial, cases.RESTART_PHASE)
+                    self.assertEqual((resume / "restart_timestamp").read_bytes(), b"\r\n '2026-10-12_01:00:00'\r\n")
+                    again = ET.parse(resume / "streams.atmosphere").getroot()
+                    self.assertEqual(cases.stream(again, "restart").get("output_interval"), "none")
+                    self.assertEqual(cases.nml_value((resume / "namelist.atmosphere").read_text(), "config_start_time"), "file")
                 if case == "MWPER":
                     geometry = cases.stream(xml, "geometry")
                     self.assertEqual(geometry.get("output_interval"), "initial_only")
