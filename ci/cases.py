@@ -2449,7 +2449,7 @@ IDEAL_CASES = {  # case: the case whose set-up it takes, (forecast, history) in 
     "JW642L4": ("JW642", None), "JW642L256": ("JW642", None), "MWDT1": ("MW", (1200, 600)), "MWDT2": ("MW", (1200, 600)), "MWDT7": ("MW", (1400, 700)),
     "MWNL4": ("MW", (360, 180)), "MWNL25": ("MW", (360, 180)), "MWNL256": ("MW", (360, 180)),
     "SCDT1": ("SC", (900, 300)), "SCDT2": ("SC", (900, 300)), "SCDT6": ("SC", (900, 300)), "SCLESDT6": ("SCLES", (900, 300)), "SCTKEDT6": ("SCTKE", (900, 300)),
-    "SCY6": ("SC", (36, 18)), "SCSED90": ("SCSED", (1080, 540)), "SCLESSED": ("SCLES", (900, 300)), "SCTKESED": ("SCTKE", (900, 300))}
+    "SCY6": ("SC", (36, 18)), "SCSED90": ("SCSED", (1080, 540)), "SCSED129": ("SCSED", (900, 300)), "SCLESSED": ("SCLES", (900, 300)), "SCTKESED": ("SCTKE", (900, 300))}
 for _case, (_base, _lengths) in IDEAL_CASES.items():
     if _case in CASES:
         raise ValueError(f"{_case} is already a case")
@@ -2460,7 +2460,7 @@ for _case, (_base, _lengths) in IDEAL_CASES.items():
         LONG_CASES[_case] = _lengths
 TIME_STEP_CASES.update({"JWDT3": "180.0", "JWDT750": "750.0", "JW30S180": "180.0", "MWDT1": "1.0", "MWDT2": "2.0", "MWDT7": "7.0", "SCDT1": "1.0", "SCDT2": "2.0",
                         "SCDT6": "6.0", "SCLESDT6": "6.0", "SCTKEDT6": "6.0"})
-SC_LEVEL_CASES.update({"JW642L4": 4, "JW642L256": 256, "MWNL4": 4, "MWNL25": 25, "MWNL256": 256})
+SC_LEVEL_CASES.update({"JW642L4": 4, "JW642L256": 256, "MWNL4": 4, "MWNL25": 25, "MWNL256": 256, "SCSED129": 129})
 JW_GRIDS.update({"JW642L4": 642, "JW642L256": 642})
 # twice SC's spacing and diffusion length with twice its step; SCY6: SC's plane six times beside itself, 168,480 cells
 PLANE_CASES.update({"SCDT6": ("SC", 2), "SCLESDT6": ("SCLES", 2), "SCTKEDT6": ("SCTKE", 2), "SCY6": ("SC", 1)})
@@ -2468,6 +2468,7 @@ PLANE_COPIES = {"SCY6": 6}
 # make_rain on a mesh RAIN_SCALE times SC's, 60 s, with the LES models; SCSED90: 30 times, 90 s, 12 steps (MPAS ends in NaN after half an hour)
 RAIN_CASES.update({"SCLESSED": None, "SCTKESED": None})
 RAIN_SCALES["SCSED90"] = 30
+RAIN_SCALES["SCSED129"] = 10  # 30 s: 0.19 s for each metre of the 155 m layers, as SCSED63 has
 # JW on NCAR's 30-km mesh: the static file's mesh brought back to the unit sphere that init_atmosphere's case 2 reads (unit_sphere)
 JW_SPHERES = {case: ("x1.655362_static.tar.gz", "x1.655362.static.nc", "30000.0") for case in ("JW30", "JW30S180")}
 CASES.update({case: (*CASES["JW"][:2], "x1.655362.grid.nc") for case in JW_SPHERES})
@@ -2761,13 +2762,14 @@ DYNAMICS_FIELDS = {
                "euler_tend_theta east north tend_w_pgf tend_w_buoy").split(),
     "RGIAUH": ["u_amb", "rho_amb", "theta_amb"],
     "RGLHIST": "lbc_u lbc_ru lbc_w lbc_rho lbc_rho_zz lbc_rho_edge lbc_theta lbc_rtheta_m".split(),
-    "SCLESH": "bn2 eddy_visc_vert eddy_visc_horz prandtl_3d_inv".split(), "SCTKEH": "bn2 eddy_visc_vert eddy_visc_horz prandtl_3d_inv".split()}
+    "SCLESH": "bn2 eddy_visc_vert eddy_visc_horz prandtl_3d_inv".split(), "SCTKEH": "bn2 eddy_visc_vert eddy_visc_horz prandtl_3d_inv".split(),
+    "RGNGWOUT": ["LATS", "DAYS", "ABSMF"]}  # not run yet
 DYNAMICS_ZERO = {"RGHIST": ("tend_w_pgf", "tend_w_buoy"), "SCLESH": ("prandtl_3d_inv",)}  # never assigned: the Registry's default in every record
 OUTPUT_CASES = (*CLOCK_ENDS, *DIAG_ALARMS, *DYNAMICS_FIELDS)
 FORM_CASES.update({case: ("RGL" if case == "RGLZERO" else "RGR", 0 if 0 in ends[:2] else 1, None) for case, ends in CLOCK_ENDS.items()})
 FORM_CASES["RGEQUALR"] = ("RGR", 6, (6, 0))
 FORM_CASES.update({case: (row[0], 4, None) for case, row in DIAG_ALARMS.items()})
-FORM_CASES.update({case: (base, 2, None) for case, base in zip(DYNAMICS_FIELDS, ("RG", "RGIAU", "RGL", "SCLES", "SCTKE"))})
+FORM_CASES.update({case: (base, 2, None) for case, base in zip(DYNAMICS_FIELDS, ("RG", "RGIAU", "RGL", "SCLES", "SCTKE", "RGNGW"))})
 CASES.update({case: CASES[FORM_CASES[case][0]] for case in OUTPUT_CASES})
 
 # The I/O tasks (ci/rgpio/README.md): RG[CP]PIO<tasks>S<stride>P<ranks>, config_pio_num_iotasks and config_pio_stride as written, 0 for the

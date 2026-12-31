@@ -31,5 +31,6 @@ The alarm rings at the shorter of the intervals of `output` and `diagnostics`, o
 |---|---|---|
 | `RGHIST` | RG | the coefficients of the vertical solver, the saved state, the averaged fluxes, the tendencies, `east` and `north`; `tend_w_pgf` and `tend_w_buoy` are never assigned |
 | `RGIAUH` | RGIAU | `u_amb`, `rho_amb`, `theta_amb` |
+| `RGNGWOUT` | RGNGW | `LATS`, `DAYS`, `ABSMF`: the table of the non-stationary gravity wave drag, without a time, with the dimensions of its own file |
 | `RGLHIST` | RGL | the eight `lbc_*` tendencies: zero at the start |
 | `SCLESH`, `SCTKEH` | SCLES, SCTKE | `bn2`, the eddy viscosities, `prandtl_3d_inv` (Smagorinsky never assigns it) |

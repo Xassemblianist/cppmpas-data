@@ -2102,8 +2102,8 @@ exec {shutil.which('rm')} "$@"
         """ci/rgideal: what each case changes, its lengths, its inputs and its ranks."""
         inputs = (CI / "inputs.sh").read_text()
         steps = {"JW": 450, "JW642": 450, "MW": 6, "SC": 3, "SCLES": 3, "SCTKE": 3, "SCSED": 3}
-        levels = {"JW642L4": 4, "JW642L256": 256, "MWNL4": 4, "MWNL25": 25, "MWNL256": 256}
-        rain = {"SCSED90": 30, "SCLESSED": 20, "SCTKESED": 20}
+        levels = {"JW642L4": 4, "JW642L256": 256, "MWNL4": 4, "MWNL25": 25, "MWNL256": 256, "SCSED129": 129}
+        rain = {"SCSED90": 30, "SCSED129": 10, "SCLESSED": 20, "SCTKESED": 20}
         plane = {"SCDT6": 2, "SCLESDT6": 2, "SCTKEDT6": 2, "SCY6": 1}
         for case, (base, lengths) in cases.IDEAL_CASES.items():
             dt = float(cases.TIME_STEP_CASES.get(case, steps[base])) * rain.get(case, 1)
