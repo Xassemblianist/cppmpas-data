@@ -2724,6 +2724,13 @@ FORM_HISTORY = {"MWSTR": 2, "RGR24MULT": 73, "RGSUSDATE": 19, "RGSUSROT": 19,
                 "RGSUSREF": 19, "RGSSTREF": 35, "RGSSTROT": 65}
 CASES.update({case: CASES[FORM_CASES[case][0]] for case in (*SST_FORMS, "MWSTR", "RGR24MULT")})
 
+# Input files of other forms (ci/rgsio/README.md), not run yet: an init file of two records, packages in the surface stream, the gravity
+# wave drag's files by the year of the start
+FORM_CASES.update({"RGINREC": ("RGR", 12, None), "RGSSTPKG": ("RGSST", 36, None), "RGNGWTOK": ("RGNGW", 12, None)})
+CASES.update({case: CASES[FORM_CASES[case][0]] for case in ("RGINREC", "RGSSTPKG", "RGNGWTOK")})
+SURFACE_PACKAGES = {None: "bl_ysu_in", "sst": "mp_wsm6_in", "xice": "mp_thompson_in"}  # of the stream (None) and of its fields; the last is off
+UGWP_TEMPLATES = {"ugwp_oro_data_in": "ugwp_oro.$Y.nc", "ugwp_ngw_in": "ugwp_limb.$Y.nc"}
+
 # ci/rgout: the ends of the clock, the alarm of the physics diagnostics, fields of the dynamics in a stream.
 # CLOCK_ENDS: config_run_duration and config_stop_time in s from the start, None for 'none'; the final_only stream's file.
 CLOCK_ENDS = {"RGZERO": (0, None, "last.nc"), "RGEQUAL": (None, 0, "last.nc"), "RGEQUALR": (None, 0, "last.nc"), "RGLZERO": (0, None, "last.nc"),
@@ -4283,6 +4290,17 @@ def prepare_forms(case, trial):
                 stream(root, "input").set("filename_template", "x1.$M242.init.nc")
             if case in FORM_EARLY:
                 surface.set("reference_time", stamp_of(start - timedelta(seconds=FORM_EARLY[case])))
+        if case == "RGSSTPKG":
+            surface = stream(root, "surface")
+            surface.set("packages", SURFACE_PACKAGES[None])
+            for listed in surface.findall("file") + surface.findall("var"):
+                surface.remove(listed)
+            for name in ("sst", "xice"):
+                ET.SubElement(surface, "var", name=name, packages=SURFACE_PACKAGES[name])
+        if case == "RGNGWTOK":
+            for name, new in UGWP_TEMPLATES.items():
+                stream(root, name).set("filename_template", new)
+                stream(root, name).set("filename_interval", "none")
         if case == "RGLONE":
             stream(root, "lbc_in").set("filename_template", "lbc.nc")
             stream(root, "lbc_in").set("filename_interval", "none")
@@ -4388,6 +4406,37 @@ def stage_forms(trial, phase):
     if case == "RGFLT1":
         (run / plan["init_file"]).unlink()
         copy_records(run / plan["init_file"], [(trial / "init" / plan["init_file"], 0)], single=("theta",))
+    if case == "RGINREC":  # an hour before the start another state, then the start's: MPAS must read the second record everywhere
+        name = plan["init_file"]
+        source = trial / "init" / name
+        start = datetime.strptime(records(source)[0], "%Y-%m-%d_%H:%M:%S")
+
+        def change(o):
+            o.variables["xtime"][0] = letters(stamp_of(start - timedelta(hours=1)))
+            for field in ("theta", "skintemp", "tslb"):  # the state, the physics' fields of one and of several levels
+                o.variables[field][0] = o.variables[field][0] + 2.0
+        (run / name).unlink()
+        copy_records(run / name, [(source, 0), (source, 0)], change)
+    if case == "RGSSTPKG":  # an ice cover that would show at once if MPAS read it
+        source = trial / SFC_PHASE / plan["sfc"]["file"]
+
+        def change(o):
+            o.variables["xice"][:] = 1.0 - o.variables["xice"][:]
+        (run / source.name).unlink()
+        copy_records(run / source.name, [(source, n) for n in range(len(records(source)))], change)
+    if case == "RGNGWTOK":  # the files of the start's year, and beside them the year before with half of every value
+        year = form_start(trial).year
+        for name, old in (("ugwp_oro_data_in", plan["ugwp"]["oro_file"]), ("ugwp_ngw_in", plan["ugwp"]["ngw_file"])):
+            source = (run / old).resolve()
+            (run / old).unlink()
+            for y in (year - 1, year):
+                shutil.copyfile(source, run / UGWP_TEMPLATES[name].replace("$Y", str(y)))
+            (run / UGWP_TEMPLATES[name].replace("$Y", str(year - 1))).chmod(0o644)
+            with nc.Dataset(run / UGWP_TEMPLATES[name].replace("$Y", str(year - 1)), "a") as o:
+                o.set_auto_maskandscale(False)
+                for v in o.variables.values():
+                    if v.dtype in ("f4", "f8"):
+                        v[...] = v[...] * 0.5
     if case == "RGAPH" and phase == RESTART_PHASE:
         shutil.copyfile(trial / "forecast" / "history.nc", run / "history.nc")
     if case == "RGLONE":
@@ -4579,7 +4628,7 @@ def validate_forms(trial):
                         same = np.mean(np.ma.getdata(source["sst"][:]) == held, axis=1)
                         if same[index] <= 0.5 or same.argmax() != index:
                             raise ValueError(f"{case} {phase} step {n}: expected SST record {index}, matches {same}")
-    if case in FORM_SURFACE + ("RGSSTM", "RGSSTH"):  # each history holds sst (stream_list.atmosphere.output): the record that MPAS had to read last before it
+    if case in FORM_SURFACE + ("RGSSTM", "RGSSTH", "RGSSTPKG"):  # each history holds sst (stream_list.atmosphere.output): the record that MPAS had to read last before it
         source, reads = trial / SFC_PHASE / plan["sfc"]["file"], []
         stamps, shift = records(source), FORM_EARLY.get(case, 0)
         for path in [p for phase in ("forecast", RESTART_PHASE) for p in sorted((trial / phase).glob("history.*.nc"))]:
@@ -4597,6 +4646,10 @@ def validate_forms(trial):
         print(case, "surface records in the history files:", *reads, flush=True)
         if len(set(reads)) < 2:
             raise ValueError(f"{case}: one record only")
+    if case == "RGINREC":  # the first history is the start's state: theta is diagnosed anew from theta_m, the record before is 2 K warmer
+        with nc.Dataset(trial / "init" / plan["init_file"]) as a, nc.Dataset(sorted((trial / "forecast").glob("history.*.nc"))[0]) as b:
+            if float(np.abs(np.ma.getdata(a["theta"][0]) - np.ma.getdata(b["theta"][0])).max()) > 0.1:
+                raise ValueError(f"{case}: the first history does not hold the second record's theta")
     if case == "RGFLT1":
         with nc.Dataset(trial / "forecast" / plan["init_file"]) as data:
             if [n for n, v in data.variables.items() if v.dtype == np.float32] != ["theta"]:

@@ -487,6 +487,48 @@ class Scripts(unittest.TestCase):
             self.assertEqual(cases.records(trial / "forecast" / "a.nc"), [first, "2026-10-12_01:00:00"])
             with nc.Dataset(trial / "forecast" / "a.nc") as data:
                 self.assertEqual((data["sst"][0] * 0.5).tobytes(), data["sst"][1].tobytes())
+        # two records in the init file: the first an hour early and warmer
+        trial = self.path / "RGINREC"
+        for phase in ("init", "forecast"):
+            (trial / phase).mkdir(parents=True)
+        write(trial / "init" / "i.nc", moments[:1], ("theta", "skintemp", "tslb", "u"))
+        (trial / "forecast" / "i.nc").symlink_to("../init/i.nc")
+        (trial / "plan.json").write_text(json.dumps({"case": "RGINREC", "init_file": "i.nc"}))
+        cases.stage_forms(trial, "forecast")
+        made = trial / "forecast" / "i.nc"
+        self.assertFalse(made.is_symlink())
+        self.assertEqual(cases.records(made), ["2026-10-11_23:00:00", "2026-10-12_00:00:00"])
+        with nc.Dataset(trial / "init" / "i.nc") as whole, nc.Dataset(made) as data:
+            for name in ("theta", "skintemp", "tslb"):
+                self.assertEqual(whole[name][0].tobytes(), data[name][1].tobytes())
+                self.assertEqual((whole[name][0] + 2.0).tobytes(), data[name][0].tobytes())
+            self.assertEqual(data["u"][0].tobytes(), data["u"][1].tobytes())
+        # another ice cover in the file, the same sst
+        trial = self.path / "RGSSTPKG"
+        for phase in ("sfc", "forecast"):
+            (trial / phase).mkdir(parents=True)
+        write(trial / "sfc" / "s.nc", moments, ("sst", "xice"))
+        (trial / "forecast" / "s.nc").symlink_to("../sfc/s.nc")
+        (trial / "plan.json").write_text(json.dumps({"case": "RGSSTPKG", "sfc": {"file": "s.nc"}}))
+        cases.stage_forms(trial, "forecast")
+        with nc.Dataset(trial / "sfc" / "s.nc") as whole, nc.Dataset(trial / "forecast" / "s.nc") as data:
+            self.assertEqual(whole["sst"][:].tobytes(), data["sst"][:].tobytes())
+            self.assertEqual((1.0 - whole["xice"][:]).tobytes(), data["xice"][:].tobytes())
+        # the drag's files of two years
+        trial = self.path / "RGNGWTOK"
+        for phase in ("init", "forecast", "package"):
+            (trial / phase).mkdir(parents=True)
+        for name in ("o.nc", "n.nc"):
+            write(trial / "init" / name, moments[:1], ("theta",))
+            (trial / "forecast" / name).symlink_to(f"../init/{name}")
+        (trial / "package" / "namelist.atmosphere").write_text("config_start_time = '2026-10-12_00:00:00'\n")
+        (trial / "plan.json").write_text(json.dumps({"case": "RGNGWTOK", "ugwp": {"oro_file": "o.nc", "ngw_file": "n.nc"}}))
+        cases.stage_forms(trial, "forecast")
+        self.assertEqual(sorted(p.name for p in (trial / "forecast").glob("*.nc")),
+                         ["ugwp_limb.2025.nc", "ugwp_limb.2026.nc", "ugwp_oro.2025.nc", "ugwp_oro.2026.nc"])
+        with nc.Dataset(trial / "init" / "o.nc") as whole, nc.Dataset(trial / "forecast" / "ugwp_oro.2026.nc") as now, nc.Dataset(trial / "forecast" / "ugwp_oro.2025.nc") as old:
+            self.assertEqual(whole["theta"][:].tobytes(), now["theta"][:].tobytes())
+            self.assertEqual((whole["theta"][:] * 0.5).tobytes(), old["theta"][:].tobytes())
         trial = self.path / "RGFLT1"
         for phase in ("init", "forecast"):
             (trial / phase).mkdir(parents=True)
