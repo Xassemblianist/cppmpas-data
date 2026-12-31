@@ -2728,6 +2728,10 @@ CASES.update({case: CASES[FORM_CASES[case][0]] for case in (*SST_FORMS, "MWSTR",
 # wave drag's files by the year of the start
 FORM_CASES.update({"RGINREC": ("RGR", 12, None), "RGSSTPKG": ("RGSST", 36, None), "RGNGWTOK": ("RGNGW", 12, None)})
 CASES.update({case: CASES[FORM_CASES[case][0]] for case in ("RGINREC", "RGSSTPKG", "RGNGWTOK")})
+# The mountain wave's mesh, which is joined at its four sides, with is_periodic = YES and its two periods; not run yet
+FORM_CASES["MWPER"], FORM_HISTORY["MWPER"], CASES["MWPER"] = ("MW", 10, None), 2, CASES["MW"]
+PLANE_GEOMETRY = ("edgeNormalVectors", "coeffs_reconstruct", "deformation_coef_c2", "deformation_coef_s2", "deformation_coef_cs", "deformation_coef_c",
+                  "deformation_coef_s", "uReconstructX", "uReconstructY", "uReconstructZ")
 SURFACE_PACKAGES = {None: "bl_ysu_in", "sst": "mp_wsm6_in", "xice": "mp_thompson_in"}  # of the stream (None) and of its fields; the last is off
 UGWP_TEMPLATES = {"ugwp_oro_data_in": "ugwp_oro.$Y.nc", "ugwp_ngw_in": "ugwp_limb.$Y.nc"}
 
@@ -4122,7 +4126,7 @@ def form_start(trial):
 
 
 def form_stamp(case, moment):
-    return re.sub("^2000-", "0000-", stamp_of(moment)) if case in (*FORM_DRY, "MWSTR", "SCLESH", "SCTKEH") else stamp_of(moment)
+    return re.sub("^2000-", "0000-", stamp_of(moment)) if case in (*FORM_DRY, "MWSTR", "MWPER", "SCLESH", "SCTKEH") else stamp_of(moment)
 
 
 def output_clock(case, text, start):
@@ -4237,6 +4241,12 @@ def prepare_forms(case, trial):
             for name, when in (("begin", "initial_only"), ("end", "final_only")):
                 add_stream(root, name, ("u", "w", "theta", "rho"), when)
                 del stream(root, name).attrib["filename_interval"]
+        if case == "MWPER":
+            output.set("filename_template", "history.$Y-$M-$D_$h.$m.$s.nc")
+            output.attrib.pop("filename_interval", None)
+            diagnostics.set("output_interval", "none")
+            add_stream(root, "geometry", PLANE_GEOMETRY, "initial_only")
+            del stream(root, "geometry").attrib["filename_interval"]
         if case == "RGR24MULT":
             diagnostics.set("output_interval", duration(every * dt))
             if phase == "forecast":
@@ -4368,6 +4378,28 @@ def copy_records(out, wanted, change=None, single=()):
             change(o)
 
 
+def plane_periods(data):
+    """The two periods of a plane of cells in rows and columns; every edge must then join cells dcEdge apart, some of them over each seam."""
+    import numpy as np
+
+    x, y, dc = (np.ma.getdata(data[name][:]).astype("f8") for name in ("xCell", "yCell", "dcEdge"))
+    columns, rows = (np.unique(np.round(a, 2)) for a in (x, y))
+    periods = [float(np.round(columns[-1] - columns[0] + columns[1] - columns[0], 2)), 0.5 * float(dc[0]) * len(rows)]
+    ends = np.ma.getdata(data["cellsOnEdge"][:]) - 1
+    if ends.min() < 0 or ends.max() >= len(x):
+        raise ValueError("an edge of the plane has one cell")
+    gaps = []
+    for a, period in zip((x, y), periods):
+        gap = a[ends[:, 1]] - a[ends[:, 0]]
+        over = np.abs(gap) > 0.5 * period
+        if not over.any():
+            raise ValueError("no edge crosses a side of the plane")
+        gaps.append(np.where(over, gap - np.sign(gap) * period, gap))
+    if np.abs(np.hypot(*gaps) - dc).max() > 1e-3 * dc.mean():
+        raise ValueError(f"periods {periods}: an edge does not join neighbours")
+    return periods
+
+
 def stage_forms(trial, phase):
     """The input files of a FORM_CASES run, from the files the earlier phases wrote."""
     import netCDF4 as nc
@@ -4406,6 +4438,15 @@ def stage_forms(trial, phase):
     if case == "RGFLT1":
         (run / plan["init_file"]).unlink()
         copy_records(run / plan["init_file"], [(trial / "init" / plan["init_file"], 0)], single=("theta",))
+    if case == "MWPER":
+        name = plan["init_file"]
+        (run / name).unlink()
+        shutil.copyfile(trial / "init" / name, run / name)
+        with nc.Dataset(run / name, "a") as o:
+            periods = plane_periods(o)
+            o.setncattr("is_periodic", "YES")
+            for att, value in zip(("x_period", "y_period"), periods):
+                o.setncattr(att, type(o.getncattr(att))(value))
     if case == "RGINREC":  # an hour before the start another state, then the start's: MPAS must read the second record everywhere
         name = plan["init_file"]
         source = trial / "init" / name

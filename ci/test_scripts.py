@@ -285,7 +285,7 @@ class Scripts(unittest.TestCase):
             for path in [root / mesh, *root.glob("namelist.*"), *root.glob("streams.*")]:
                 out.add(path, path.name)
         runs = {"RGSCA": 2, "RGVEL": 2, "RGNL101": 12, "RGCPNL101": 12, "RGTH": 12, "RGINTOK": 12,
-                "RGR24TS": 144, "RGSTRAEX": 24, "RGR24MULT": 73, "MWSTR": 10,
+                "RGR24TS": 144, "RGSTRAEX": 24, "RGR24MULT": 73, "MWSTR": 10, "MWPER": 10,
                 "RGSUSROT": 38, "RGSUSREF": 38, "RGSUSDATE": 38, "RGSSTROT": 65, "RGSSTREF": 35, "RGSSTTOK": 12}
         whole = ["x1.10242.sfc_update.nc"]
         names = {"RGSUSDATE": ["sfc.2026-10-12.nc"], "RGSUSROT": [f"sfc.2026-10-12_{h}.00.00.nc" for h in ("00", "06")],
@@ -325,6 +325,11 @@ class Scripts(unittest.TestCase):
                         app = cases.stream(ET.parse(run / "streams.atmosphere").getroot(), "app")
                         self.assertEqual(app.find("var[@name='hfx']") is not None, run == cold)
                         self.assertIsNotNone(app.find("var[@name='t2m']"))
+                if case == "MWPER":
+                    geometry = cases.stream(xml, "geometry")
+                    self.assertEqual(geometry.get("output_interval"), "initial_only")
+                    self.assertEqual([v.get("name") for v in geometry.findall("var")][-len(cases.PLANE_GEOMETRY):], list(cases.PLANE_GEOMETRY))
+                    self.assertFalse(resume.exists())
                 if case in ("MWSTR", "RGR24MULT"):
                     self.assertTrue((resume / plan["input_restart"]).is_symlink())
                     self.assertEqual(cases.interval(cases.stream(xml, "restart").get("output_interval")), 30 if case == "MWSTR" else 22200)
@@ -514,6 +519,32 @@ class Scripts(unittest.TestCase):
         with nc.Dataset(trial / "sfc" / "s.nc") as whole, nc.Dataset(trial / "forecast" / "s.nc") as data:
             self.assertEqual(whole["sst"][:].tobytes(), data["sst"][:].tobytes())
             self.assertEqual((1.0 - whole["xice"][:]).tobytes(), data["xice"][:].tobytes())
+        # a plane of 4 columns of two hexagons, joined at its sides
+        trial = self.path / "MWPER"
+        for phase in ("init", "forecast"):
+            (trial / phase).mkdir(parents=True)
+        dx, dc = 500.0, 1000.0 / 3.0 ** 0.5
+        place = [(dx * (i + 1), dc * (j + 0.5 * (i % 2))) for i in range(4) for j in range(2)]
+        joined = []
+        for a, (xa, ya) in enumerate(place):
+            for ex, ey in ((0.0, dc), (dx, 0.5 * dc), (dx, -0.5 * dc)):
+                far = [b for b, (xb, yb) in enumerate(place)
+                       if abs((xb - xa - ex + 2 * dx) % (4 * dx) - 2 * dx) < 1 and abs((yb - ya - ey + dc) % (2 * dc) - dc) < 1]
+                joined.append((a + 1, far[0] + 1))
+        with nc.Dataset(trial / "init" / "i.nc", "w") as data:
+            for name, n in (("nCells", 8), ("nEdges", 24), ("TWO", 2)):
+                data.createDimension(name, n)
+            for name, n, values in (("xCell", "nCells", [p[0] for p in place]), ("yCell", "nCells", [p[1] for p in place]), ("dcEdge", "nEdges", [dc] * 24)):
+                data.createVariable(name, "f8", (n,))[:] = values
+            data.createVariable("cellsOnEdge", "i4", ("nEdges", "TWO"))[:] = joined
+            data.setncatts({"is_periodic": "NO", "x_period": 0.0, "y_period": 0.0})
+        (trial / "forecast" / "i.nc").symlink_to("../init/i.nc")
+        (trial / "plan.json").write_text(json.dumps({"case": "MWPER", "init_file": "i.nc"}))
+        cases.stage_forms(trial, "forecast")
+        with nc.Dataset(trial / "init" / "i.nc") as whole, nc.Dataset(trial / "forecast" / "i.nc") as data:
+            self.assertEqual((whole.is_periodic, data.is_periodic, float(data.x_period)), ("NO", "YES", 2000.0))
+            self.assertAlmostEqual(float(data.y_period), 2 * dc, 9)
+            self.assertEqual(whole["xCell"][:].tobytes(), data["xCell"][:].tobytes())
         # the drag's files of two years
         trial = self.path / "RGNGWTOK"
         for phase in ("init", "forecast", "package"):
