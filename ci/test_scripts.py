@@ -286,10 +286,10 @@ class Scripts(unittest.TestCase):
                 out.add(path, path.name)
         runs = {"RGSCA": 2, "RGVEL": 2, "RGNL101": 12, "RGCPNL101": 12, "RGTH": 12, "RGINTOK": 12,
                 "RGR24TS": 144, "RGSTRAEX": 24, "RGR24MULT": 73, "MWSTR": 10, "MWPER": 10, "RGRQUOTE": 12, "RGSNDCR": 12,
-                "RGSUSROT": 38, "RGSUSREF": 38, "RGSUSDATE": 38, "RGSSTROT": 65, "RGSSTREF": 35, "RGSSTTOK": 12}
+                "RGRECSFC": 33, "RGSFCZERO": 6, "RGSUSROT": 38, "RGSUSREF": 38, "RGSUSDATE": 38, "RGSSTROT": 65, "RGSSTREF": 35, "RGSSTTOK": 12}
         whole = ["x1.10242.sfc_update.nc"]
         names = {"RGSUSDATE": ["sfc.2026-10-12.nc"], "RGSUSROT": [f"sfc.2026-10-12_{h}.00.00.nc" for h in ("00", "06")],
-                 "RGSSTROT": [f"surface.{h}.nc" for h in ("00", "06", "12")], "RGSUSREF": whole, "RGSSTREF": whole, "RGSSTTOK": whole}
+                 "RGSSTROT": [f"surface.{h}.nc" for h in ("00", "06", "12")], "RGSUSREF": whole, "RGRECSFC": whole, "RGSSTREF": whole, "RGSSTTOK": whole}
         for case, times in {"RGDATE": ("2026-10-12", "2026-10-13_0:0:0"), "RGDATE2": ("2026-10-12_0:0:0", "2026-10-13")}.items():
             with self.subTest(case):
                 cases.prepare(case, root, root, root / case)
@@ -347,11 +347,17 @@ class Scripts(unittest.TestCase):
                     self.assertEqual(geometry.get("output_interval"), "initial_only")
                     self.assertEqual([v.get("name") for v in geometry.findall("var")][-len(cases.PLANE_GEOMETRY):], list(cases.PLANE_GEOMETRY))
                     self.assertFalse(resume.exists())
+                if case == "RGSFCZERO":
+                    surface = cases.stream(xml, "surface")
+                    self.assertEqual((dt, *(surface.get(n) for n in ("input_interval", "record_interval", "filename_interval"))), (600, "00:00:00", cases.duration(1200), "none"))
+                    write(trial / "sfc" / plan["sfc"]["file"], [START + timedelta(hours=6*i) for i in range(9)], ("sst", "xice"))
+                    cases.before_phase(trial, "forecast")
+                    self.assertEqual(cases.records(cold / plan["sfc"]["file"]), [cases.stamp_of(START + timedelta(minutes=20 * n)) for n in range(3)])
                 if case in ("MWSTR", "RGR24MULT"):
                     self.assertTrue((resume / plan["input_restart"]).is_symlink())
                     self.assertEqual(cases.interval(cases.stream(xml, "restart").get("output_interval")), 30 if case == "MWSTR" else 22200)
                 if case in cases.SST_FORMS:
-                    self.assertEqual(dt, 600 if case.startswith("RGSUS") else 720)
+                    self.assertEqual(dt, 600 if case.startswith("RGSUS") or case == "RGRECSFC" else 720)
                     times = [START + timedelta(hours=6*i) for i in range(9)]
                     source = trial / "sfc" / plan["sfc"]["file"]
                     write(source, times, ("sst", "xice"))
@@ -379,7 +385,7 @@ class Scripts(unittest.TestCase):
                 "RGWARN": ("0_00:10:00", stamp(2)), "RGOVER": ("none", "2026-10-12_00:00:01"), "RGDOVER": ("0_00:00:01", "none")}
         self.assertEqual(set(ends), set(cases.CLOCK_ENDS))
         alarms = {"RGAUX": [2, 4], "RGCPAUXREV": [2, 4], "RGCPTHAAUXOFF": [2, 4], "RGAUXDIA": [2, 4], "RGCPAUXSAME": [2, 4], "RGAUXNONE": [], "RGCPAUXONCE": [2, 4],
-                  "RGCPTHAMAX": [1, 2, 3, 4]}
+                  "RGCPTHAMAX": [1, 2, 3, 4], "RGINACTD": [2, 4], "RGINACTR": [2, 4], "RGRECDIA": [1, 2, 3, 4]}
         # the intervals of ci/rgout/README.md: output, diagnostics, the state stream
         tails = {"AUX": (2, 3, "step"), "AUXREV": (3, 2, "step"), "AUXOFF": (2, 0, "step"), "AUXDIA": (0, 2, "step"), "AUXSAME": (2, 2, "step"),
                  "AUXNONE": (0, 0, "step"), "AUXONCE": (2, 3, "final_only"), "MAX": (1, 0, "step")}
@@ -426,9 +432,13 @@ class Scripts(unittest.TestCase):
                     listed = [v.get("name") for v in cases.stream(root, "state")]
                     self.assertEqual(listed, ["xtime", *(cases.DIAG_FIELDS[:-1] if case.endswith("MAX") else cases.DIAG_FIELDS)])
                     self.assertEqual([v.get("name") for v in cases.stream(root, "output")], ["xtime", "u"])
-                    _, a, b, when = cases.DIAG_ALARMS[case]
+                    _, a, b, when = {**cases.DIAG_ALARMS, **cases.OTHER_ALARMS}[case]
                     self.assertEqual((every("output"), every("diagnostics")), tuple(cases.duration(600 * n) if n else "none" for n in (a, b)))
-                    for name, n in (("history", a), ("diag", b)):
+                    self.assertEqual({n: cases.stream(root, n).get("packages") for n in ("restart", "diagnostics")},
+                                     {n: "iau" if cases.INACTIVE.get(case) == n else None for n in ("restart", "diagnostics")})
+                    if case == "RGINACTR":
+                        (run / "restart_timestamp").write_text(f" {stamp(4)}\n")
+                    for name, n in (("history", a), ("diag", 0 if case == "RGINACTD" else b)):
                         if n:
                             make(name, range(0, 5, n))
                     make("state", range(5) if when == "step" else [4], cases.DIAG_FIELDS)
@@ -438,6 +448,8 @@ class Scripts(unittest.TestCase):
                             with nc.Dataset(path, "a") as data:
                                 for name in cases.DIAG_FIELDS:
                                     data[name][:] = 1 + sum(k <= n for k in alarms[case])
+                                if case == "RGINACTD" and n == 4:
+                                    data["refl10cm_1km_max"][:] = 0.5
                     log += "".join(f" --- time to calculate additional physics_diagnostics               = {'T' if n in alarms[case] else 'F'}\n" for n in range(1, 5))
                     spoil = lambda: (run / "log.atmosphere.0000.out").write_text(log.replace("= T", "= F") if "= T" in log else log.replace("= F", "= T"))
                 else:
