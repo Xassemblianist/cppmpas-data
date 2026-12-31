@@ -2627,6 +2627,18 @@ SWAP_GIB["RG40"] = 76
 DROP_STATES = ("RG40",)
 DROPPED = set()
 DISK_GIB.update({"RGCPL30": DISK_GIB["RGL30"] + 12, "RG40": 45})  # three states more than RGL30
+# RGCPL30 and RG40 in double precision (ci/ulift/README.md): 3 steps, a cold start only. RGCPL30's twelve steps took 3204 s each there, most of
+# it swapping (run 52815511056): 10.7 h, and a job has 6. The states after steps 1 and 2 stay, and the checkpoint is the state after step 3
+THREE_STEPS = {"RGCPL30S3": "RGCPL30", "RG40S3": "RG40"}
+for _case, _base in THREE_STEPS.items():
+    _dt = 180 if _base == "RGCPL30" else 240
+    twelve_steps(_case, _base, _dt, forecast=3 * _dt, history=3 * _dt)
+    DISK_GIB[_case] = DISK_GIB[_base]
+    ONE_TRIAL_CASES += (_case,)
+REGION_CASES["RGCPL30S3"], REGION_DT["RGCPL30S3"], LBC_CASES["RGCPL30S3"] = REGION_CASES["RGCPL30"], REGION_DT["RGCPL30"], LBC_CASES["RGCPL30"]
+del INTERVAL_CASES["RG40S3"]  # MESH_CASES has the step
+MESH_CASES["RG40S3"], TINY_CASES["RG40S3"], BETWEEN_MESHES["RG40S3"] = MESH_CASES["RG40"], TINY_CASES["RG40"], BETWEEN_MESHES["RG40"]
+DROP_STATES += ("RG40S3",)
 SOIL_BELOW = 0.5  # m, the thickness of each soil layer below MPAS's four
 # What table_text changes in MPAS's NoahmpTable.TBL
 NOAHMP_TABLES = {"RGNMPRUC": "ruc", "RGNMPRUCD10": "ruc", "RGNMTEXTRA": "extra", "RGNMTORDER": "order", "RGNMTUNUSED": "unused"}
@@ -3766,6 +3778,8 @@ def prepare_phases(case, downloads, build, trial):
         raise ValueError(f"{case}: precision {FLAVOUR} is not requested")
     if case in SINGLE_ONLY and FLAVOUR != "single":
         raise ValueError(f"{case} in double precision needs about 145 GiB of memory; a runner has 13 GiB and 76 GiB of swap")
+    if case in THREE_STEPS and FLAVOUR != "double":
+        raise ValueError(f"{case} is {THREE_STEPS[case]} in double precision; single precision runs {THREE_STEPS[case]} itself")
     if case in STREAMS_CASES:
         prepare_phases(STREAMS_CASES[case], downloads, build, trial)
         prepare_streams(case, trial)
@@ -5123,7 +5137,7 @@ def prepare_one(case, downloads, build, trial):
                     "initdump_fields"):
             plan.pop(key, None)
     if one_phase:
-        plan.update(state_steps=list(RETAINED[case] if case in GENERATED else OFF_STATES), bisection_template=BISECTION_TEMPLATE, bisection_fields=[*BISECTION_FIELDS, "scalars"])
+        plan.update(state_steps=list(RETAINED[case] if case in GENERATED else OFF_STATES[:2] if case in THREE_STEPS else OFF_STATES), bisection_template=BISECTION_TEMPLATE, bisection_fields=[*BISECTION_FIELDS, "scalars"])
 
     restart_run = plan.get("restart_run")
     for phase, seconds in (("steps", STEPS * dt), ("forecast", forecast_seconds),

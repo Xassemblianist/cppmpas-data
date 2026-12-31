@@ -2467,7 +2467,7 @@ exec {shutil.which('rm')} "$@"
     def test_input_cases(self):
         """ci/rginputs: what each case changes, its lengths and its inputs."""
         inputs = (CI / "inputs.sh").read_text()
-        others = {*cases.BETWEEN_MESHES, *cases.WEATHER_CASES, "RGCPL30"}  # test_between_meshes, test_weather_cases
+        others = {*cases.BETWEEN_MESHES, *cases.WEATHER_CASES, "RGCPL30", *cases.THREE_STEPS}  # test_between_meshes, test_weather_cases
         for case in (case for case in cases.TWELVE_STEPS if case not in others):
             dt = 720 if case in (*cases.SWDNB_CASES, "RGNMPRUC", "RGNMTEXTRA", "RGNMTORDER", "RGNMTUNUSED") else 600
             want = (14400, 2880) if case in cases.SWDNB_CASES else (7200, 3600) if case == "RGLW14" else (12 * dt, 12 * dt)
@@ -2734,7 +2734,7 @@ exec {shutil.which('rm')} "$@"
                     out.add(mesh, cases.RG_PACKAGES[base][1])
                 trial = self.path / "trial"
                 with self.subTest(case):
-                    if case in cases.SINGLE_ONLY and cases.FLAVOUR != "single":
+                    if case in cases.SINGLE_ONLY and cases.FLAVOUR != "single" or case in cases.THREE_STEPS and cases.FLAVOUR != "double":
                         continue
                     cases.prepare(case, downloads, build, trial)
                     phases += 1
@@ -3054,9 +3054,9 @@ exec {shutil.which('rm')} "$@"
         g = (1 + 5 ** 0.5) / 2
         corners = icosahedron.unit(np.array([p for a in (1, -1) for b in (g, -g) for p in ((0, a, b), (a, b, 0), (b, 0, a))], "f8"))
         self.assertEqual({case: row[1:] for case, row in cases.BETWEEN_MESHES.items()},
-                         {"RG384": (4002, 600, 384000), "RG40": (368642, 240, 40000), "RGL90": (72252, 540, 90000), "RGCP160D11": (23042, 660, 160000), "RGN10243": (10243, 480, 240000)})
+                         {"RG384": (4002, 600, 384000), "RG40": (368642, 240, 40000), "RG40S3": (368642, 240, 40000), "RGL90": (72252, 540, 90000), "RGCP160D11": (23042, 660, 160000), "RGN10243": (10243, 480, 240000)})
         for case, (_, cells, dt, length) in cases.BETWEEN_MESHES.items():
-            self.assertEqual((cases.MESH_CASES[case], cases.TINY_CASES[case], cases.LONG_CASES[case]), ((f"x1.{cells}", f"{dt}.0", f"{length}.0"), cells, (12 * dt, 12 * dt)))
+            self.assertEqual((cases.MESH_CASES[case], cases.TINY_CASES[case], cases.LONG_CASES[case]), ((f"x1.{cells}", f"{dt}.0", f"{length}.0"), cells, ((3 if case in cases.THREE_STEPS else 12) * dt,) * 2))
             self.assertEqual((cases.tiny_source(case), case in cases.TWELVE_STEPS, case in cases.INTERVAL_CASES), ("x1.10242.static.nc", True, False))
         self.assertRaisesRegex(ValueError, "other corners", icosahedron.one_more, corners)
         rows = [line.split() for line in (CI / "rg12" / "x1.10243.points").read_text().splitlines()]
@@ -3110,6 +3110,13 @@ exec {shutil.which('rm')} "$@"
             self.assertEqual((cases.LONG_CASES[case], case in cases.CP_CASES, case in cases.THOMPSON_CASES), ((12 * dt,) * 2, "CP" in case, "CP" in case), case)
             self.assertTrue(case in cases.TWELVE_STEPS and case not in cases.RESTART_CASES, case)
         self.assertEqual(cases.REGION_CASES["RGCPL30"], cases.REGION_CASES["RGL30"])
+        for case, base in cases.THREE_STEPS.items():  # the same set-up, 3 steps, no restart run
+            dt = {"RGCPL30S3": 180, "RG40S3": 240}[case]
+            self.assertEqual((cases.LONG_CASES[case], cases.FORECAST_RESTART_SECONDS[case], case in cases.RESTART_CASES), ((3 * dt,) * 2, 3 * dt, False), case)
+            for table in (cases.CASES, cases.RG_PACKAGES, cases.SWAP_GIB, cases.DISK_GIB, cases.REGION_CASES, cases.REGION_DT, cases.LBC_CASES, cases.MESH_CASES):
+                self.assertEqual(table.get(case), table.get(base), case)
+            for table in (cases.RG_CASES, cases.CP_CASES, cases.THOMPSON_CASES, cases.ONE_TRIAL_CASES, cases.DROP_STATES):
+                self.assertEqual(case in table, base in table, case)
         for case, row in cases.REGION_CASES.items():  # every cut is pinned but the one whose global mesh the job makes
             self.assertEqual([bool(re.fullmatch("[0-9a-f]{64}", str(digest))) for digest in row[2:]], [case != "RGL90"] * 2, case)
         init, first, last = (self.path / f"{name}.nc" for name in ("init", "first", "last"))
