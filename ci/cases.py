@@ -2371,6 +2371,10 @@ IDEAL_PHYSICS = {
     "SCMPT": (("config_microphysics_top", "8000.0", "config_microp_scheme"),),
     "SCBUK": (("config_bucket_update", "'00:05:00'", None), ("config_bucket_rainnc", "0.1", "config_bucket_update")),
 }
+# SCTKESP: SCTKE with three dynamics steps to one of the transport; not run yet
+same_set_up("SCTKESP", "SCTKE")
+LES_CASES["SCTKESP"] = LES_CASES["SCTKE"]
+IDEAL_PHYSICS["SCTKESP"] = (("config_split_dynamics_transport", "true", None), ("config_dynamics_split_steps", "3", None))
 
 # ---- Time steps between and beyond the references' (ci/rgstep/README.md); none has run ------------------------------------
 # <case>: the case it differs from in config_dt alone, and that step. One run without a restart, of STEP_LENGTH's steps: the state after steps 1, 2 and 10,
