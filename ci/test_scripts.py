@@ -387,6 +387,74 @@ class Scripts(unittest.TestCase):
                             with nc.Dataset(path) as data:
                                 self.assertTrue(np.all(data["sst"][index] == i))
 
+    def test_daily_surface(self):
+        """ci/rgtut: the surface stream as NCAR's tutorial writes it, the lengths, and a second read that does not show is refused."""
+        (self.path / "tables").mkdir()
+        (self.path / cases.RG_MET[0]).touch()
+        for name, _ in cases.SFC_CASES["RGTUT"][1]:
+            (self.path / name).touch()
+        _, archive, mesh = cases.CASES["RG"]
+        (self.path / mesh).touch()
+        with tarfile.open(self.path / archive, "w:gz") as out:
+            out.add(self.path / mesh, mesh)
+        self.assertEqual([name for _, name in cases.SFC_CASES["RGTUT"][1]], ["SST:2026-10-12_00", "SST:2026-10-13_00"])
+        self.assertEqual([cases.interval(x) for x in ("86400", "1_00:00:00", "24:00:00")], [86400] * 3)
+        for case, options in {"RGTUT": ("1200.0", "false", "'01:00:00'"), "RGSSTD": ("720.0", "true", "'00:30:00'")}.items():
+            trial = self.path / case
+            cases.prepare(case, self.path, self.path, trial)
+            plan = json.loads((trial / "plan.json").read_text())
+            self.assertEqual(list(cases.plan_phases(plan)), ["init", "sfc", "steps", "forecast", cases.RESTART_PHASE])
+            self.assertEqual((plan["restart_seconds"], plan["forecast_seconds"], plan["restart_run"]["run_seconds"]), (86400, 108000, 21600))
+            self.assertEqual((plan["sfc"]["records"], plan["sfc"]["interval_seconds"]), (2, 86400))
+            init = (trial / "sfc" / "namelist.init_atmosphere").read_text()
+            self.assertEqual(tuple(cases.nml_value(init, f"config_{x}") for x in ("fg_interval", "stop_time")), ("86400", "2026-10-13_00:00:00"))
+            made = cases.stream(ET.parse(trial / "sfc" / "streams.init_atmosphere").getroot(), "surface")
+            self.assertEqual(made.get("output_interval"), "86400")
+            for phase, length in (("steps", 10 * plan["dt_seconds"]), ("forecast", 108000), (cases.RESTART_PHASE, 21600)):
+                nml = (trial / phase / "namelist.atmosphere").read_text()
+                self.assertEqual(tuple(cases.nml_value(nml, f"config_{x}") for x in ("dt", "sst_update", "radtlw_interval")), tuple(x.strip("'") for x in options))
+                self.assertEqual(cases.nml_value(nml, "config_radtsw_interval"), options[2].strip("'"))
+                self.assertEqual([cases.nml_value(nml, f"config_{x}_update") for x in ("sstdiurn", "deepsoiltemp")], ["false"] * 2)
+                self.assertEqual(cases.nml_value(nml, "config_run_duration"), cases.duration(length))
+                surface = cases.stream(ET.parse(trial / phase / "streams.atmosphere").getroot(), "surface")
+                self.assertEqual(dict(surface.attrib), {"name": "surface", "type": "input", "filename_template": "x1.10242.sfc_update.nc",
+                                                        "filename_interval": "none", "input_interval": "86400"})
+
+            days = [START, START + timedelta(days=1)]
+            source = trial / "sfc" / plan["sfc"]["file"]
+            write(source, days, ("sst", "xice"))
+            with nc.Dataset(source, "a") as data:
+                data["sst"][:] = np.arange(2)[:, None] + np.zeros((2, 4))
+
+            def log(phase, moments):
+                (trial / phase / "log.atmosphere.0000.out").write_text("".join(f"  Read 'surface' input stream valid at {cases.stamp_of(m)}\n" for m in moments))
+
+            def history(phase, sst):
+                path = trial / phase / cases.expand(plan["history_template"], START + timedelta(hours=30))
+                path.unlink(missing_ok=True)
+                write(path, [START + timedelta(hours=30)], ("sst",))
+                with nc.Dataset(path, "a") as data:
+                    data["sst"][:] = sst
+
+            def finish():
+                log("steps", days[:1]), log("forecast", days), log(cases.RESTART_PHASE, days[1:])
+                history("forecast", [1, 1, 1, 7]), history(cases.RESTART_PHASE, [1, 1, 1, 7])
+
+            check = lambda: cases.validate_daily_surface(trial, plan, START)
+            finish()
+            check()
+            for damage, said in ((lambda: log("forecast", days[:1]), "read"), (lambda: log(cases.RESTART_PHASE, []), "read"),
+                                 (lambda: history("forecast", [0, 0, 0, 7]), "second record"), (lambda: history(cases.RESTART_PHASE, [0, 0, 1, 1]), "second record")):
+                finish()
+                damage()
+                with self.assertRaisesRegex(ValueError, said):
+                    check()
+            finish()
+            with nc.Dataset(source, "a") as data:
+                data["sst"][:] = 1
+            with self.assertRaisesRegex(ValueError, "the same in both"):
+                check()
+
     def test_output_cases(self):
         """ci/rgout: the clock and the streams of every case, and that the check of a finished run finds a stream, an alarm or a field that is wrong."""
         nml = "config_dt = 600.0\nconfig_start_time = '2026-10-12_00:00:00'\nconfig_run_duration = '1_00:00:00'\n"

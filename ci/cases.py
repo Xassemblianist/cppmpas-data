@@ -2026,7 +2026,9 @@ def stream(root, name):
 
 
 def interval(value):
-    """MPAS interval '[D_]h:m:s' in seconds."""
+    """MPAS interval '[D_]h:m:s' or 's' in seconds."""
+    if value.strip().isdigit():
+        return int(value)
     days, sep, rest = value.strip().rpartition("_")
     h, m, s = (int(field) for field in rest.split(":"))
     return ((int(days) if sep else 0) * 24 + h) * 3600 + m * 60 + s
@@ -2845,6 +2847,16 @@ SST_FORMS["RGRECSFC"], FORM_EARLY["RGRECSFC"] = SST_FORMS["RGSUSREF"], 3600
 FORM_CASES.update({"RGRECSFC": ("RGSUS", 33, None), "RGRECLBC": ("RGL", 6, None), "RGSFCZERO": ("RGSUS", 6, None)})
 FORM_HISTORY.update(RGRECSFC=33, RGSFCZERO=3)
 CASES.update({case: CASES[FORM_CASES[case][0]] for case in ("RGRECSFC", "RGRECLBC", "RGSFCZERO")})
+# The first run of NCAR's tutorial (ci/rgtut/README.md): the surface stream once a day, as the tutorial writes it. RGTUT: 1200 s, both
+# radiations every hour and config_sst_update = false, where MPAS reads the stream all the same; RGSSTD: RGSUS, config_sst_update = true at
+# 720 s. 30 h with the checkpoint at 24:00, where both runs read the second record. Not run yet
+DAILY_SURFACE = {"RGTUT": "86400", "RGSSTD": "86400"}  # the surface streams' intervals as written
+SURFACE_CASES.update({"RGTUT": (), "RGSSTD": SURFACE_CASES["RGSUS"]})
+for _case in DAILY_SURFACE:
+    same_set_up(_case, "RGSUS")
+    LONG_CASES[_case], FORECAST_RESTART_SECONDS[_case], RESTART_CASES[_case] = (30 * 3600, 6 * 3600), 86400, (6 * 3600, 3 * 3600, 6 * 3600)
+    SFC_CASES[_case] = (86400, SFC_CASES["RGSST"][1][:5:4])  # 00 UTC of 12 and 13 October
+INTERVAL_CASES["RGTUT"] = HOURLY_CASES["RGIV"]
 SURFACE_PACKAGES = {None: "bl_ysu_in", "sst": "mp_wsm6_in", "xice": "mp_thompson_in"}  # of the stream (None) and of its fields; the last is off
 UGWP_TEMPLATES = {"ugwp_oro_data_in": "ugwp_oro.$Y.nc", "ugwp_ngw_in": "ugwp_limb.$Y.nc"}
 
@@ -2993,7 +3005,7 @@ def configure_rg(case, downloads, package):
             if text.count(SURFACE_INPUT[0]) != 1:
                 raise ValueError(f"{case}: expected the 'surface' stream's {SURFACE_INPUT[0]} once")
             path.write_text(text.replace(*SURFACE_INPUT))
-    if case in OFF_CASES or (case in (*SET_FORMS, *NEW_STEPS, *RESTART_STEPS) and case in SFC_CASES):
+    if case in OFF_CASES or (case in (*SET_FORMS, *NEW_STEPS, *RESTART_STEPS, *DAILY_SURFACE) and case in SFC_CASES):
         stage_off_mesh(case, package)
     if case in SWITCH_CASES:
         path = package / "namelist.atmosphere"
@@ -3149,6 +3161,7 @@ def stage_off_mesh(case, package):
     mesh = CASES[case][2].split(".")[0] if case in LBC_CASES else ".".join(CASES[case][2].split(".")[:2])
     if case in SFC_CASES:
         every, files = SFC_CASES[case]
+        written = DAILY_SURFACE.get(case, f"{every // 3600}:00:00")
         for name in ("namelist.init_atmosphere", "streams.init_atmosphere"):
             text = (CI_DIR / "rgsst" / (name + SFC_SUFFIX)).read_text().replace("x1.10242.", f"{mesh}.")
             if name.startswith("namelist"):
@@ -3158,12 +3171,41 @@ def stage_off_mesh(case, package):
                 head, found, tail = text.partition('<immutable_stream name="surface"')
                 if not found or 'output_interval="6:00:00"' not in tail:
                     raise ValueError(f"{case}: no surface stream to change")
-                text = head + found + tail.replace('output_interval="6:00:00"', f'output_interval="{every // 3600}:00:00"', 1)
+                text = head + found + tail.replace('output_interval="6:00:00"', f'output_interval="{written}"', 1)
             (package / (name + SFC_SUFFIX)).write_text(text)
-        set_surface_input(package / "streams.atmosphere", f"{every // 3600}:00:00")
+        set_surface_input(package / "streams.atmosphere", written)
     if case in LBC_CASES:
         path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
         path.write_text(set_nml(path.read_text(), "config_stop_time", "'2026-10-12_06:00:00'"))
+
+
+def validate_daily_surface(trial, plan, start):
+    """DAILY_SURFACE: the sst of the two records differs, MPAS's log has the read of every day that a run begins or passes, and the last history of
+    the forecast and of the restart run holds the second record's sst over the sea."""
+    import netCDF4 as nc
+    import numpy as np
+
+    case, source, every = plan["case"], trial / SFC_PHASE / plan["sfc"]["file"], plan["sfc"]["interval_seconds"]
+    with nc.Dataset(source) as data:
+        records_of = {f: np.ma.getdata(data[f][:]) for f in ("sst", "xice")}
+    if len(records_of["sst"]) != 2 or np.array_equal(*records_of["sst"]):
+        raise ValueError(f"{case}: sst is the same in both surface records: the second read would not show")
+    print(case, "cells that differ between the surface records:", {f: int(np.sum(a != b)) for f, (a, b) in records_of.items()}, flush=True)
+    for phase, first, end in (("steps", 0, STEPS * plan["dt_seconds"]), ("forecast", 0, plan["forecast_seconds"]),
+                              (RESTART_PHASE, plan["restart_seconds"], plan["forecast_seconds"])):
+        reads = re.findall(r"Read 'surface' input stream valid at (\S+)", (trial / phase / "log.atmosphere.0000.out").read_text())
+        expected = [stamp_of(start + timedelta(seconds=s)) for s in range(first, end, every)]
+        if reads != expected:
+            raise ValueError(f"{case} {phase}: read {reads}, expected {expected}")
+        if phase == "steps":
+            continue
+        last = files_at(trial / phase, plan["history_template"])[-1]
+        with nc.Dataset(last) as data:
+            held = np.ma.getdata(data["sst"][0])
+        same = [float(np.mean(values == held)) for values in records_of["sst"]]
+        if not same[1] > max(0.5, same[0]):
+            raise ValueError(f"{case} {phase}: {last.name} does not hold the sst of the second record (equal cells by record: {same})")
+        print(case, phase, "surface records read:", *reads, "cells with the sst of each at the end:", *same, flush=True)
 
 
 def set_surface_input(path, every):
@@ -5500,7 +5542,7 @@ def stage_sfc(case, trial, package, atm_text, package_streams, forecast_seconds)
     """The sfc phase of an SST-update case: init_atmosphere case 8 on the static file and the surface files every
     config_fg_interval seconds (init_atm_case_sfc, mpas_init_atm_surface.F:29-101), writing the 'surface' stream at the
     same interval to one file. Checks that its times cover the forecast and that the forecast reads that file every
-    interval with config_sst_update = true."""
+    interval with config_sst_update = true (RGTUT: false, and MPAS reads it all the same)."""
     every, sfcs = SFC_CASES[case]
     run = trial / SFC_PHASE
     run.mkdir()
@@ -5528,7 +5570,7 @@ def stage_sfc(case, trial, package, atm_text, package_streams, forecast_seconds)
     surface = stream(package_streams, "surface")
     if (surface.get("filename_template") != template or interval(surface.get("input_interval")) != every
             or surface.get("filename_interval") != "none"
-            or nml_value(atm_text, "config_sst_update").lower().strip(".") not in {"true", "t"}):
+            or (nml_value(atm_text, "config_sst_update").lower().strip(".") in {"true", "t"}) == (case == "RGTUT")):
         raise ValueError(f"{case} forecast does not read the sfc phase's surface file")
     return {"file": template, "interval_seconds": every, "records": len(times), "static_file": static,
             "first_guess": [name for _, name in sfcs]}
@@ -6020,6 +6062,8 @@ def validate(trial):
             if phase not in INIT_CORE_PHASES + ("tables",) \
                     and (trial / phase / sfc["file"]).resolve() != path.resolve():
                 raise ValueError(f"{phase}/{sfc['file']} does not read {SFC_PHASE}/{sfc['file']}")
+    if plan["case"] in DAILY_SURFACE:
+        validate_daily_surface(trial, plan, start)
 
     iau = plan.get("iau")
     if iau:
