@@ -527,6 +527,69 @@ class Scripts(unittest.TestCase):
         self.assertGreaterEqual(21600 * (len(cases.LBC_CASES["RGTUL60"][1]) - 1), length)
         self.assertRegex((CI / "inputs.sh").read_text(), r"[ |]RGTUL60[|)][^\n]*ids=\(RG RGL RG60\)")
 
+    def test_user_streams(self):
+        """ci/rgsio: RGUSRP3's streams, the zeros its restart run finds, and that the check finds a record, a value, a precision or a field that is wrong."""
+        case, start = "RGUSRP3", datetime(2026, 10, 12)
+        self.assertEqual((cases.PARALLEL_CASES["RGR24P3"], cases.FORM_CASES[case]), (("RGR24", 3), ("RGR24P3", *cases.FORM_CASES["RGOVW"][1:])))
+        nml = "config_dt = 600.0\nconfig_start_time = '2026-10-12_00:00:00'\nconfig_run_duration = '1_00:00:00'\n"
+        streams = "<streams>" + "".join(f'<stream name="{n}" type="output" filename_template="{f}.$Y-$M-$D_$h.$m.$s.nc" output_interval="6:00:00"><var name="t"/></stream>'
+                                        for n, f in (("restart", "restart"), ("output", "history"), ("diagnostics", "diag"))) + "</streams>"
+        trial = self.path / case
+        for name in ("package", "forecast", "restart"):
+            (trial / name).mkdir(parents=True)
+            (trial / name / "namelist.atmosphere").write_text(nml + ("config_do_restart = true\n" if name == "restart" else ""))
+            (trial / name / "streams.atmosphere").write_text(streams)
+        (trial / "plan.json").write_text(json.dumps({"case": "RGR24P3", "dt_seconds": 600, "restart_template": "restart.$Y-$M-$D_$h.$m.$s.nc", "phases": ["init", "forecast", "restart"],
+                                                     "init_file": "i.nc", "mpi_ranks": 3}))
+        cases.prepare_forms(case, trial)
+        for phase in ("forecast", "restart"):
+            root = ET.parse(trial / phase / "streams.atmosphere").getroot()
+            attributes = lambda name: {k: v for k, v in cases.stream(root, name).attrib.items() if k not in ("name", "type")}
+            self.assertEqual(attributes("output"), {"filename_template": "history.$Y-$M-$D.nc", "filename_interval": "1_00:00:00", "reference_time": "2026-10-11_00:00:00", "precision": "single",
+                                                    "clobber_mode": "overwrite", "output_interval": "0_01:00:00"})
+            self.assertEqual(attributes("diagnostics"), {"filename_template": "diag.$Y-$M-$D_$h.nc", "filename_interval": "0_02:00:00", "reference_time": "2026-10-12_00:00:00", "precision": "double",
+                                                         "clobber_mode": "truncate", "output_interval": "0_01:00:00"})
+            for name in ("first", "last"):
+                self.assertEqual([(v.get("name"), v.get("packages")) for v in cases.stream(root, name)], [("xtime", None), ("u", None), ("theta", None), ("w", "iau")])
+
+        def made(path, hours, kind="f8", fields=("u",)):
+            with nc.Dataset(path, "a" if path.exists() else "w", format="NETCDF3_64BIT_DATA") as data:
+                if "xtime" not in data.variables:
+                    for name, size in (("Time", None), ("StrLen", 64), ("nCells", 4)):
+                        data.createDimension(name, size)
+                    data.createVariable("xtime", "S1", ("Time", "StrLen"))
+                    for name in fields:
+                        data.createVariable(name, kind, ("Time", "nCells"))
+                for n, hour in hours:
+                    data["xtime"][n] = nc.stringtochar(np.array([cases.stamp_of(start + timedelta(hours=hour)).ljust(64)], "S64"))[0]
+                    for name in fields:
+                        data[name][n] = 1.0
+        run, again = trial / "forecast", trial / "restart"
+        day, early, late = "history.2026-10-12.nc", "diag.2026-10-12_00.nc", "diag.2026-10-12_02.nc"
+        for name, hours, kind in ((day, [(0, 0), (1, 1), (2, 2)], "f4"), (early, [(0, 0), (1, 1)], "f8"), (late, [(0, 2)], "f8"), ("first.nc", [(0, 0)], "f8"), ("last.nc", [(0, 2)], "f8")):
+            made(run / name, hours, kind)
+        cases.stage_forms(trial, "restart")
+        self.assertEqual({p.name: cases.records(p) for p in again.glob("*.nc") if p.is_file()}, {p.name: cases.records(p) for p in run.glob("*.nc") if p.name in (day, early, late)})
+        with nc.Dataset(again / day) as data:
+            self.assertEqual((data["u"].dtype.str[1:], np.any(data["u"][:])), ("f4", False))
+        made(again / day, [(2, 2), (3, 3)])
+        made(again / "first.nc", [(0, 1)])
+        made(again / "last.nc", [(0, 3)])
+        check = lambda: cases.check_user_streams(trial, start, 3600)
+        with self.assertRaises(ValueError):  # diagnostics' second file still the forecast's
+            check()
+        (again / late).unlink()
+        made(again / late, [(0, 2), (1, 3)])
+        check()
+        for name, spoil in ((day, lambda p: made(p, [(1, 1)])), (day, lambda p: p.unlink() or made(p, [(n, n) for n in range(4)], "f8")), ("last.nc", lambda p: p.unlink() or made(p, [(0, 2)])),
+                            ("first.nc", lambda p: p.unlink() or made(p, [(0, 1)], fields=("u", "w")))):
+            kept = (again / name).read_bytes()
+            spoil(again / name)
+            with self.assertRaises(ValueError):
+                check()
+            (again / name).write_bytes(kept)
+        check()
+
     def test_absolute_partition(self):
         """ci/rgpd: RGPDAP2's runs read the package's partition through one absolute path and have none of their own; its base is RGPDP2's."""
         case, name = "RGPDAP2", "x1.10242.graph.info.part."

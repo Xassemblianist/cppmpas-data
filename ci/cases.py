@@ -880,6 +880,9 @@ PARALLEL_CASES.update({"RGPDP2": ("RGPD", 2), "RGPDP4": ("RGPD", 4), "RGCPPDP4":
 # RGPDAP2 is RGPDP2 with an absolute path there, /var/tmp/mpas_rgpda_<flavour>/, a link to package/partitions/ made before each model run; no run
 # directory holds the file under any name (not run yet)
 ABSOLUTE_PARTITION = ("RGPDAP2",)
+# RGUSRP3's configuration (ci/rgsio), no reference itself: RGR24 on three equal blocks (rg_partition)
+PARALLEL_CASES["RGR24P3"] = ("RGR24", 3)
+CASES["RGR24P3"] = CASES["RGR24"]
 PARALLEL_CASES.update({case: ("RGPD", 2) for case in ABSOLUTE_PARTITION})
 CASES.update({case: CASES[PARALLEL_CASES[case][0]] for case in ("RGPDP2", "RGPDP4", "RGCPPDP4", *ABSOLUTE_PARTITION)})
 
@@ -1528,6 +1531,7 @@ FORM_CASES = {
     "RGPIOP4": ("RGR24P4", 12, (6, 12)), "RGPIOSP4": ("RGR24P4", 12, (6, 12)), "RGPIODP4": ("RGR24P4", 12, (6, 12)),
     "RGSSTH": ("RGSST", 60, None), "RGSSTM": ("RGSST", 36, None), "RGSSTC": ("RGSST", 90, (90, 36)), "RGFLT1": ("RGR", 12, None),
     "RGOVW": ("RGR", 12, (6, 12)),  # output over existing files
+    "RGUSRP3": ("RGR24P3", 12, (6, 12)),  # the attributes users set, together, on three ranks
     "RGABS": ("RGR", 12, (6, 12)),  # output under an absolute path
     "RGMON": ("RGR", 12, (6, 12)),  # files a month and a year long
     "RGAPH": ("RGR", 12, (6, 12)), "RGWA": ("RGR", 6, None), "RGCPWA": ("RGCP", 6, None), "MWDIAG": ("MW", 12, None), "JWDIAG": ("JW", 12, None)}
@@ -4397,6 +4401,32 @@ def validate_streams(trial):
         print(phase, *sorted(p.name for p in (trial / phase).glob("*.nc") if not p.is_symlink()), flush=True)
 
 
+def check_user_streams(trial, start, every):
+    """RGUSRP3: the records of each file, those the restart run wrote (the others were laid there as zeros), the precisions, no field of the inactive package."""
+    import netCDF4 as nc
+    import numpy as np
+
+    at = [stamp_of(start + timedelta(seconds=every * n)) for n in range(4)]
+    day, early, late = f"history.{start:%Y-%m-%d}.nc", f"diag.{start:%Y-%m-%d_%H}.nc", f"diag.{start + timedelta(seconds=2 * every):%Y-%m-%d_%H}.nc"
+    wanted = {"forecast": {day: ([0, 1, 2], [0, 1, 2]), early: ([0, 1], [0, 1]), late: ([2], [2]), "first.nc": ([0], [0]), "last.nc": ([2], [2])},
+              RESTART_PHASE: {day: ([0, 1, 2, 3], [2, 3]), early: ([0, 1], []), late: ([2, 3], [2, 3]), "first.nc": ([1], [1]), "last.nc": ([3], [3])}}
+    for phase, files in wanted.items():
+        for name, (there, full) in files.items():
+            with nc.Dataset(trial / phase / name) as data:
+                data.set_auto_mask(False)
+                real = [v for v in data.variables.values() if v.dtype in ("f4", "f8") and "Time" in v.dimensions]
+                if records(trial / phase / name) != [at[k] for k in there]:
+                    raise ValueError(f"RGUSRP3 {phase}: {name} at {records(trial / phase / name)}")
+                found = [k for n, k in enumerate(there) if any(np.any(v[n]) for v in real)]
+                if found != full:
+                    raise ValueError(f"RGUSRP3 {phase}: {name} is not zero at the hours {found}, expected {full}")
+                size = "f4" if name == day else "f8" if name in (early, late) else None
+                if size and {v.dtype.str[1:] for v in real} != {size}:
+                    raise ValueError(f"RGUSRP3 {phase}: {name} holds {({v.dtype.str for v in real})}, not {size}")
+                if name in ("first.nc", "last.nc") and ("w" in data.variables or "u" not in data.variables):
+                    raise ValueError(f"RGUSRP3 {phase}: {name} holds {list(data.variables)}")
+
+
 def absolute_partition():
     return f"/var/tmp/mpas_rgpda_{FLAVOUR}"
 
@@ -4612,6 +4642,20 @@ def prepare_forms(case, trial):
         if case == "RGOVW":
             output.set("clobber_mode", "overwrite")
             diagnostics.set("clobber_mode", "truncate")
+        if case == "RGUSRP3":
+            # a file a day counted from midnight of the day before, and a file of two hours; the restart run finds both (stage_forms)
+            for item, values in ((output, (("filename_template", "history.$Y-$M-$D.nc"), ("filename_interval", "1_00:00:00"), ("reference_time", stamp_of(form_start(trial) - timedelta(days=1))),
+                                           ("precision", "single"), ("clobber_mode", "overwrite"), ("output_interval", duration(6 * dt)))),
+                                 (diagnostics, (("filename_template", "diag.$Y-$M-$D_$h.nc"), ("filename_interval", duration(12 * dt)), ("reference_time", stamp_of(form_start(trial))), ("precision", "double"), ("clobber_mode", "truncate"),
+                                                ("output_interval", duration(6 * dt))))):
+                for name, value in values:
+                    item.set(name, value)
+            for name, when in (("first", "initial_only"), ("last", "final_only")):
+                add_stream(root, name, ("u", "theta", "w"), when)
+                item = stream(root, name)
+                item.set("filename_template", f"{name}.nc")
+                item.set("filename_interval", "none")
+                item[-1].set("packages", "iau")  # w, in a package that is not active: not in the file
         if case == "RGABS":  # stage_forms makes the first directory a link into the run's own
             output.set("filename_template", absolute_output(phase) + "/out/history/history.$Y-$M-$D_$h.$m.$s.nc")
             diagnostics.set("filename_template", absolute_output(phase) + "/diag.$Y-$M-$D_$h.$m.$s.nc")
@@ -4886,6 +4930,14 @@ def stage_forms(trial, phase):
                 for v in o.variables.values():
                     if v.dtype in ("f4", "f8"):
                         v[...] = v[...] * 0.5
+    if case == "RGUSRP3" and phase == RESTART_PHASE:  # the forecast's files, every real field zero: what the run writes over shows
+        def nothing(o):
+            for v in o.variables.values():
+                if v.dtype in ("f4", "f8"):
+                    v[...] = 0.0
+        for path in sorted((trial / "forecast").glob("*.nc")):
+            if not path.is_symlink() and path.name.startswith(("history.", "diag.")):
+                copy_records(run / path.name, [(path, n) for n in range(len(records(path)))], nothing)
     if case == "RGOVW" and phase == RESTART_PHASE:
         # the forecast's files of the restart run's first output, every real field zero: a run that leaves them shows
         def change(o):
@@ -5268,6 +5320,8 @@ def validate_forms(trial):
             for place in ("out/history/history.*.nc", "out/diag.*.nc", "rst/restart.*.nc"):
                 if not [p for p in (trial / phase).glob(place) if not p.is_symlink()]:
                     raise ValueError(f"{case} {phase}: nothing at {place}")
+    if case == "RGUSRP3":
+        check_user_streams(trial, form_start(trial), 6 * int(plan["dt_seconds"]))
     if case == "RGOVW":
         written = [p for p in (trial / RESTART_PHASE).glob("*.nc") if not p.is_symlink() and not p.name.startswith("restart") and (trial / "forecast" / p.name).is_file()]
         if len(written) < 2:
