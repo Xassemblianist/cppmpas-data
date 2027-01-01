@@ -12,6 +12,11 @@ package:
 | RGPDP2 | `mesoscale_reference` | 2 | RGP2's steps, RGR24P2 |
 | RGPDP4 | `mesoscale_reference` | 4 | RGP4's steps, RGR24P4 |
 | RGCPPDP4 | `convection_permitting` | 4 | RGCPP4's steps, RGCPRP4 |
+| RGPDAP2 | `mesoscale_reference` | 2 | RGPDP2, with the prefix `/var/tmp/mpas_rgpda_<flavour>/x1.10242.graph.info.part.` |
+
+RGPDAP2 (not run yet) has an absolute path, as somebody writes it who keeps the meshes in one place. The directory is a link to
+`package/partitions/`, made before each model run, and no run directory holds a partition file, so MPAS can only have read that one. Whoever
+runs the port on it makes the same link and gives `--partition` the absolute path. The prefix is an attribute of every output.
 
 One rank reads no partition file (`mpas_block_decomp.F:304`), so the one-rank bases RGPD and RGCPPD are not references.
 

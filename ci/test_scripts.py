@@ -527,6 +527,48 @@ class Scripts(unittest.TestCase):
         self.assertGreaterEqual(21600 * (len(cases.LBC_CASES["RGTUL60"][1]) - 1), length)
         self.assertRegex((CI / "inputs.sh").read_text(), r"[ |]RGTUL60[|)][^\n]*ids=\(RG RGL RG60\)")
 
+    def test_absolute_partition(self):
+        """ci/rgpd: RGPDAP2's runs read the package's partition through one absolute path and have none of their own; its base is RGPDP2's."""
+        case, name = "RGPDAP2", "x1.10242.graph.info.part."
+        self.assertEqual((cases.PARALLEL_CASES[case], cases.CASES[case]), (cases.PARALLEL_CASES["RGPDP2"], cases.CASES["RGPDP2"]))
+        self.assertRegex((CI / "inputs.sh").read_text(), rf"[ |]{case}[|)]")
+        phases = ("steps", "forecast", "restart")
+        plan = {"case": case, "base_case": "RGPD", "mpi_ranks": 2, "phases": ["init", *phases], "partition_file": f"partitions/{name}2"}
+        trials = []
+        for trial in (self.path / "A", self.path / "B"):
+            for phase in ("package", *phases):
+                (trial / phase / "partitions").mkdir(parents=True)
+                (trial / phase / "namelist.atmosphere").write_text(f"&decomposition\n    config_block_decomp_file_prefix = 'partitions/{name}'\n/\n")
+            (trial / "package" / "partitions" / f"{name}2").write_text(f"{trial.name}\n")
+            for phase in phases:
+                (trial / phase / "partitions" / f"{name}2").symlink_to(f"../../package/partitions/{name}2")
+            (trial / "plan.json").write_text(json.dumps(plan))
+            cases.move_partition(trial, phases)
+            trials.append(trial)
+        link = self.path / "link"
+        with mock.patch.object(cases, "absolute_partition", lambda: str(link)):
+            for trial in trials:
+                with self.assertRaises(ValueError):  # the namelists name the real place, this test's another
+                    cases.check_absolute_partition(trial, plan)
+        self.assertEqual(cases.absolute_partition(), f"/var/tmp/mpas_rgpda_{cases.FLAVOUR}")
+        with mock.patch.object(cases, "link_partition") as made:
+            for phase in ("init", *phases):
+                cases.before_phase(trials[0], phase)
+            self.assertEqual(made.call_count, 3)
+        for trial in trials:
+            cases.check_absolute_partition(trial, plan)
+            self.assertEqual(cases.nml_value((trial / "restart" / "namelist.atmosphere").read_text(), "config_block_decomp_file_prefix"), f"{cases.absolute_partition()}/{name}")
+            with mock.patch.object(cases, "absolute_partition", lambda: str(link)):
+                cases.link_partition(trial)  # the second trial's takes the place of the first's
+            self.assertEqual((link / f"{name}2").read_text(), f"{trial.name}\n")
+        (trials[0] / "steps" / f"{name}2").write_text("")
+        (trials[1] / "forecast" / "partitions").mkdir()
+        for trial in trials:
+            with self.assertRaises(ValueError):
+                cases.check_absolute_partition(trial, plan)
+        with self.assertRaises(ValueError):
+            cases.move_partition(trials[0], phases)  # moved already
+
     def test_output_cases(self):
         """ci/rgout: the clock and the streams of every case, and that the check of a finished run finds a stream, an alarm or a field that is wrong."""
         nml = "config_dt = 600.0\nconfig_start_time = '2026-10-12_00:00:00'\nconfig_run_duration = '1_00:00:00'\n"

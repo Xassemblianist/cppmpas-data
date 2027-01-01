@@ -877,7 +877,11 @@ LONG_CASES.update({case: LONG_CASES[base] for case, base in PARTITION_DIR_CASES.
 RESTART_CASES.update({case: RESTART_CASES[base] for case, base in PARTITION_DIR_CASES.items()})
 RG_PACKAGES.update({case: RG_PACKAGES[base] for case, base in PARTITION_DIR_CASES.items()})
 PARALLEL_CASES.update({"RGPDP2": ("RGPD", 2), "RGPDP4": ("RGPD", 4), "RGCPPDP4": ("RGCPPD", 4)})
-CASES.update({case: CASES[PARALLEL_CASES[case][0]] for case in ("RGPDP2", "RGPDP4", "RGCPPDP4")})
+# RGPDAP2 is RGPDP2 with an absolute path there, /var/tmp/mpas_rgpda_<flavour>/, a link to package/partitions/ made before each model run; no run
+# directory holds the file under any name (not run yet)
+ABSOLUTE_PARTITION = ("RGPDAP2",)
+PARALLEL_CASES.update({case: ("RGPD", 2) for case in ABSOLUTE_PARTITION})
+CASES.update({case: CASES[PARALLEL_CASES[case][0]] for case in ("RGPDP2", "RGPDP4", "RGCPPDP4", *ABSOLUTE_PARTITION)})
 
 # The variable-resolution mesh x5.30210 with the restart, the other suite and several ranks (ci/rgv48/README.md): RGV48R is
 # RGV48's package (mesoscale_reference), RGCPV48 the same with config_physics_suite = 'convection_permitting' (CP_NAMELIST)
@@ -4063,6 +4067,8 @@ def prepare_phases(case, downloads, build, trial):
                 link.symlink_to(Path("..") / "package" / plan["restart_partition_file"])
             elif plan.get("phase_ranks", {}).get(phase) != 1:
                 link.symlink_to(os.path.relpath(package / partition, link.parent))
+    if case in ABSOLUTE_PARTITION:
+        move_partition(trial, [phase for phase in ("steps", "forecast", RESTART_PHASE) if phase in plan_phases(plan)])
     plan.update(case=case, base_case=GENERATED[case].base if case in GENERATED else base, mpi_ranks=ranks, partition_file=partition,
                 partition_cells=len(blocks))
     if case in SET_CASES or case in SET_EVIDENCE:
@@ -4389,6 +4395,42 @@ def validate_streams(trial):
                 if len(data.dimensions["Time"]) != count:
                     raise ValueError(f"{phase}/{name} holds {len(data.dimensions['Time'])} records, expected {count}")
         print(phase, *sorted(p.name for p in (trial / phase).glob("*.nc") if not p.is_symlink()), flush=True)
+
+
+def absolute_partition():
+    return f"/var/tmp/mpas_rgpda_{FLAVOUR}"
+
+
+def move_partition(trial, phases):
+    """The model runs of a case of ABSOLUTE_PARTITION: the prefix with the absolute directory, and no partition file in the run directories."""
+    for directory in ("package", *phases):
+        path = trial / directory / "namelist.atmosphere"
+        text = path.read_text()
+        prefix = nml_value(text, "config_block_decomp_file_prefix")
+        if not prefix.startswith(PARTITION_DIR + "/"):
+            raise ValueError(f"{directory}: the partition prefix {prefix!r} is not in {PARTITION_DIR}/")
+        path.write_text(set_nml(text, "config_block_decomp_file_prefix", f"'{absolute_partition()}/{flat_name(prefix[len(PARTITION_DIR) + 1:])}'"))
+        if directory != "package":
+            shutil.rmtree(trial / directory / PARTITION_DIR)
+
+
+def link_partition(trial):
+    link = Path(absolute_partition())
+    if link.is_symlink():
+        link.unlink()
+    link.symlink_to((trial / "package" / PARTITION_DIR).resolve())
+
+
+def check_absolute_partition(trial, plan):
+    name = f"{absolute_partition()}/{Path(plan['partition_file']).name}"
+    for phase in ("steps", "forecast", RESTART_PHASE):
+        if phase not in plan_phases(plan):
+            continue
+        prefix = nml_value((trial / phase / "namelist.atmosphere").read_text(), "config_block_decomp_file_prefix")
+        if f"{prefix}{plan['mpi_ranks']}" != name:
+            raise ValueError(f"{phase}/ reads {prefix}{plan['mpi_ranks']}, not {name}")
+        if (trial / phase / PARTITION_DIR).exists() or list((trial / phase).glob("*.graph.info*")):
+            raise ValueError(f"{phase}/ must hold no partition file")
 
 
 def absolute_output(phase):
@@ -5855,6 +5897,8 @@ def before_phase(trial, phase):
         make_increments(trial)  # after the iau phase's init, before the first model run
     if plan["case"] in FORM_CASES and phase in ("forecast", RESTART_PHASE):
         stage_forms(trial, phase)
+    if plan["case"] in ABSOLUTE_PARTITION and phase in ("steps", "forecast", RESTART_PHASE):
+        link_partition(trial)
     if plan["case"] in INIT_CHANGES and phases.index(phase) == phases.index("init") + 1:
         change = INIT_CHANGES[plan["case"]]
         (scale_columns if "top" in change else rewrite_init)(trial / "init" / plan["init_file"], **change)
@@ -6274,7 +6318,9 @@ def validate(trial):
         # the model runs read the package's partition (the init stays on one rank)
         if "phase_ranks" in plan:
             check_blocks(trial, plan)
-        for phase in ("steps", "forecast", RESTART_PHASE):
+        if plan["case"] in ABSOLUTE_PARTITION:
+            check_absolute_partition(trial, plan)
+        for phase in ("steps", "forecast", RESTART_PHASE) if plan["case"] not in ABSOLUTE_PARTITION else ():
             if "phase_ranks" not in plan and phase in plan_phases(plan) and (trial / phase / plan["partition_file"]).resolve() != (
                     trial / "package" / plan["partition_file"]).resolve():
                 raise ValueError(f"{phase}/ does not read package/{plan['partition_file']}")
