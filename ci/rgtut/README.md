@@ -21,6 +21,10 @@ RGTUTR is RGTUT again; its restart run has what the tutorial adds to its own: a 
 `output_interval="60:00"`, and soundings every three hours at the tutorial's three stations. MPAS resets only the alarms of `restart`,
 `output` and `diagnostics` at a restart (`mpas_atm_core.F:665-673`), so both are also written at the restart time.
 
+RGTUTMV is the tutorial's variable-resolution run: NCAR's x5.30210 at `config_dt = 240.0`, the radiation intervals at their defaults of
+30 minutes, and the same `surface` stream with `config_sst_update` false. A forecast of 27 hours with a checkpoint at 24:00 and a restart run
+of 3 hours, one trial a job.
+
 RGTUL60 is RGL60 with the namelist of the tutorial's regional run: `config_number_of_sub_steps = 2` and `config_epssm = 0.1`, 3 hours
 from a cold start and a restart run from 01:36. The tutorial's own area is another one.
 

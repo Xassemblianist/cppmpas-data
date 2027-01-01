@@ -397,28 +397,32 @@ class Scripts(unittest.TestCase):
         (self.path / mesh).touch()
         with tarfile.open(self.path / archive, "w:gz") as out:
             out.add(self.path / mesh, mesh)
+        (self.path / cases.OFF_STATIC).touch()
+        with tarfile.open(self.path / "x5.30210.tar.gz", "w:gz") as out:
+            out.add(self.path / mesh, "x5.30210.graph.info")
         self.assertEqual([name for _, name in cases.SFC_CASES["RGTUT"][1]], ["SST:2026-10-12_00", "SST:2026-10-13_00"])
         self.assertEqual([cases.interval(x) for x in ("86400", "1_00:00:00", "24:00:00")], [86400] * 3)
         for case, options in {"RGTUT": ("1200.0", "false", "'01:00:00'"), "RGSSTD": ("720.0", "true", "'00:30:00'"),
-                              "RGTUTR": ("1200.0", "false", "'01:00:00'")}.items():
+                              "RGTUTR": ("1200.0", "false", "'01:00:00'"), "RGTUTMV": ("240.0", "false", "'00:30:00'")}.items():
+            end, grid = (27, "x5.30210") if case == "RGTUTMV" else (30, "x1.10242")
             trial = self.path / case
             cases.prepare(case, self.path, self.path, trial)
             plan = json.loads((trial / "plan.json").read_text())
             self.assertEqual(list(cases.plan_phases(plan)), ["init", "sfc", "steps", "forecast", cases.RESTART_PHASE])
-            self.assertEqual((plan["restart_seconds"], plan["forecast_seconds"], plan["restart_run"]["run_seconds"]), (86400, 108000, 21600))
+            self.assertEqual((plan["restart_seconds"], plan["forecast_seconds"], plan["restart_run"]["run_seconds"]), (86400, end * 3600, (end - 24) * 3600))
             self.assertEqual((plan["sfc"]["records"], plan["sfc"]["interval_seconds"]), (2, 86400))
             init = (trial / "sfc" / "namelist.init_atmosphere").read_text()
             self.assertEqual(tuple(cases.nml_value(init, f"config_{x}") for x in ("fg_interval", "stop_time")), ("86400", "2026-10-13_00:00:00"))
             made = cases.stream(ET.parse(trial / "sfc" / "streams.init_atmosphere").getroot(), "surface")
             self.assertEqual(made.get("output_interval"), "86400")
-            for phase, length in (("steps", 10 * plan["dt_seconds"]), ("forecast", 108000), (cases.RESTART_PHASE, 21600)):
+            for phase, length in (("steps", 10 * plan["dt_seconds"]), ("forecast", end * 3600), (cases.RESTART_PHASE, (end - 24) * 3600)):
                 nml = (trial / phase / "namelist.atmosphere").read_text()
                 self.assertEqual(tuple(cases.nml_value(nml, f"config_{x}") for x in ("dt", "sst_update", "radtlw_interval")), tuple(x.strip("'") for x in options))
                 self.assertEqual(cases.nml_value(nml, "config_radtsw_interval"), options[2].strip("'"))
                 self.assertEqual([cases.nml_value(nml, f"config_{x}_update") for x in ("sstdiurn", "deepsoiltemp")], ["false"] * 2)
                 self.assertEqual(cases.nml_value(nml, "config_run_duration"), cases.duration(length))
                 surface = cases.stream(ET.parse(trial / phase / "streams.atmosphere").getroot(), "surface")
-                self.assertEqual(dict(surface.attrib), {"name": "surface", "type": "input", "filename_template": "x1.10242.sfc_update.nc",
+                self.assertEqual(dict(surface.attrib), {"name": "surface", "type": "input", "filename_template": f"{grid}.sfc_update.nc",
                                                         "filename_interval": "none", "input_interval": "86400"})
 
             days = [START, START + timedelta(days=1)]
@@ -431,9 +435,9 @@ class Scripts(unittest.TestCase):
                 (trial / phase / "log.atmosphere.0000.out").write_text("".join(f"  Read 'surface' input stream valid at {cases.stamp_of(m)}\n" for m in moments))
 
             def history(phase, sst):
-                path = trial / phase / cases.expand(plan["history_template"], START + timedelta(hours=30))
+                path = trial / phase / cases.expand(plan["history_template"], START + timedelta(hours=end))
                 path.unlink(missing_ok=True)
-                write(path, [START + timedelta(hours=30)], ("sst",))
+                write(path, [START + timedelta(hours=end)], ("sst",))
                 with nc.Dataset(path, "a") as data:
                     data["sst"][:] = sst
 

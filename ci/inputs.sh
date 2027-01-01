@@ -134,7 +134,7 @@ case "$mode" in
                 *) ids=("$id") ;;
             esac
             case "$id" in  # what the option set itself reads there
-                RG*SSTM*|RG*SUS*M*|RGSSTYEM*) ids+=(RGSST) ;;
+                RG*SSTM*|RG*SUS*M*|RGSSTYEM*|RGTUTMV) ids+=(RGSST) ;;
                 RGIAUM*) ids+=(RGL) ;;
                 RGUGWPM*|RGNGWM*) ids+=(UGWP) ;;
             esac

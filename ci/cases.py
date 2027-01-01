@@ -2859,6 +2859,13 @@ for _case in DAILY_SURFACE:
     LONG_CASES[_case], FORECAST_RESTART_SECONDS[_case], RESTART_CASES[_case] = (30 * 3600, 6 * 3600), 86400, (6 * 3600, 3 * 3600, 6 * 3600)
     SFC_CASES[_case] = (86400, SFC_CASES["RGSST"][1][:5:4])  # 00 UTC of 12 and 13 October
 INTERVAL_CASES["RGTUT"] = INTERVAL_CASES["RGTUTR"] = HOURLY_CASES["RGIV"]
+# RGTUTMV: the tutorial's run on x5.30210, 240 s and the Registry's radiation intervals, with the same daily stream. 27 h, as 450 steps and a
+# restart run of 90 would come near the end of a job: 405 steps, and 45 from 24:00. Not run yet
+same_set_up("RGTUTMV", "RGV48")
+CASES["RGTUTMV"], DAILY_SURFACE["RGTUTMV"], SFC_CASES["RGTUTMV"] = (*CASES["RGV48"][:2], OFF_STATIC), "86400", SFC_CASES["RGTUT"]
+LONG_CASES["RGTUTMV"], FORECAST_RESTART_SECONDS["RGTUTMV"], RESTART_CASES["RGTUTMV"] = (27 * 3600, 9 * 3600), 86400, (3 * 3600,) * 3
+ONE_TRIAL_CASES += ("RGTUTMV",)
+DISK_GIB["RGTUTMV"] = 36
 # RGTUL60: the namelist of the tutorial's regional run (60 km, 360 s, two acoustic steps, config_epssm written as 0.1) on RGL60's area, with
 # a restart run from RGL60's checkpoint. Not run yet
 same_set_up("RGTUL60", "RGL60")
@@ -5571,7 +5578,7 @@ def stage_sfc(case, trial, package, atm_text, package_streams, forecast_seconds)
     """The sfc phase of an SST-update case: init_atmosphere case 8 on the static file and the surface files every
     config_fg_interval seconds (init_atm_case_sfc, mpas_init_atm_surface.F:29-101), writing the 'surface' stream at the
     same interval to one file. Checks that its times cover the forecast and that the forecast reads that file every
-    interval with config_sst_update = true (RGTUT, RGTUTR: false, and MPAS reads it all the same)."""
+    interval with config_sst_update = true (RGTUT, RGTUTR, RGTUTMV: false, and MPAS reads it all the same)."""
     every, sfcs = SFC_CASES[case]
     run = trial / SFC_PHASE
     run.mkdir()
@@ -5599,7 +5606,7 @@ def stage_sfc(case, trial, package, atm_text, package_streams, forecast_seconds)
     surface = stream(package_streams, "surface")
     if (surface.get("filename_template") != template or interval(surface.get("input_interval")) != every
             or surface.get("filename_interval") != "none"
-            or (nml_value(atm_text, "config_sst_update").lower().strip(".") in {"true", "t"}) != ("config_sst_update" in SURFACE_CASES.get(case, ("config_sst_update",)))):
+            or (nml_value(atm_text, "config_sst_update").lower().strip(".") in {"true", "t"}) != ("config_sst_update" in SURFACE_CASES.get(case, () if case == "RGTUTMV" else ("config_sst_update",)))):
         raise ValueError(f"{case} forecast does not read the sfc phase's surface file")
     return {"file": template, "interval_seconds": every, "records": len(times), "static_file": static,
             "first_guess": [name for _, name in sfcs]}
