@@ -1523,6 +1523,7 @@ FORM_CASES = {
     "RGREC30": ("RGR", 12, None), "RGTSN": ("RGR", 6, (6, 12)), "RGAPX": ("RGR", 12, (6, 12)), "RGRATT": ("RGR", 12, (6, 12)),
     "RGPIOP4": ("RGR24P4", 12, (6, 12)), "RGPIOSP4": ("RGR24P4", 12, (6, 12)), "RGPIODP4": ("RGR24P4", 12, (6, 12)),
     "RGSSTH": ("RGSST", 60, None), "RGSSTM": ("RGSST", 36, None), "RGSSTC": ("RGSST", 90, (90, 36)), "RGFLT1": ("RGR", 12, None),
+    "RGOVW": ("RGR", 12, (6, 12)),  # output over existing files
     "RGABS": ("RGR", 12, (6, 12)),  # output under an absolute path
     "RGMON": ("RGR", 12, (6, 12)),  # files a month and a year long
     "RGAPH": ("RGR", 12, (6, 12)), "RGWA": ("RGR", 6, None), "RGCPWA": ("RGCP", 6, None), "MWDIAG": ("MW", 12, None), "JWDIAG": ("JW", 12, None)}
@@ -4525,6 +4526,9 @@ def prepare_forms(case, trial):
         if case == "RGDIR":
             output.set("filename_template", "out/history/history.$Y-$M-$D_$h.$m.$s.nc")
             diagnostics.set("filename_template", "out/diag.$Y-$M-$D_$h.$m.$s.nc")
+        if case == "RGOVW":
+            output.set("clobber_mode", "overwrite")
+            diagnostics.set("clobber_mode", "truncate")
         if case == "RGABS":  # stage_forms makes the first directory a link into the run's own
             output.set("filename_template", absolute_output(phase) + "/out/history/history.$Y-$M-$D_$h.$m.$s.nc")
             diagnostics.set("filename_template", absolute_output(phase) + "/diag.$Y-$M-$D_$h.$m.$s.nc")
@@ -4797,6 +4801,16 @@ def stage_forms(trial, phase):
                 for v in o.variables.values():
                     if v.dtype in ("f4", "f8"):
                         v[...] = v[...] * 0.5
+    if case == "RGOVW" and phase == RESTART_PHASE:
+        # the forecast's files of the restart run's first output, every real field zero: a run that leaves them shows
+        def change(o):
+            for v in o.variables.values():
+                if v.dtype in ("f4", "f8"):
+                    v[...] = 0.0
+        last = stamp_of(form_start(trial) + timedelta(seconds=FORM_CASES[case][1] * int(plan["dt_seconds"])))
+        for path in sorted((trial / "forecast").glob("*.nc")):
+            if not path.is_symlink() and not path.name.startswith("restart") and records(path) == [last]:
+                copy_records(run / path.name, [(path, 0)], change)
     if case == "RGABS":  # the files of an absolute path stay with the run's others; both trials have one text of the streams
         (run / "absolute").mkdir(exist_ok=True)
         link = Path(absolute_output(phase))
@@ -5156,6 +5170,15 @@ def validate_forms(trial):
             for place in ("out/history/history.*.nc", "out/diag.*.nc", "rst/restart.*.nc"):
                 if not [p for p in (trial / phase).glob(place) if not p.is_symlink()]:
                     raise ValueError(f"{case} {phase}: nothing at {place}")
+    if case == "RGOVW":
+        written = [p for p in (trial / RESTART_PHASE).glob("*.nc") if not p.is_symlink() and not p.name.startswith("restart") and (trial / "forecast" / p.name).is_file()]
+        if len(written) < 2:
+            raise ValueError(f"{case}: the restart run found {[p.name for p in written]} of the forecast")
+        for path in written:
+            with nc.Dataset(path) as data, nc.Dataset(trial / "forecast" / path.name) as first:
+                real = [n for n, v in data.variables.items() if v.dtype in ("f4", "f8") and np.any(first[n][:])]
+                if not real or not all(np.any(data[n][:]) for n in real):
+                    raise ValueError(f"{case}: {path.name} was not written over")
     if case == "RGABS":
         for phase in ("forecast", RESTART_PHASE):
             for place in ("absolute/out/history/history.*.nc", "absolute/diag.*.nc"):
