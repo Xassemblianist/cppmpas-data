@@ -3258,6 +3258,7 @@ def validate_daily_surface(trial, plan, start):
     import numpy as np
 
     case, source, every = plan["case"], trial / SFC_PHASE / plan["sfc"]["file"], plan["sfc"]["interval_seconds"]
+    start = start.replace(year=start.year - 400)  # time_value's shift off again: the log and the file names have the run's own year
     with nc.Dataset(source) as data:
         records_of = {f: np.ma.getdata(data[f][:]) for f in ("sst", "xice")}
     if len(records_of["sst"]) != 2 or np.array_equal(*records_of["sst"]):

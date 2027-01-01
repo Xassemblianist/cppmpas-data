@@ -468,7 +468,7 @@ class Scripts(unittest.TestCase):
                 log("steps", days[:1]), log("forecast", days), log(cases.RESTART_PHASE, days[1:])
                 history("forecast", [1, 1, 1, 7]), history(cases.RESTART_PHASE, [1, 1, 1, 7])
 
-            check = lambda: cases.validate_daily_surface(trial, plan, START)
+            check = lambda: cases.validate_daily_surface(trial, plan, cases.time_value(cases.stamp_of(START)))  # as validate() calls it
             finish()
             check()
             for damage, said in ((lambda: log("forecast", days[:1]), "read"), (lambda: log(cases.RESTART_PHASE, []), "read"),
