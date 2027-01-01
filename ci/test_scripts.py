@@ -3343,6 +3343,24 @@ exec {shutil.which('rm')} "$@"
             write([0] * 3, *change)
             self.assertRaisesRegex(ValueError, "not the cold day", cases.validate_weather, init, [first, last], [last], "RGL60WINR")
 
+    def test_kit_docker_is_pinned(self):
+        """The kit's Docker programs run as root on the rented machine: another file than the pinned one stops the kit."""
+        text = (CI / "large" / "kit.sh").read_text()
+        self.assertIn("\nset -euo pipefail\n", text)
+        lines = text.splitlines()
+        at, = (i for i, line in enumerate(lines) if "download.docker.com" in line and line.startswith("curl "))
+        self.assertRegex(lines[at + 1], r'^echo "[0-9a-f]{64}  \$out/docker-static\.tgz" \| sha256sum --strict -c -$')
+        tool = self.path / "bin"
+        tool.mkdir()
+        (tool / "curl").write_text('#!/bin/bash\nwhile [[ $1 != -o ]]; do shift; done\nprintf other > "$2"\n')
+        (tool / "curl").chmod(0o755)
+        script = "\n".join(["set -euo pipefail", 'out=$1', *lines[at:at + 2], "echo went on"])
+        made = subprocess.run(["bash", "-c", script, "kit", str(self.path)], capture_output=True, text=True,
+                              env={**os.environ, "PATH": f"{tool}:{os.environ['PATH']}"})
+        self.assertEqual((self.path / "docker-static.tgz").read_text(), "other")
+        self.assertNotEqual(made.returncode, 0)
+        self.assertNotIn("went on", made.stdout)
+
     def test_cut_made(self):
         """The tool of the package cuts the mesh the job made; another number of cells is refused, and the global file goes."""
         tool = self.path / "MPAS-Limited-Area" / "create_region"
