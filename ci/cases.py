@@ -2026,7 +2026,9 @@ def stream(root, name):
 
 
 def interval(value):
-    """MPAS interval '[D_]h:m:s' in seconds."""
+    """MPAS interval '[D_]h:m:s' or 's' in seconds."""
+    if value.strip().isdigit():
+        return int(value)
     days, sep, rest = value.strip().rpartition("_")
     h, m, s = (int(field) for field in rest.split(":"))
     return ((int(days) if sep else 0) * 24 + h) * 3600 + m * 60 + s
@@ -2159,6 +2161,7 @@ def cut_made(package, case):
         for name in names:
             print(f"{case}: {make_mesh.sha256(work / name)}  {name}", flush=True)
             shutil.move(work / name, package / name)
+    (package / REGION_TOOL).unlink()  # the package is published, the tool has no licence
 
 
 def region_facts(case, downloads, out):
@@ -2874,6 +2877,43 @@ SST_FORMS["RGRECSFC"], FORM_EARLY["RGRECSFC"] = SST_FORMS["RGSUSREF"], 3600
 FORM_CASES.update({"RGRECSFC": ("RGSUS", 33, None), "RGRECLBC": ("RGL", 6, None), "RGSFCZERO": ("RGSUS", 6, None)})
 FORM_HISTORY.update(RGRECSFC=33, RGSFCZERO=3)
 CASES.update({case: CASES[FORM_CASES[case][0]] for case in ("RGRECSFC", "RGRECLBC", "RGSFCZERO")})
+# The first run of NCAR's tutorial (ci/rgtut/README.md): the surface stream once a day, as the tutorial writes it. RGTUT: 1200 s, both
+# radiations every hour and config_sst_update = false, where MPAS reads the stream all the same; RGSSTD: RGSUS, config_sst_update = true at
+# 720 s. 30 h with the checkpoint at 24:00, where both runs read the second record. Not run yet
+# RGTUTR: RGTUT, whose restart run has the tutorial's stream of the 10 m wind every hour and its soundings every three
+DAILY_SURFACE = {"RGTUT": "86400", "RGSSTD": "86400", "RGTUTR": "86400"}  # the surface streams' intervals as written
+SURFACE_CASES.update({"RGTUT": (), "RGSSTD": SURFACE_CASES["RGSUS"], "RGTUTR": ()})
+TUTORIAL_STATIONS = ("Boulder", "NewDelhi", "McMurdo")
+for _case in DAILY_SURFACE:
+    same_set_up(_case, "RGSUS")
+    LONG_CASES[_case], FORECAST_RESTART_SECONDS[_case], RESTART_CASES[_case] = (30 * 3600, 6 * 3600), 86400, (6 * 3600, 3 * 3600, 6 * 3600)
+    SFC_CASES[_case] = (86400, SFC_CASES["RGSST"][1][:5:4])  # 00 UTC of 12 and 13 October
+INTERVAL_CASES["RGTUT"] = INTERVAL_CASES["RGTUTR"] = HOURLY_CASES["RGIV"]
+# RGTUTMV: the tutorial's run on x5.30210, 240 s and the Registry's radiation intervals, with the same daily stream. 27 h, as 450 steps and a
+# restart run of 90 would come near the end of a job: 405 steps, and 45 from 24:00. Not run yet
+same_set_up("RGTUTMV", "RGV48")
+CASES["RGTUTMV"], DAILY_SURFACE["RGTUTMV"], SFC_CASES["RGTUTMV"] = (*CASES["RGV48"][:2], OFF_STATIC), "86400", SFC_CASES["RGTUT"]
+LONG_CASES["RGTUTMV"], FORECAST_RESTART_SECONDS["RGTUTMV"], RESTART_CASES["RGTUTMV"] = (27 * 3600, 9 * 3600), 86400, (3 * 3600,) * 3
+ONE_TRIAL_CASES += ("RGTUTMV",)
+DISK_GIB["RGTUTMV"] = 36
+# RGTUTP2, RGTUTP4: RGTUT on two and four ranks, as a desktop runs the tutorial (rg_partition's longitude sectors). Not run yet
+for _ranks in (2, 4):
+    PARALLEL_CASES[f"RGTUTP{_ranks}"], CASES[f"RGTUTP{_ranks}"], DAILY_SURFACE[f"RGTUTP{_ranks}"] = ("RGTUT", _ranks), CASES["RGTUT"], "86400"
+# RGTUL60: the namelist of the tutorial's regional run (60 km, 360 s, two acoustic steps, config_epssm written as 0.1) on RGL60's area, with
+# a restart run from RGL60's checkpoint. Not run yet
+same_set_up("RGTUL60", "RGL60")
+REGION_CASES["RGTUL60"], REGION_DT["RGTUL60"], LBC_CASES["RGTUL60"] = REGION_CASES["RGL60"], REGION_DT["RGL60"], LBC_CASES["RGL60"]
+DYN_CASES["RGTUL60"] = (("config_number_of_sub_steps", "2"), ("config_epssm", "0.1"))
+FORECAST_RESTART_SECONDS["RGTUL60"], RESTART_CASES["RGTUL60"] = 5760, (5040,) * 3  # 01:36 to 03:00, 14 steps
+# RGLBC3, RGLBC1: RGL with the boundaries every three hours, as MPAS's own streams.atmosphere has it (Registry.xml:1185-1192), and every hour, as
+# ERA5 comes: RGL's six-hourly first-guess files under three-hourly and hourly names, so that the boundaries change at every read. 6 h and 2 h,
+# and a restart run that begins inside an interval and reads at least one more file. Not run yet
+LBC_EVERY = {"RGLBC3": ("3:00:00", 30, 12), "RGLBC1": ("1:00:00", 10, 3)}  # as written, steps of 720 s, steps to the checkpoint
+for _case, (_written, _steps, _first) in LBC_EVERY.items():
+    same_set_up(_case, "RGL")
+    _every = int(_written.split(":")[0]) * 3600
+    LBC_CASES[_case] = (_every, tuple((LBC_CASES["RGL"][1][n][0], f"FILE:2026-10-12_{n * _every // 3600:02}") for n in range(_steps * 720 // _every + 1)))
+    LONG_CASES[_case], FORECAST_RESTART_SECONDS[_case], RESTART_CASES[_case] = (_steps * 720,) * 2, _first * 720, ((_steps - _first) * 720,) * 3
 SURFACE_PACKAGES = {None: "bl_ysu_in", "sst": "mp_wsm6_in", "xice": "mp_thompson_in"}  # of the stream (None) and of its fields; the last is off
 UGWP_TEMPLATES = {"ugwp_oro_data_in": "ugwp_oro.$Y.nc", "ugwp_ngw_in": "ugwp_limb.$Y.nc"}
 
@@ -2897,7 +2937,8 @@ DYNAMICS_FIELDS = {
     "RGNGWOUT": ["LATS", "DAYS", "ABSMF"]}  # not run yet
 DYNAMICS_ZERO = {"RGHIST": ("tend_w_pgf", "tend_w_buoy"), "SCLESH": ("prandtl_3d_inv",)}  # never assigned: the Registry's default in every record
 # The same with a stream whose packages are all inactive (INACTIVE) or the diagnostics' record_interval of one step; not run yet
-OTHER_ALARMS = {"RGINACTD": ("RG", 2, 3, "step"), "RGINACTR": ("RG", 2, 3, "step"), "RGRECDIA": ("RG", 4, 2, "step")}
+OTHER_ALARMS = {"RGINACTD": ("RG", 2, 3, "step"), "RGINACTR": ("RG", 2, 3, "step"), "RGRECDIA": ("RG", 4, 2, "step"),
+                "RGNODIAG": ("RG", 2, 0, "step")}  # a streams file without a stream `diagnostics` (ci/rgtut)
 INACTIVE = {"RGINACTD": "diagnostics", "RGINACTR": "restart"}
 OUTPUT_CASES = (*CLOCK_ENDS, *DIAG_ALARMS, *OTHER_ALARMS, *DYNAMICS_FIELDS)
 FORM_CASES.update({case: ("RGL" if case == "RGLZERO" else "RGR", 0 if 0 in ends[:2] else 1, None) for case, ends in CLOCK_ENDS.items()})
@@ -3022,7 +3063,7 @@ def configure_rg(case, downloads, package):
             if text.count(SURFACE_INPUT[0]) != 1:
                 raise ValueError(f"{case}: expected the 'surface' stream's {SURFACE_INPUT[0]} once")
             path.write_text(text.replace(*SURFACE_INPUT))
-    if case in OFF_CASES or (case in (*SET_FORMS, *NEW_STEPS, *RESTART_STEPS) and case in SFC_CASES):
+    if case in OFF_CASES or (case in (*SET_FORMS, *NEW_STEPS, *RESTART_STEPS, *DAILY_SURFACE) and case in SFC_CASES):
         stage_off_mesh(case, package)
     if case in SWITCH_CASES:
         path = package / "namelist.atmosphere"
@@ -3084,6 +3125,17 @@ def configure_rg(case, downloads, package):
         if case in WEATHER_CASES:
             text = set_nml(text, "config_start_time", f"'{WEATHER[WEATHER_CASES[case]][0]}:00:00'")
         path.write_text(set_nml(text, "config_stop_time", f"'{WEATHER[WEATHER_CASES[case]][1]}:00:00'" if case in WEATHER_CASES else "'2026-10-12_06:00:00'"))
+    if case in LBC_EVERY:
+        every, files = LBC_CASES[case]
+        path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
+        text = set_nml(path.read_text(), "config_fg_interval", str(every))
+        path.write_text(set_nml(text, "config_stop_time", f"'{files[-1][1].split(':', 1)[1]}:00:00'"))
+        for name, entry, key in (("streams.init_atmosphere" + LBC_SUFFIX, "lbc", "output_interval"), ("streams.atmosphere", "lbc_in", "input_interval")):
+            path = package / name
+            text, count = re.subn(rf'(<immutable_stream name="{entry}"[^>]*?\b{key}=")6:00:00(")', rf"\g<1>{LBC_EVERY[case][0]}\g<2>", path.read_text())
+            if count != 1:
+                raise ValueError(f"{case}: {count} streams {entry} every six hours in {name}")
+            path.write_text(text)
     if case in LBC_SIX_HOURS:  # the lbc phase to the first boundary file after the start
         path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
         path.write_text(set_nml(path.read_text(), "config_stop_time", "'2026-10-12_06:00:00'"))
@@ -3178,6 +3230,7 @@ def stage_off_mesh(case, package):
     mesh = CASES[case][2].split(".")[0] if case in LBC_CASES else ".".join(CASES[case][2].split(".")[:2])
     if case in SFC_CASES:
         every, files = SFC_CASES[case]
+        written = DAILY_SURFACE.get(case, f"{every // 3600}:00:00")
         for name in ("namelist.init_atmosphere", "streams.init_atmosphere"):
             text = (CI_DIR / "rgsst" / (name + SFC_SUFFIX)).read_text().replace("x1.10242.", f"{mesh}.")
             if name.startswith("namelist"):
@@ -3187,12 +3240,49 @@ def stage_off_mesh(case, package):
                 head, found, tail = text.partition('<immutable_stream name="surface"')
                 if not found or 'output_interval="6:00:00"' not in tail:
                     raise ValueError(f"{case}: no surface stream to change")
-                text = head + found + tail.replace('output_interval="6:00:00"', f'output_interval="{every // 3600}:00:00"', 1)
+                text = head + found + tail.replace('output_interval="6:00:00"', f'output_interval="{written}"', 1)
             (package / (name + SFC_SUFFIX)).write_text(text)
-        set_surface_input(package / "streams.atmosphere", f"{every // 3600}:00:00")
+        set_surface_input(package / "streams.atmosphere", written)
     if case in LBC_CASES:
         path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
         path.write_text(set_nml(path.read_text(), "config_stop_time", "'2026-10-12_06:00:00'"))
+
+
+def validate_daily_surface(trial, plan, start):
+    """DAILY_SURFACE: the sst of the two records differs, MPAS's log has the read of every day that a run begins or passes, and the last history of
+    the forecast and of the restart run holds the second record's sst over the sea."""
+    import netCDF4 as nc
+    import numpy as np
+
+    case, source, every = plan["case"], trial / SFC_PHASE / plan["sfc"]["file"], plan["sfc"]["interval_seconds"]
+    with nc.Dataset(source) as data:
+        records_of = {f: np.ma.getdata(data[f][:]) for f in ("sst", "xice")}
+    if len(records_of["sst"]) != 2 or np.array_equal(*records_of["sst"]):
+        raise ValueError(f"{case}: sst is the same in both surface records: the second read would not show")
+    print(case, "cells that differ between the surface records:", {f: int(np.sum(a != b)) for f, (a, b) in records_of.items()}, flush=True)
+    for phase, first, end in (("steps", 0, STEPS * plan["dt_seconds"]), ("forecast", 0, plan["forecast_seconds"]),
+                              (RESTART_PHASE, plan["restart_seconds"], plan["forecast_seconds"])):
+        reads = re.findall(r"Read 'surface' input stream valid at (\S+)", (trial / phase / "log.atmosphere.0000.out").read_text())
+        expected = [stamp_of(start + timedelta(seconds=s)) for s in range(first, end, every)]
+        if reads != expected:
+            raise ValueError(f"{case} {phase}: read {reads}, expected {expected}")
+        if phase == "steps":
+            continue
+        last = files_at(trial / phase, plan["history_template"])[-1]
+        with nc.Dataset(last) as data:
+            held = np.ma.getdata(data["sst"][0])
+        same = [float(np.mean(values == held)) for values in records_of["sst"]]
+        if not same[1] > max(0.5, same[0]):
+            raise ValueError(f"{case} {phase}: {last.name} does not hold the sst of the second record (equal cells by record: {same})")
+        if (case, phase) == ("RGTUTR", RESTART_PHASE):
+            # both also at the restart time: atm_core_run resets the alarms of restart, output and diagnostics alone (mpas_atm_core.F:665-673)
+            begin, hours = start + timedelta(seconds=first), (end - first) // 3600
+            for pattern, wanted in (("*.snd", [f"{name}.{begin + timedelta(hours=h):%Y%m%d%H%M}.snd" for h in range(0, hours + 1, 3) for name in TUTORIAL_STATIONS]),
+                                    ("surface_winds.*.nc", [f"surface_winds.{begin + timedelta(hours=h):%Y-%m-%d_%H}.nc" for h in range(hours + 1)])):
+                found = sorted(p.name for p in (trial / phase).glob(pattern))
+                if found != sorted(wanted):
+                    raise ValueError(f"{case} {phase}: {found}, expected {sorted(wanted)}")
+        print(case, phase, "surface records read:", *reads, "cells with the sst of each at the end:", *same, flush=True)
 
 
 def set_surface_input(path, every):
@@ -4339,6 +4429,8 @@ def output_streams(case, root, dt):
             ET.SubElement(item, "var", name=name)
     if case in INACTIVE:  # config_IAU_option is 'off'
         stream(root, INACTIVE[case]).set("packages", "iau")
+    if case == "RGNODIAG":
+        root.remove(diagnostics)
     if case == "RGINACTR":
         stream(root, "restart").set("output_interval", duration(2 * dt))
     if case == "RGRECDIA":
@@ -4850,7 +4942,9 @@ def validate_outputs(trial, plan):
     # mpas_atmphys_manager.F:615-644: the shorter of the two intervals, or the one there is
     alarm = min((n for n in (output, diagnostics) if n), default=0)
     found = [flag == "T" for flag in re.findall(r"time to calculate additional physics_diagnostics\s*=\s*([TF])", log)]
-    if found != [bool(alarm) and n % alarm == 0 for n in range(1, steps + 1)]:
+    if case == "RGNODIAG":  # MPAS compares a string that no routine set (mpas_atmphys_manager.F:625-632): what it does is the question
+        print(case, "physics diagnostics in the steps", found, flush=True)
+    elif found != [bool(alarm) and n % alarm == 0 for n in range(1, steps + 1)]:
         raise ValueError(f"{case}: physics diagnostics in the steps {found}")
     values = []
     for path in sorted(run.glob("state.*.nc")):
@@ -5343,6 +5437,9 @@ def prepare_one(case, downloads, build, trial):
             text = set_nml(text, "config_start_time", f"'{restart_run['start_time']}'")
             if case == "RGR24TS":
                 text = set_nml(text, "config_start_time", "'file'")
+            if case == "RGTUTR":
+                text = set_nml(text, "config_sounding_interval", "'3:00:00'")
+                shutil.copyfile(CI_DIR / "rgtut" / SOUNDING_LOCATIONS, run / SOUNDING_LOCATIONS)
             if case in CYCLE_CASES:
                 text = add_nml(text, "config_do_restart", "config_do_DAcycling", "true")
         if case in SHORT_ENDS:
@@ -5401,6 +5498,11 @@ def prepare_one(case, downloads, build, trial):
             restart.set("output_interval", duration(restart_run["restart_seconds"]))
             if case in LBC_CASES:
                 stream(root, "lbc_in").set("reference_time", nml_value(atm_text, "config_start_time"))
+            if case == "RGTUTR":  # as the tutorial writes it: minutes and seconds, no xtime
+                winds = ET.SubElement(root, "stream", {"name": "sfc_winds", "type": "output", "filename_template": "surface_winds.$Y-$M-$D_$h.nc",
+                                                       "filename_interval": "output_interval", "output_interval": "60:00"})
+                for field in ("u10", "v10"):
+                    ET.SubElement(winds, "var", {"name": field})
             for name in ("output", "diagnostics"):
                 stream(root, name).set("output_interval", duration(restart_run["output_interval_seconds"]))
         else:
@@ -5529,7 +5631,7 @@ def stage_sfc(case, trial, package, atm_text, package_streams, forecast_seconds)
     """The sfc phase of an SST-update case: init_atmosphere case 8 on the static file and the surface files every
     config_fg_interval seconds (init_atm_case_sfc, mpas_init_atm_surface.F:29-101), writing the 'surface' stream at the
     same interval to one file. Checks that its times cover the forecast and that the forecast reads that file every
-    interval with config_sst_update = true."""
+    interval with config_sst_update = true (RGTUT, RGTUTR, RGTUTMV: false, and MPAS reads it all the same)."""
     every, sfcs = SFC_CASES[case]
     run = trial / SFC_PHASE
     run.mkdir()
@@ -5557,7 +5659,7 @@ def stage_sfc(case, trial, package, atm_text, package_streams, forecast_seconds)
     surface = stream(package_streams, "surface")
     if (surface.get("filename_template") != template or interval(surface.get("input_interval")) != every
             or surface.get("filename_interval") != "none"
-            or nml_value(atm_text, "config_sst_update").lower().strip(".") not in {"true", "t"}):
+            or (nml_value(atm_text, "config_sst_update").lower().strip(".") in {"true", "t"}) != ("config_sst_update" in SURFACE_CASES.get(case, () if case == "RGTUTMV" else ("config_sst_update",)))):
         raise ValueError(f"{case} forecast does not read the sfc phase's surface file")
     return {"file": template, "interval_seconds": every, "records": len(times), "static_file": static,
             "first_guess": [name for _, name in sfcs]}
@@ -6049,6 +6151,8 @@ def validate(trial):
             if phase not in INIT_CORE_PHASES + ("tables",) \
                     and (trial / phase / sfc["file"]).resolve() != path.resolve():
                 raise ValueError(f"{phase}/{sfc['file']} does not read {SFC_PHASE}/{sfc['file']}")
+    if plan["case"] in DAILY_SURFACE:
+        validate_daily_surface(trial, plan, start)
 
     iau = plan.get("iau")
     if iau:
@@ -6249,7 +6353,7 @@ def validate(trial):
         for name in found:
             if not (forecast / name).read_text().startswith("  SNPARM = PRES;HGHT;TMPC;DWPC;DRCT;SPED;\n"):
                 raise ValueError(f"forecast/{name} is not a sounding")
-    elif any(path.name.endswith(".snd") for phase in plan_phases(plan) for path in (trial / phase).iterdir()):
+    elif any(path.name.endswith(".snd") for phase in plan_phases(plan) if (plan["case"], phase) != ("RGTUTR", RESTART_PHASE) for path in (trial / phase).iterdir()):
         raise ValueError("A case without soundings wrote a .snd file")
 
     clock = plan.get("clock")

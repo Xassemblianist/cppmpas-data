@@ -7,9 +7,9 @@ boundary conditions from case 9, and the forecast with `config_apply_lbcs = true
 ## The regional mesh
 
 `rgl_static.tar.gz` (in the `inputs` release) holds `rgl.static.nc`, `rgl.graph.info` and `rgl.circle.pts`. They
-were made by MPAS-Limited-Area v2.2 (commit 657d8970f67b612b5085fce19380fadb1d3f3693, its archive
-`mpas-limited-area-657d897.tar.gz` in `inputs`) from NCAR's `x1.40962.static.nc` (`x1.40962_static.tar.gz`, the
-file RG120 and RGDEF read):
+were made by MPAS-Limited-Area v2.2 (commit 657d8970f67b612b5085fce19380fadb1d3f3693) from NCAR's
+`x1.40962.static.nc` (`x1.40962_static.tar.gz`, the file RG120 and RGDEF read). The tool's repository names no licence,
+so the jobs fetch its archive (`mpas-limited-area-657d897.tar.gz`) from there and check its SHA-256:
 
     create_region rgl.circle.pts x1.40962.static.nc
 

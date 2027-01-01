@@ -387,6 +387,142 @@ class Scripts(unittest.TestCase):
                             with nc.Dataset(path) as data:
                                 self.assertTrue(np.all(data["sst"][index] == i))
 
+    def test_daily_surface(self):
+        """ci/rgtut: the surface stream as NCAR's tutorial writes it, the lengths, and a second read that does not show is refused."""
+        (self.path / "tables").mkdir()
+        (self.path / cases.RG_MET[0]).touch()
+        for name, _ in cases.SFC_CASES["RGTUT"][1]:
+            (self.path / name).touch()
+        _, archive, mesh = cases.CASES["RG"]
+        with nc.Dataset(self.path / mesh, "w") as data:  # rg_partition reads the longitudes
+            data.createDimension("nCells", 10242)
+            data.createVariable("lonCell", "f8", ("nCells",))[:] = np.arange(10242) * 2 * np.pi / 10242
+        with tarfile.open(self.path / archive, "w:gz") as out:
+            out.add(self.path / mesh, mesh)
+        (self.path / cases.OFF_STATIC).touch()
+        with tarfile.open(self.path / "x5.30210.tar.gz", "w:gz") as out:
+            out.add(self.path / mesh, "x5.30210.graph.info")
+        self.assertEqual([name for _, name in cases.SFC_CASES["RGTUT"][1]], ["SST:2026-10-12_00", "SST:2026-10-13_00"])
+        self.assertEqual([cases.interval(x) for x in ("86400", "1_00:00:00", "24:00:00")], [86400] * 3)
+        for case, options in {"RGTUT": ("1200.0", "false", "'01:00:00'"), "RGSSTD": ("720.0", "true", "'00:30:00'"),
+                              "RGTUTR": ("1200.0", "false", "'01:00:00'"), "RGTUTP2": ("1200.0", "false", "'01:00:00'"),
+                              "RGTUTP4": ("1200.0", "false", "'01:00:00'"), "RGTUTMV": ("240.0", "false", "'00:30:00'")}.items():
+            end, grid = (27, "x5.30210") if case == "RGTUTMV" else (30, "x1.10242")
+            trial = self.path / case
+            cases.prepare(case, self.path, self.path, trial)
+            plan = json.loads((trial / "plan.json").read_text())
+            self.assertEqual(list(cases.plan_phases(plan)), ["init", "sfc", "steps", "forecast", cases.RESTART_PHASE])
+            self.assertEqual((plan["restart_seconds"], plan["forecast_seconds"], plan["restart_run"]["run_seconds"]), (86400, end * 3600, (end - 24) * 3600))
+            if case[-2] == "P":
+                self.assertEqual((plan["case"], plan["partition_file"]), (case, f"x1.10242.graph.info.part.{case[-1]}"))
+                self.assertEqual({int(x) for x in (trial / "package" / plan["partition_file"]).read_text().split()}, set(range(int(case[-1]))))
+            self.assertEqual((plan["sfc"]["records"], plan["sfc"]["interval_seconds"]), (2, 86400))
+            init = (trial / "sfc" / "namelist.init_atmosphere").read_text()
+            self.assertEqual(tuple(cases.nml_value(init, f"config_{x}") for x in ("fg_interval", "stop_time")), ("86400", "2026-10-13_00:00:00"))
+            made = cases.stream(ET.parse(trial / "sfc" / "streams.init_atmosphere").getroot(), "surface")
+            self.assertEqual(made.get("output_interval"), "86400")
+            for phase, length in (("steps", 10 * plan["dt_seconds"]), ("forecast", end * 3600), (cases.RESTART_PHASE, (end - 24) * 3600)):
+                nml = (trial / phase / "namelist.atmosphere").read_text()
+                self.assertEqual(tuple(cases.nml_value(nml, f"config_{x}") for x in ("dt", "sst_update", "radtlw_interval")), tuple(x.strip("'") for x in options))
+                self.assertEqual(cases.nml_value(nml, "config_radtsw_interval"), options[2].strip("'"))
+                self.assertEqual([cases.nml_value(nml, f"config_{x}_update") for x in ("sstdiurn", "deepsoiltemp")], ["false"] * 2)
+                self.assertEqual(cases.nml_value(nml, "config_run_duration"), cases.duration(length))
+                surface = cases.stream(ET.parse(trial / phase / "streams.atmosphere").getroot(), "surface")
+                self.assertEqual(dict(surface.attrib), {"name": "surface", "type": "input", "filename_template": f"{grid}.sfc_update.nc",
+                                                        "filename_interval": "none", "input_interval": "86400"})
+
+            days = [START, START + timedelta(days=1)]
+            source = trial / "sfc" / plan["sfc"]["file"]
+            write(source, days, ("sst", "xice"))
+            with nc.Dataset(source, "a") as data:
+                data["sst"][:] = np.arange(2)[:, None] + np.zeros((2, 4))
+
+            def log(phase, moments):
+                (trial / phase / "log.atmosphere.0000.out").write_text("".join(f"  Read 'surface' input stream valid at {cases.stamp_of(m)}\n" for m in moments))
+
+            def history(phase, sst):
+                path = trial / phase / cases.expand(plan["history_template"], START + timedelta(hours=end))
+                path.unlink(missing_ok=True)
+                write(path, [START + timedelta(hours=end)], ("sst",))
+                with nc.Dataset(path, "a") as data:
+                    data["sst"][:] = sst
+
+            resume = trial / cases.RESTART_PHASE
+            root = ET.parse(resume / "streams.atmosphere").getroot()
+            self.assertEqual([s.get("output_interval") for s in root.findall("stream[@name='sfc_winds']")], ["60:00"] if case == "RGTUTR" else [])
+            self.assertEqual(cases.nml_value((resume / "namelist.atmosphere").read_text(), "config_sounding_interval"), "3:00:00" if case == "RGTUTR" else "none")
+            self.assertEqual(cases.nml_value((trial / "forecast" / "namelist.atmosphere").read_text(), "config_sounding_interval"), "none")
+            extra = []
+            if case == "RGTUTR":
+                self.assertEqual([x.split()[2] for x in (resume / "sounding_locations.txt").read_text().splitlines()], list(cases.TUTORIAL_STATIONS))
+                extra = [resume / f"{name}.20261013{h:02}00.snd" for name in cases.TUTORIAL_STATIONS for h in (0, 3, 6)]
+                extra += [resume / f"surface_winds.2026-10-13_{h:02}.nc" for h in range(7)]
+
+            def finish():
+                for path in extra:
+                    path.touch()
+                log("steps", days[:1]), log("forecast", days), log(cases.RESTART_PHASE, days[1:])
+                history("forecast", [1, 1, 1, 7]), history(cases.RESTART_PHASE, [1, 1, 1, 7])
+
+            check = lambda: cases.validate_daily_surface(trial, plan, START)
+            finish()
+            check()
+            for damage, said in ((lambda: log("forecast", days[:1]), "read"), (lambda: log(cases.RESTART_PHASE, []), "read"),
+                                 (lambda: history("forecast", [0, 0, 0, 7]), "second record"), (lambda: history(cases.RESTART_PHASE, [0, 0, 1, 1]), "second record")):
+                finish()
+                damage()
+                with self.assertRaisesRegex(ValueError, said):
+                    check()
+            for path in extra[::5]:
+                finish()
+                path.unlink()
+                with self.assertRaisesRegex(ValueError, "expected"):
+                    check()
+            finish()
+            with nc.Dataset(source, "a") as data:
+                data["sst"][:] = 1
+            with self.assertRaisesRegex(ValueError, "the same in both"):
+                check()
+
+    def test_boundary_intervals(self):
+        """RGLBC3, RGLBC1: the boundaries every three hours and every hour, written and read alike; both runs read one inside them."""
+        (self.path / "tables").mkdir()
+        for name in {cases.RG_MET[0], *(name for name, _ in cases.LBC_CASES["RGL"][1])}:
+            (self.path / name).touch()
+        _, archive, mesh = cases.CASES["RGL"]
+        (self.path / mesh).touch()
+        with tarfile.open(self.path / archive, "w:gz") as out:
+            out.add(self.path / mesh, mesh)
+            out.add(self.path / mesh, cases.RG_PACKAGES["RGL"][1])
+        for case, (every, hours, first) in {"RGLBC3": (3, [0, 3, 6], 8640), "RGLBC1": (1, [0, 1, 2], 2160)}.items():
+            trial = self.path / case
+            cases.prepare(case, self.path, self.path, trial)
+            plan = json.loads((trial / "plan.json").read_text())
+            self.assertEqual((plan["forecast_seconds"], plan["restart_seconds"], plan["restart_run"]["run_seconds"]), (hours[-1] * 3600, first, hours[-1] * 3600 - first))
+            self.assertEqual((plan["lbc"]["interval_seconds"], plan["lbc"]["files"]), (every * 3600, [f"lbc.2026-10-12_{h:02}.00.00.nc" for h in hours]))
+            self.assertEqual(len({source for source, _ in cases.LBC_CASES[case][1]}), 3)
+            init = (trial / "lbc" / "namelist.init_atmosphere").read_text()
+            self.assertEqual(tuple(cases.nml_value(init, f"config_{x}") for x in ("fg_interval", "stop_time")), (str(every * 3600), f"2026-10-12_{hours[-1]:02}:00:00"))
+            self.assertEqual(cases.stream(ET.parse(trial / "lbc" / "streams.init_atmosphere").getroot(), "lbc").get("output_interval"), f"{every}:00:00")
+            self.assertTrue(first % (every * 3600) and first < hours[-2] * 3600)
+            for phase in ("steps", "forecast", cases.RESTART_PHASE):
+                entry = cases.stream(ET.parse(trial / phase / "streams.atmosphere").getroot(), "lbc_in")
+                self.assertEqual((entry.get("input_interval"), entry.get("filename_interval")), (f"{every}:00:00", "input_interval"))
+                self.assertEqual(entry.get("reference_time"), "2026-10-12_00:00:00" if phase == cases.RESTART_PHASE else None)
+                self.assertEqual(cases.nml_value((trial / phase / "namelist.atmosphere").read_text(), "config_dt"), "720.0")
+
+    def test_tutorial_region(self):
+        """RGTUL60: RGL60's area with the two options of the tutorial's regional namelist, and a restart run to the forecast's end."""
+        text = (CI / "rgl" / "namelist.atmosphere").read_text()
+        self.assertEqual(dict(cases.DYN_CASES["RGTUL60"]), {"config_number_of_sub_steps": "2", "config_epssm": "0.1"})
+        self.assertIsNone(cases.assignment(text, "config_epssm"))
+        self.assertEqual((cases.REGION_CASES["RGTUL60"], cases.CASES["RGTUL60"], cases.REGION_DT["RGTUL60"]),
+                         (cases.REGION_CASES["RGL60"], cases.CASES["RGL60"], "360.0"))
+        length, first, again = cases.LONG_CASES["RGTUL60"][0], cases.FORECAST_RESTART_SECONDS["RGTUL60"], cases.RESTART_CASES["RGTUL60"]
+        self.assertEqual((first % 360, first + again[0], again), (0, length, (again[0],) * 3))
+        self.assertGreaterEqual(21600 * (len(cases.LBC_CASES["RGTUL60"][1]) - 1), length)
+        self.assertRegex((CI / "inputs.sh").read_text(), r"[ |]RGTUL60[|)][^\n]*ids=\(RG RGL RG60\)")
+
     def test_output_cases(self):
         """ci/rgout: the clock and the streams of every case, and that the check of a finished run finds a stream, an alarm or a field that is wrong."""
         nml = "config_dt = 600.0\nconfig_start_time = '2026-10-12_00:00:00'\nconfig_run_duration = '1_00:00:00'\n"
@@ -398,7 +534,7 @@ class Scripts(unittest.TestCase):
                 "RGWARN": ("0_00:10:00", stamp(2)), "RGOVER": ("none", "2026-10-12_00:00:01"), "RGDOVER": ("0_00:00:01", "none")}
         self.assertEqual(set(ends), set(cases.CLOCK_ENDS))
         alarms = {"RGAUX": [2, 4], "RGCPAUXREV": [2, 4], "RGCPTHAAUXOFF": [2, 4], "RGAUXDIA": [2, 4], "RGCPAUXSAME": [2, 4], "RGAUXNONE": [], "RGCPAUXONCE": [2, 4],
-                  "RGCPTHAMAX": [1, 2, 3, 4], "RGINACTD": [2, 4], "RGINACTR": [2, 4], "RGRECDIA": [1, 2, 3, 4]}
+                  "RGCPTHAMAX": [1, 2, 3, 4], "RGINACTD": [2, 4], "RGINACTR": [2, 4], "RGRECDIA": [1, 2, 3, 4], "RGNODIAG": [2, 4]}
         # the intervals of ci/rgout/README.md: output, diagnostics, the state stream
         tails = {"AUX": (2, 3, "step"), "AUXREV": (3, 2, "step"), "AUXOFF": (2, 0, "step"), "AUXDIA": (0, 2, "step"), "AUXSAME": (2, 2, "step"),
                  "AUXNONE": (0, 0, "step"), "AUXONCE": (2, 3, "final_only"), "MAX": (1, 0, "step")}
@@ -446,9 +582,10 @@ class Scripts(unittest.TestCase):
                     self.assertEqual(listed, ["xtime", *(cases.DIAG_FIELDS[:-1] if case.endswith("MAX") else cases.DIAG_FIELDS)])
                     self.assertEqual([v.get("name") for v in cases.stream(root, "output")], ["xtime", "u"])
                     _, a, b, when = {**cases.DIAG_ALARMS, **cases.OTHER_ALARMS}[case]
-                    self.assertEqual((every("output"), every("diagnostics")), tuple(cases.duration(600 * n) if n else "none" for n in (a, b)))
-                    self.assertEqual({n: cases.stream(root, n).get("packages") for n in ("restart", "diagnostics")},
-                                     {n: "iau" if cases.INACTIVE.get(case) == n else None for n in ("restart", "diagnostics")})
+                    there = ("restart",) if case == "RGNODIAG" else ("restart", "diagnostics")
+                    self.assertEqual([s.get("name") for s in root if s.get("name") in ("restart", "diagnostics")], list(there))
+                    self.assertEqual([every(n) for n in ("output", *there[1:])], [cases.duration(600 * n) if n else "none" for n in (a, b)][:len(there)])
+                    self.assertEqual({n: cases.stream(root, n).get("packages") for n in there}, {n: "iau" if cases.INACTIVE.get(case) == n else None for n in there})
                     if case == "RGINACTR":
                         (run / "restart_timestamp").write_text(f" {stamp(4)}\n")
                     for name, n in (("history", a), ("diag", 0 if case == "RGINACTD" else b)):
@@ -3231,8 +3368,26 @@ exec {shutil.which('rm')} "$@"
             write([0] * 3, *change)
             self.assertRaisesRegex(ValueError, "not the cold day", cases.validate_weather, init, [first, last], [last], "RGL60WINR")
 
+    def test_kit_docker_is_pinned(self):
+        """The kit's Docker programs run as root on the rented machine: another file than the pinned one stops the kit."""
+        text = (CI / "large" / "kit.sh").read_text()
+        self.assertIn("\nset -euo pipefail\n", text)
+        lines = text.splitlines()
+        at, = (i for i, line in enumerate(lines) if "download.docker.com" in line and line.startswith("curl "))
+        self.assertRegex(lines[at + 1], r'^echo "[0-9a-f]{64}  \$out/docker-static\.tgz" \| sha256sum --strict -c -$')
+        tool = self.path / "bin"
+        tool.mkdir()
+        (tool / "curl").write_text('#!/bin/bash\nwhile [[ $1 != -o ]]; do shift; done\nprintf other > "$2"\n')
+        (tool / "curl").chmod(0o755)
+        script = "\n".join(["set -euo pipefail", 'out=$1', *lines[at:at + 2], "echo went on"])
+        made = subprocess.run(["bash", "-c", script, "kit", str(self.path)], capture_output=True, text=True,
+                              env={**os.environ, "PATH": f"{tool}:{os.environ['PATH']}"})
+        self.assertEqual((self.path / "docker-static.tgz").read_text(), "other")
+        self.assertNotEqual(made.returncode, 0)
+        self.assertNotIn("went on", made.stdout)
+
     def test_cut_made(self):
-        """The tool of the package cuts the mesh the job made; another number of cells is refused, and the global file goes."""
+        """The tool of the package cuts the mesh the job made; another number of cells is refused, and the global file and the tool go."""
         tool = self.path / "MPAS-Limited-Area" / "create_region"
         tool.parent.mkdir()
         package = self.path / "package"
@@ -3245,7 +3400,7 @@ exec {shutil.which('rm')} "$@"
             (package / "x1.72252.static.nc").write_text("mesh")
             if cells == 20018:
                 cases.cut_made(package, "RGL90")
-                self.assertEqual(sorted(p.name for p in package.iterdir()), [cases.REGION_TOOL, "rgl90.graph.info", "rgl90.static.nc"])
+                self.assertEqual(sorted(p.name for p in package.iterdir()), ["rgl90.graph.info", "rgl90.static.nc"])
             else:
                 self.assertRaisesRegex(ValueError, "20003 cells", cases.cut_made, package, "RGL90")
 
@@ -3517,7 +3672,8 @@ exec {shutil.which('rm')} "$@"
         tool.mkdir()
         (tool / "gh").write_text('#!/bin/bash\nwhile (( $# )); do if [[ $1 == --pattern ]]; then echo "$2" >> "$GOT"; fi; shift; done\n')
         (tool / "sha256sum").write_text("#!/bin/bash\ncat > /dev/null\n")
-        for name in ("gh", "sha256sum"):
+        (tool / "curl").write_text('#!/bin/bash\necho "curl:${!#}" >> "$GOT"\n')
+        for name in ("gh", "sha256sum", "curl"):
             (tool / name).chmod(0o755)
 
         def fetched(case):
@@ -3531,6 +3687,16 @@ exec {shutil.which('rm')} "$@"
             self.assertEqual({name for name in names if name.endswith(".wps")}, {name for name, _ in cases.LBC_CASES[case][1]}, case)
             self.assertTrue(cases.CASES[case][1] in names and "rgl_static.tar.gz" not in names, case)
         self.assertIn("rg-gfs-20261012T12.wps", fetched("RGCPL60"))
+
+        # MPAS-Limited-Area has no licence: every case that reads it takes it from its own address, never from the release, and nothing else does so
+        name = cases.make_mesh.CUT_ARCHIVES[0]
+        address, = (line.split("\t")[2] for line in (CI / "upstream.tsv").read_text().splitlines() if line.split("\t")[1:2] == [name])
+        self.assertEqual(address, "https://codeload.github.com/MPAS-Dev/MPAS-Limited-Area/tar.gz/657d8970f67b612b5085fce19380fadb1d3f3693")
+        for case in ("RGL", "RGL30", "RGL60", "RGL90", "RGCPVL", "RGLBC3", "RGTUL60"):
+            names = fetched(case)
+            self.assertEqual({x for x in names if x.startswith("curl:")}, {"curl:" + address}, case)
+            self.assertNotIn(name, names, case)
+        self.assertFalse([x for x in fetched("RGTUT") if x.startswith("curl:")])
 
 
 if __name__ == "__main__":

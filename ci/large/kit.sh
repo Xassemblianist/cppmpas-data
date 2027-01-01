@@ -101,7 +101,9 @@ in_image chown -R "$(id -u):$(id -g)" /kit /build  # the container wrote as root
 (cd "$kit" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
 # in parts, each smaller than 2 GiB
 tar -C "$out" -cf - kit | zstd -q -T0 -10 | split -b 1900M -d -a 2 - "$out/large-$session.tar.zst.part"
+# Docker publishes no checksum beside it: pinned to the file its server gave on 1 January 2027 (78,603,326 bytes, unchanged since 19 March 2025 by its date)
 curl -fsSL --retry 5 -o "$out/docker-static.tgz" https://download.docker.com/linux/static/stable/x86_64/docker-28.0.1.tgz
+echo "5ed6d86b5d78199eac0dbcd4d81e6de6545bc8c8a575b6efc1d4a4b292824746  $out/docker-static.tgz" | sha256sum --strict -c -
 cd "$out"
 sources=()
 if [[ -n "$bundle" ]]; then
