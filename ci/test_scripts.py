@@ -394,7 +394,9 @@ class Scripts(unittest.TestCase):
         for name, _ in cases.SFC_CASES["RGTUT"][1]:
             (self.path / name).touch()
         _, archive, mesh = cases.CASES["RG"]
-        (self.path / mesh).touch()
+        with nc.Dataset(self.path / mesh, "w") as data:  # rg_partition reads the longitudes
+            data.createDimension("nCells", 10242)
+            data.createVariable("lonCell", "f8", ("nCells",))[:] = np.arange(10242) * 2 * np.pi / 10242
         with tarfile.open(self.path / archive, "w:gz") as out:
             out.add(self.path / mesh, mesh)
         (self.path / cases.OFF_STATIC).touch()
@@ -403,13 +405,17 @@ class Scripts(unittest.TestCase):
         self.assertEqual([name for _, name in cases.SFC_CASES["RGTUT"][1]], ["SST:2026-10-12_00", "SST:2026-10-13_00"])
         self.assertEqual([cases.interval(x) for x in ("86400", "1_00:00:00", "24:00:00")], [86400] * 3)
         for case, options in {"RGTUT": ("1200.0", "false", "'01:00:00'"), "RGSSTD": ("720.0", "true", "'00:30:00'"),
-                              "RGTUTR": ("1200.0", "false", "'01:00:00'"), "RGTUTMV": ("240.0", "false", "'00:30:00'")}.items():
+                              "RGTUTR": ("1200.0", "false", "'01:00:00'"), "RGTUTP2": ("1200.0", "false", "'01:00:00'"),
+                              "RGTUTP4": ("1200.0", "false", "'01:00:00'"), "RGTUTMV": ("240.0", "false", "'00:30:00'")}.items():
             end, grid = (27, "x5.30210") if case == "RGTUTMV" else (30, "x1.10242")
             trial = self.path / case
             cases.prepare(case, self.path, self.path, trial)
             plan = json.loads((trial / "plan.json").read_text())
             self.assertEqual(list(cases.plan_phases(plan)), ["init", "sfc", "steps", "forecast", cases.RESTART_PHASE])
             self.assertEqual((plan["restart_seconds"], plan["forecast_seconds"], plan["restart_run"]["run_seconds"]), (86400, end * 3600, (end - 24) * 3600))
+            if case[-2] == "P":
+                self.assertEqual((plan["case"], plan["partition_file"]), (case, f"x1.10242.graph.info.part.{case[-1]}"))
+                self.assertEqual({int(x) for x in (trial / "package" / plan["partition_file"]).read_text().split()}, set(range(int(case[-1]))))
             self.assertEqual((plan["sfc"]["records"], plan["sfc"]["interval_seconds"]), (2, 86400))
             init = (trial / "sfc" / "namelist.init_atmosphere").read_text()
             self.assertEqual(tuple(cases.nml_value(init, f"config_{x}") for x in ("fg_interval", "stop_time")), ("86400", "2026-10-13_00:00:00"))

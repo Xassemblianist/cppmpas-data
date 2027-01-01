@@ -2866,6 +2866,9 @@ CASES["RGTUTMV"], DAILY_SURFACE["RGTUTMV"], SFC_CASES["RGTUTMV"] = (*CASES["RGV4
 LONG_CASES["RGTUTMV"], FORECAST_RESTART_SECONDS["RGTUTMV"], RESTART_CASES["RGTUTMV"] = (27 * 3600, 9 * 3600), 86400, (3 * 3600,) * 3
 ONE_TRIAL_CASES += ("RGTUTMV",)
 DISK_GIB["RGTUTMV"] = 36
+# RGTUTP2, RGTUTP4: RGTUT on two and four ranks, as a desktop runs the tutorial (rg_partition's longitude sectors). Not run yet
+for _ranks in (2, 4):
+    PARALLEL_CASES[f"RGTUTP{_ranks}"], CASES[f"RGTUTP{_ranks}"], DAILY_SURFACE[f"RGTUTP{_ranks}"] = ("RGTUT", _ranks), CASES["RGTUT"], "86400"
 # RGTUL60: the namelist of the tutorial's regional run (60 km, 360 s, two acoustic steps, config_epssm written as 0.1) on RGL60's area, with
 # a restart run from RGL60's checkpoint. Not run yet
 same_set_up("RGTUL60", "RGL60")

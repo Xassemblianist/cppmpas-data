@@ -17,6 +17,8 @@ Steps 0-10; a forecast of 30 hours with history every 6 hours and a checkpoint a
 is read at 24:00 by both. The job fails if the `sst` of the two records is the same, if MPAS's log does not have exactly the expected reads,
 or if the last history of either run does not hold the second record's `sst` in most cells.
 
+RGTUTP2 and RGTUTP4 are RGTUT on two and four ranks, on blocks by longitude (`rg_partition`).
+
 RGTUTR is RGTUT again; its restart run has what the tutorial adds to its own: a stream `sfc_winds` of `u10` and `v10` with
 `output_interval="60:00"`, and soundings every three hours at the tutorial's three stations. MPAS resets only the alarms of `restart`,
 `output` and `diagnostics` at a restart (`mpas_atm_core.F:665-673`), so both are also written at the restart time.
