@@ -399,7 +399,8 @@ class Scripts(unittest.TestCase):
             out.add(self.path / mesh, mesh)
         self.assertEqual([name for _, name in cases.SFC_CASES["RGTUT"][1]], ["SST:2026-10-12_00", "SST:2026-10-13_00"])
         self.assertEqual([cases.interval(x) for x in ("86400", "1_00:00:00", "24:00:00")], [86400] * 3)
-        for case, options in {"RGTUT": ("1200.0", "false", "'01:00:00'"), "RGSSTD": ("720.0", "true", "'00:30:00'")}.items():
+        for case, options in {"RGTUT": ("1200.0", "false", "'01:00:00'"), "RGSSTD": ("720.0", "true", "'00:30:00'"),
+                              "RGTUTR": ("1200.0", "false", "'01:00:00'")}.items():
             trial = self.path / case
             cases.prepare(case, self.path, self.path, trial)
             plan = json.loads((trial / "plan.json").read_text())
@@ -436,7 +437,20 @@ class Scripts(unittest.TestCase):
                 with nc.Dataset(path, "a") as data:
                     data["sst"][:] = sst
 
+            resume = trial / cases.RESTART_PHASE
+            root = ET.parse(resume / "streams.atmosphere").getroot()
+            self.assertEqual([s.get("output_interval") for s in root.findall("stream[@name='sfc_winds']")], ["60:00"] if case == "RGTUTR" else [])
+            self.assertEqual(cases.nml_value((resume / "namelist.atmosphere").read_text(), "config_sounding_interval"), "3:00:00" if case == "RGTUTR" else "none")
+            self.assertEqual(cases.nml_value((trial / "forecast" / "namelist.atmosphere").read_text(), "config_sounding_interval"), "none")
+            extra = []
+            if case == "RGTUTR":
+                self.assertEqual([x.split()[2] for x in (resume / "sounding_locations.txt").read_text().splitlines()], list(cases.TUTORIAL_STATIONS))
+                extra = [resume / f"{name}.20261013{h:02}00.snd" for name in cases.TUTORIAL_STATIONS for h in (0, 3, 6)]
+                extra += [resume / f"surface_winds.2026-10-13_{h:02}.nc" for h in range(7)]
+
             def finish():
+                for path in extra:
+                    path.touch()
                 log("steps", days[:1]), log("forecast", days), log(cases.RESTART_PHASE, days[1:])
                 history("forecast", [1, 1, 1, 7]), history(cases.RESTART_PHASE, [1, 1, 1, 7])
 
@@ -449,11 +463,28 @@ class Scripts(unittest.TestCase):
                 damage()
                 with self.assertRaisesRegex(ValueError, said):
                     check()
+            for path in extra[::5]:
+                finish()
+                path.unlink()
+                with self.assertRaisesRegex(ValueError, "expected"):
+                    check()
             finish()
             with nc.Dataset(source, "a") as data:
                 data["sst"][:] = 1
             with self.assertRaisesRegex(ValueError, "the same in both"):
                 check()
+
+    def test_tutorial_region(self):
+        """RGTUL60: RGL60's area with the two options of the tutorial's regional namelist, and a restart run to the forecast's end."""
+        text = (CI / "rgl" / "namelist.atmosphere").read_text()
+        self.assertEqual(dict(cases.DYN_CASES["RGTUL60"]), {"config_number_of_sub_steps": "2", "config_epssm": "0.1"})
+        self.assertIsNone(cases.assignment(text, "config_epssm"))
+        self.assertEqual((cases.REGION_CASES["RGTUL60"], cases.CASES["RGTUL60"], cases.REGION_DT["RGTUL60"]),
+                         (cases.REGION_CASES["RGL60"], cases.CASES["RGL60"], "360.0"))
+        length, first, again = cases.LONG_CASES["RGTUL60"][0], cases.FORECAST_RESTART_SECONDS["RGTUL60"], cases.RESTART_CASES["RGTUL60"]
+        self.assertEqual((first % 360, first + again[0], again), (0, length, (again[0],) * 3))
+        self.assertGreaterEqual(21600 * (len(cases.LBC_CASES["RGTUL60"][1]) - 1), length)
+        self.assertRegex((CI / "inputs.sh").read_text(), r"[ |]RGTUL60[|)][^\n]*ids=\(RG RGL RG60\)")
 
     def test_output_cases(self):
         """ci/rgout: the clock and the streams of every case, and that the check of a finished run finds a stream, an alarm or a field that is wrong."""
@@ -466,7 +497,7 @@ class Scripts(unittest.TestCase):
                 "RGWARN": ("0_00:10:00", stamp(2)), "RGOVER": ("none", "2026-10-12_00:00:01"), "RGDOVER": ("0_00:00:01", "none")}
         self.assertEqual(set(ends), set(cases.CLOCK_ENDS))
         alarms = {"RGAUX": [2, 4], "RGCPAUXREV": [2, 4], "RGCPTHAAUXOFF": [2, 4], "RGAUXDIA": [2, 4], "RGCPAUXSAME": [2, 4], "RGAUXNONE": [], "RGCPAUXONCE": [2, 4],
-                  "RGCPTHAMAX": [1, 2, 3, 4], "RGINACTD": [2, 4], "RGINACTR": [2, 4], "RGRECDIA": [1, 2, 3, 4]}
+                  "RGCPTHAMAX": [1, 2, 3, 4], "RGINACTD": [2, 4], "RGINACTR": [2, 4], "RGRECDIA": [1, 2, 3, 4], "RGNODIAG": [2, 4]}
         # the intervals of ci/rgout/README.md: output, diagnostics, the state stream
         tails = {"AUX": (2, 3, "step"), "AUXREV": (3, 2, "step"), "AUXOFF": (2, 0, "step"), "AUXDIA": (0, 2, "step"), "AUXSAME": (2, 2, "step"),
                  "AUXNONE": (0, 0, "step"), "AUXONCE": (2, 3, "final_only"), "MAX": (1, 0, "step")}
@@ -514,9 +545,10 @@ class Scripts(unittest.TestCase):
                     self.assertEqual(listed, ["xtime", *(cases.DIAG_FIELDS[:-1] if case.endswith("MAX") else cases.DIAG_FIELDS)])
                     self.assertEqual([v.get("name") for v in cases.stream(root, "output")], ["xtime", "u"])
                     _, a, b, when = {**cases.DIAG_ALARMS, **cases.OTHER_ALARMS}[case]
-                    self.assertEqual((every("output"), every("diagnostics")), tuple(cases.duration(600 * n) if n else "none" for n in (a, b)))
-                    self.assertEqual({n: cases.stream(root, n).get("packages") for n in ("restart", "diagnostics")},
-                                     {n: "iau" if cases.INACTIVE.get(case) == n else None for n in ("restart", "diagnostics")})
+                    there = ("restart",) if case == "RGNODIAG" else ("restart", "diagnostics")
+                    self.assertEqual([s.get("name") for s in root if s.get("name") in ("restart", "diagnostics")], list(there))
+                    self.assertEqual([every(n) for n in ("output", *there[1:])], [cases.duration(600 * n) if n else "none" for n in (a, b)][:len(there)])
+                    self.assertEqual({n: cases.stream(root, n).get("packages") for n in there}, {n: "iau" if cases.INACTIVE.get(case) == n else None for n in there})
                     if case == "RGINACTR":
                         (run / "restart_timestamp").write_text(f" {stamp(4)}\n")
                     for name, n in (("history", a), ("diag", 0 if case == "RGINACTD" else b)):
