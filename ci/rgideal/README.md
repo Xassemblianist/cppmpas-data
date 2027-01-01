@@ -19,7 +19,7 @@ steps 0-10 with every state, and a forecast with two history intervals and a che
 | SCLESDT6, SCTKEDT6 | SCLES, SCTKE | as SCDT6 | 150 | the LES models with another step than 3 s |
 | SCY6 | SC | the plane six times beside itself in y: 168,480 cells | 12 | a plane of more than 56,160 cells |
 | SCSED90 | SCSED | 30 times SC's mesh, 90 s | 12 | split sedimentation with 90 s and 40 levels |
-| SCSED129 | SCSED | 129 levels, 10 times SC's mesh, 30 s | 30 | split sedimentation with more than 128 levels |
+| SCSED129 | SCSED | 129 levels, 5 times SC's mesh, 15 s, rain within 75 km | 60 | split sedimentation with more than 128 levels |
 | SCLESSED, SCTKESED | SCLES, SCTKE | mesh, `config_len_disp` and step 20 times SC's (60 s), rain in the initial state | 15 | split sedimentation with the LES models |
 | SCSEDP4 | SCSED | 4 ranks | 15 | split sedimentation on several ranks |
 
@@ -36,5 +36,7 @@ two trials do not fit on the runner's disk, so a job makes one trial (`ONE_TRIAL
 - `ci/test_scripts.py`: `test_ideal_cases`, `test_rain_parts`, `test_cloud`, `test_unit_sphere`, and `test_double_plane` with six copies.
 
 **May fail.** JWDT750 and MWDT7 are above the usual step of their mesh. JW30 has an acoustic step of 75 s on 30-km cells.
+SCSED129 was first defined with 30 s: MPAS ended in NaN in both precisions. Its vertical diffusion is explicit, and K dt / dz**2 was 0.62 (the limit is 0.5); with 15 s
+it is 0.31, close to SCSED63's 0.30. Not run yet with 15 s.
 SCSED90 ends after 18 minutes because MPAS had NaN after half an hour with this scale. SCLESSED and SCTKESED
 may be unstable at 60 s, and the runs with 4 and 256 levels have not been tried. Where MPAS does not finish there is no reference, and the case is taken out.
