@@ -2872,6 +2872,15 @@ same_set_up("RGTUL60", "RGL60")
 REGION_CASES["RGTUL60"], REGION_DT["RGTUL60"], LBC_CASES["RGTUL60"] = REGION_CASES["RGL60"], REGION_DT["RGL60"], LBC_CASES["RGL60"]
 DYN_CASES["RGTUL60"] = (("config_number_of_sub_steps", "2"), ("config_epssm", "0.1"))
 FORECAST_RESTART_SECONDS["RGTUL60"], RESTART_CASES["RGTUL60"] = 5760, (5040,) * 3  # 01:36 to 03:00, 14 steps
+# RGLBC3, RGLBC1: RGL with the boundaries every three hours, as MPAS's own streams.atmosphere has it (Registry.xml:1185-1192), and every hour, as
+# ERA5 comes: RGL's six-hourly first-guess files under three-hourly and hourly names, so that the boundaries change at every read. 6 h and 2 h,
+# and a restart run that begins inside an interval and reads at least one more file. Not run yet
+LBC_EVERY = {"RGLBC3": ("3:00:00", 30, 12), "RGLBC1": ("1:00:00", 10, 3)}  # as written, steps of 720 s, steps to the checkpoint
+for _case, (_written, _steps, _first) in LBC_EVERY.items():
+    same_set_up(_case, "RGL")
+    _every = int(_written.split(":")[0]) * 3600
+    LBC_CASES[_case] = (_every, tuple((LBC_CASES["RGL"][1][n][0], f"FILE:2026-10-12_{n * _every // 3600:02}") for n in range(_steps * 720 // _every + 1)))
+    LONG_CASES[_case], FORECAST_RESTART_SECONDS[_case], RESTART_CASES[_case] = (_steps * 720,) * 2, _first * 720, ((_steps - _first) * 720,) * 3
 SURFACE_PACKAGES = {None: "bl_ysu_in", "sst": "mp_wsm6_in", "xice": "mp_thompson_in"}  # of the stream (None) and of its fields; the last is off
 UGWP_TEMPLATES = {"ugwp_oro_data_in": "ugwp_oro.$Y.nc", "ugwp_ngw_in": "ugwp_limb.$Y.nc"}
 
@@ -3083,6 +3092,17 @@ def configure_rg(case, downloads, package):
         if case in WEATHER_CASES:
             text = set_nml(text, "config_start_time", f"'{WEATHER[WEATHER_CASES[case]][0]}:00:00'")
         path.write_text(set_nml(text, "config_stop_time", f"'{WEATHER[WEATHER_CASES[case]][1]}:00:00'" if case in WEATHER_CASES else "'2026-10-12_06:00:00'"))
+    if case in LBC_EVERY:
+        every, files = LBC_CASES[case]
+        path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
+        text = set_nml(path.read_text(), "config_fg_interval", str(every))
+        path.write_text(set_nml(text, "config_stop_time", f"'{files[-1][1].split(':', 1)[1]}:00:00'"))
+        for name, entry, key in (("streams.init_atmosphere" + LBC_SUFFIX, "lbc", "output_interval"), ("streams.atmosphere", "lbc_in", "input_interval")):
+            path = package / name
+            text, count = re.subn(rf'(<immutable_stream name="{entry}"[^>]*?\b{key}=")6:00:00(")', rf"\g<1>{LBC_EVERY[case][0]}\g<2>", path.read_text())
+            if count != 1:
+                raise ValueError(f"{case}: {count} streams {entry} every six hours in {name}")
+            path.write_text(text)
     if case in LBC_SIX_HOURS:  # the lbc phase to the first boundary file after the start
         path = package / ("namelist.init_atmosphere" + LBC_SUFFIX)
         path.write_text(set_nml(path.read_text(), "config_stop_time", "'2026-10-12_06:00:00'"))

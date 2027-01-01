@@ -478,6 +478,33 @@ class Scripts(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "the same in both"):
                 check()
 
+    def test_boundary_intervals(self):
+        """RGLBC3, RGLBC1: the boundaries every three hours and every hour, written and read alike; both runs read one inside them."""
+        (self.path / "tables").mkdir()
+        for name in {cases.RG_MET[0], *(name for name, _ in cases.LBC_CASES["RGL"][1])}:
+            (self.path / name).touch()
+        _, archive, mesh = cases.CASES["RGL"]
+        (self.path / mesh).touch()
+        with tarfile.open(self.path / archive, "w:gz") as out:
+            out.add(self.path / mesh, mesh)
+            out.add(self.path / mesh, cases.RG_PACKAGES["RGL"][1])
+        for case, (every, hours, first) in {"RGLBC3": (3, [0, 3, 6], 8640), "RGLBC1": (1, [0, 1, 2], 2160)}.items():
+            trial = self.path / case
+            cases.prepare(case, self.path, self.path, trial)
+            plan = json.loads((trial / "plan.json").read_text())
+            self.assertEqual((plan["forecast_seconds"], plan["restart_seconds"], plan["restart_run"]["run_seconds"]), (hours[-1] * 3600, first, hours[-1] * 3600 - first))
+            self.assertEqual((plan["lbc"]["interval_seconds"], plan["lbc"]["files"]), (every * 3600, [f"lbc.2026-10-12_{h:02}.00.00.nc" for h in hours]))
+            self.assertEqual(len({source for source, _ in cases.LBC_CASES[case][1]}), 3)
+            init = (trial / "lbc" / "namelist.init_atmosphere").read_text()
+            self.assertEqual(tuple(cases.nml_value(init, f"config_{x}") for x in ("fg_interval", "stop_time")), (str(every * 3600), f"2026-10-12_{hours[-1]:02}:00:00"))
+            self.assertEqual(cases.stream(ET.parse(trial / "lbc" / "streams.init_atmosphere").getroot(), "lbc").get("output_interval"), f"{every}:00:00")
+            self.assertTrue(first % (every * 3600) and first < hours[-2] * 3600)
+            for phase in ("steps", "forecast", cases.RESTART_PHASE):
+                entry = cases.stream(ET.parse(trial / phase / "streams.atmosphere").getroot(), "lbc_in")
+                self.assertEqual((entry.get("input_interval"), entry.get("filename_interval")), (f"{every}:00:00", "input_interval"))
+                self.assertEqual(entry.get("reference_time"), "2026-10-12_00:00:00" if phase == cases.RESTART_PHASE else None)
+                self.assertEqual(cases.nml_value((trial / phase / "namelist.atmosphere").read_text(), "config_dt"), "720.0")
+
     def test_tutorial_region(self):
         """RGTUL60: RGL60's area with the two options of the tutorial's regional namelist, and a restart run to the forecast's end."""
         text = (CI / "rgl" / "namelist.atmosphere").read_text()

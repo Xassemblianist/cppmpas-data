@@ -28,6 +28,11 @@ of 3 hours, one trial a job.
 RGTUL60 is RGL60 with the namelist of the tutorial's regional run: `config_number_of_sub_steps = 2` and `config_epssm = 0.1`, 3 hours
 from a cold start and a restart run from 01:36. The tutorial's own area is another one.
 
+RGLBC3 and RGLBC1 are RGL (3,621 cells of 120 km, 720 s) with boundaries every three hours, the interval of MPAS's own `streams.atmosphere`
+(`Registry.xml:1185-1192`), and every hour. `init_atmosphere_model` (case 9) reads RGL's six-hourly GFS files under three-hourly and hourly
+names, so the boundaries move two and six times as fast as the weather did. Steps 0-10; 6 hours with a checkpoint at 02:24, 2 hours with one
+at 00:36; the restart runs begin inside an interval and read on.
+
 RGNODIAG has no stream `diagnostics` in its streams file, `output` every two of four steps of 600 s, and the fields of the diagnostics in
 a stream of every step. MPAS asks for that stream's interval, gets an error and goes on with a string that no routine has set
 (`mpas_atmphys_manager.F:625-632`). The job prints the steps in which MPAS computed the diagnostics and accepts any.
