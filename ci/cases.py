@@ -2735,6 +2735,34 @@ AUX_FIELD, AUX_VALUE = "soilcomp", -9999.0  # Noah-MP's, on nSoilComps = 8 (Regi
 # The step enters Kessler's scheme: there must be cloud water after the start (validate_cloud)
 CLOUD_CASES = ("SCDT1", "SCDT2", "SCDT6", "SCDT6P4", "SCLESDT6", "SCTKEDT6")
 
+# ---- Time steps that runs of finer meshes take (ci/rgbetween/README.md); none has run ------------------------
+# The form of BETWEEN_STEPS: the base, config_dt, the forecast's steps, the step of the checkpoint. A limited area has the boundaries of 00 and 06 UTC
+FINER_STEPS = {"RGCPF03S15": ("RGCPF03", 15, 132, 66), "RGCPF03S12": ("RGCPF03", 12, 160, 80), "RGLT15S60": ("RGLT15", 60, 34, 17), "RGCPF15S60": ("RGCPF15", 60, 34, 17),
+               "RGCPF30S150": ("RGCPF30", 150, 14, 6), "RGL60S300": ("RGL60", 300, 12, 5), "RGCPL60S300": ("RGCPL60", 300, 12, 5),
+               "RG60S300": ("RG60R", 300, 12, 5), "RGCP60S300": ("RGCP60", 300, 12, 5), "RGD5": ("RGN", 300, 12, 5), "RGCPD5": ("RGCPN", 300, 12, 5)}
+BETWEEN_STEPS.update(FINER_STEPS)
+for _case, (_base, _dt, _steps, _first) in FINER_STEPS.items():
+    if _case in CASES:
+        raise ValueError(f"{_case} is already a case")
+    same_set_up(_case, _base)
+    LONG_CASES[_case], FORECAST_RESTART_SECONDS[_case], RESTART_CASES[_case] = (_steps * _dt,) * 2, _first * _dt, ((_steps - _first) * _dt,) * 3
+    INTERVAL_CASES[_case] = (*INTERVAL_CASES.get(_base, ()), ("config_dt", f"{_dt}.0"))
+    if _base in STATIC_CASES:
+        STATIC_CASES += (_case,)
+    if _base in FINE_CASES:
+        FINE_CASES[_case] = (_dt, _steps * _dt, _first * _dt, (_steps - _first) * _dt)
+    if _base in REGION_CASES:
+        REGION_CASES[_case], REGION_DT[_case] = REGION_CASES[_base], f"{_dt}.0"
+    if _base in LBC_CASES:
+        LBC_CASES[_case], LBC_SIX_HOURS = (21600, LBC_CASES[_base][1][:2]), (*LBC_SIX_HOURS, _case)
+    if _base in ("RG60R", "RGCP60"):  # 163842 cells: one trial a job
+        ONE_TRIAL_CASES += (_case,)
+        SWAP_GIB[_case], DISK_GIB[_case] = 48, 48 if _base == "RGCP60" else DISK_GIB[_base]
+# The same steps on 4 ranks, with rg_partition's longitude sectors
+FINER_RANKS = {"RGCPF03S15P4": "RGCPF03S15", "RG120D10P4": "RG120D10", "RGCP120D10P4": "RGCP120D10"}
+for _case, _base in FINER_RANKS.items():
+    PARALLEL_CASES[_case], CASES[_case], SWAP_GIB[_case] = (_base, 4), CASES[_base], 16
+
 # ---- The supercell with 40 thin or uneven layers (ci/sclev/README.md); none has run ------
 # case: the case whose set-up it takes, the thicknesses in m from the surface up. Its init runs a patched init_atmosphere_model (levels.py)
 THIN_250 = (250, 750, *[500] * 38)

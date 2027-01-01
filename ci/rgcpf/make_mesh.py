@@ -33,6 +33,9 @@ TOOL_MESHES = {"RGCPT06": (6055, 46, 54, 17.0, 27.0), "RGCPT03": (3000, 45, 53, 
                "RGLT15": (15000, 46, 53, 18.0, 26.0), "RGLT05": (5000, 45, 53, 17.0, 27.0)}
 TOOL_MESHES["RGLTKF15"] = TOOL_MESHES["RGLT15"]  # the same mesh with Kain-Fritsch (ci/ulift/README.md)
 # RGCPVL: the circle cut out of x5.30210 (NCAR's 240-48 km mesh): the archives, the points file
+# Cases that differ from a case above in config_dt alone (ci/rgbetween/README.md): its mesh, its pinned sums
+SAME_MESH = {"RGCPF03S15": "RGCPF03", "RGCPF03S12": "RGCPF03", "RGCPF15S60": "RGCPF15", "RGCPF30S150": "RGCPF30", "RGLT15S60": "RGLT15"}
+SPACING.update({case: SPACING[base] for case, base in SAME_MESH.items() if base in SPACING})
 CUT_ARCHIVES = ("mpas-limited-area-657d897.tar.gz", "x5.30210.tar.gz")
 CUT_POINTS = {"RGCPVL": "Name: rgcpf\nType: circle\nPoint: 10.0, 40.0\nradius: 2500000.0\n"}
 CUT_POINTS["RGLTVL"] = CUT_POINTS["RGCPVL"]  # the same mesh with mesoscale_reference (ci/rgltp/README.md)
@@ -179,6 +182,7 @@ def rotate_mesh(archive, case, path, check=True):
 
 def make_mesh(archive, case, out, check=True):
     """Write rgcpf.grid.nc and rgcpf.graph.info of `case` in `out` and return {name: SHA-256}."""
+    case = SAME_MESH.get(case, case)
     out = Path(out)
     if case in CUT_POINTS:
         cut_mesh(Path(archive), case, out)

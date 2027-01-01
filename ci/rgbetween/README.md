@@ -41,6 +41,19 @@ Other steps that ordinary runs take (`USUAL_STEPS`), in the same form. None has 
 
 On the limited area (`RESTART_STEPS`): RGLS600 and RGCPLS600 with 600 s, checkpoint after step 5; RGLS360 and RGCPLS360 with 360 s, after step 7; 12 steps, the boundaries of 00 and 06 UTC.
 
+Steps of finer meshes (`FINER_STEPS`), in the same form, and three of the steps on 4 ranks in longitude sectors (`FINER_RANKS`). None has run.
+
+| Case | Base | `config_dt` (s) | Steps | Checkpoint after step |
+| --- | --- | --- | --- | --- |
+| RGCPF03S15, RGCPF03S15P4 | RGCPF03 | 15 | 132 | 66 |
+| RGCPF03S12 | RGCPF03 | 12 | 160 | 80 |
+| RGLT15S60, RGCPF15S60 | RGLT15, RGCPF15 | 60 | 34 | 17 |
+| RGCPF30S150 | RGCPF30 | 150 | 14 | 6 |
+| RGL60S300, RGCPL60S300 | RGL60, RGCPL60 | 300 | 12 | 5 |
+| RG60S300, RGCP60S300 | RG60R, RGCP60 | 300 | 12 | 5; one trial a job |
+| RGD5, RGCPD5 | RGN, RGCPN | 300 | 12 | 5; WSM6 takes `max(nint(300/120), 1)` = 3 loops (`mp_wsm6.F90:483`), a count no reference has |
+| RG120D10P4, RGCP120D10P4 | RG120D10, RGCP120D10 | 600 | 12 | 5 |
+
 ## Ranks and blocks
 
 The phases are the base's. `graph_partition` grows the blocks; RGD12P4, RGCPD12P4 and RG60LP4 have
@@ -71,4 +84,4 @@ The phases are the base's. `graph_partition` grows the blocks; RGD12P4, RGCPD12P
 no rank receives without sending. The same calculation finds the rank on which MPAS stopped with RGLT15's ranges of cell IDs (1198, 419, 1665, 1093).
 Most blocks are connected. The largest block of RGLRP3, RGCPLP3, RGLRP6 and RGCPVLP6 has two pieces, RGLT15P10's three, and RGCPF06P10's last two (374 and 1120 cells) have two and four.
 
-**Checks.** `ci/test_scripts.py` `test_new_steps`, `test_between_steps`, `test_between_ranks`.
+**Checks.** `ci/test_scripts.py` `test_new_steps`, `test_between_steps`, `test_finer_steps`, `test_between_ranks`.

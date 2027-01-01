@@ -2039,9 +2039,9 @@ exec {shutil.which('rm')} "$@"
             self.assertIn(case, cases.NO_STEPS_CASES)
         pinned = {line.split()[1] for line in (CI / "rgcpf" / "mesh.sha256").read_text().splitlines()}
         for case, spacing in cases.make_mesh.SPACING.items():
-            self.assertLessEqual({f"{case}/{name}" for name in (cases.make_mesh.GRID, cases.make_mesh.GRAPH)}, pinned)
+            self.assertLessEqual({f"{cases.make_mesh.SAME_MESH.get(case, case)}/{name}" for name in (cases.make_mesh.GRID, cases.make_mesh.GRAPH)}, pinned)
             dt, forecast, first, every = cases.FINE_CASES[case]
-            self.assertEqual((forecast % 3600, first % dt, every % dt, (forecast - first) % every), (0, 0, 0, 0), case)
+            self.assertEqual((forecast % (dt if case in cases.make_mesh.SAME_MESH else 3600), first % dt, every % dt, (forecast - first) % every), (0, 0, 0, 0), case)
             self.assertEqual(case in cases.CP_CASES, not case.startswith("RGLT"), case)
             self.assertLessEqual(dt, 6.01 * spacing / 1000, case)
 
@@ -2155,6 +2155,30 @@ exec {shutil.which('rm')} "$@"
                 self.assertEqual(dict(cases.INTERVAL_CASES[case])["config_dt"], f"{dt}.0", case)
             self.assertRegex(inputs, rf"[ |]{case}[|)]")
         self.assertEqual(cases.NCA_CASES["RGKFD15"], 1800)
+
+    def test_finer_steps(self):
+        """ci/rgbetween: the finer meshes' steps keep the base's mesh, area and boundaries of six hours; 60 km runs one trial a job; the ranks' blocks are sectors"""
+        inputs = (CI / "inputs.sh").read_text()
+        for case, (base, dt, steps, first) in cases.FINER_STEPS.items():
+            self.assertEqual(cases.BETWEEN_STEPS[case], (base, dt, steps, first))
+            self.assertLess(first * dt, 1800, case)  # the restart run has the radiation's second call
+            own = cases.FINE_CASES[base][0] if base in cases.FINE_CASES else int(float(cases.REGION_DT[base])) if base in cases.REGION_DT else cases.set_step(base)
+            self.assertNotEqual(own, dt, case)
+            for table in ("FINE_CASES", "REGION_CASES", "LBC_CASES", "ONE_TRIAL_CASES"):
+                self.assertEqual(case in getattr(cases, table), base in getattr(cases, table), (case, table))
+            if base in cases.FINE_CASES:
+                self.assertEqual(cases.make_mesh.SAME_MESH[case], base)
+                self.assertEqual(cases.make_mesh.SPACING.get(case), cases.make_mesh.SPACING.get(base), case)
+                self.assertEqual(cases.FINE_CASES[case][:3], (dt, steps * dt, first * dt), case)
+            if base in cases.REGION_CASES:
+                self.assertEqual((cases.REGION_CASES[case], cases.REGION_DT[case]), (cases.REGION_CASES[base], f"{dt}.0"), case)
+            if base in cases.LBC_CASES:
+                self.assertTrue(case in cases.LBC_SIX_HOURS and len(cases.LBC_CASES[case][1]) == 2, case)
+        for case, base in cases.FINER_RANKS.items():
+            self.assertEqual((cases.PARALLEL_CASES[case], cases.CASES[case]), ((base, 4), cases.CASES[base]), case)
+            self.assertIn(base, cases.BETWEEN_STEPS)
+            self.assertFalse(case in cases.SIZED_PARTITIONS or case in cases.METIS_PARTITIONS, case)
+            self.assertRegex(inputs, rf"[ |]{case}[|)]")
 
     def test_between_ranks(self):
         """ci/rgbetween: blocks between the references', of the mesh's number of cells, with the remainders by 4; inputs are known"""
