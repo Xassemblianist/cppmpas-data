@@ -37,4 +37,5 @@ at 00:36; the restart runs begin inside an interval and read on.
 
 RGNODIAG has no stream `diagnostics` in its streams file, `output` every two of four steps of 600 s, and the fields of the diagnostics in
 a stream of every step. MPAS asks for that stream's interval, gets an error and goes on with a string that no routine has set
-(`mpas_atmphys_manager.F:625-632`). The job prints the steps in which MPAS computed the diagnostics and accepts any.
+(`mpas_atmphys_manager.F:625-632`). The job prints the steps in which MPAS computed the diagnostics and accepts
+any; the error log must hold that one message.

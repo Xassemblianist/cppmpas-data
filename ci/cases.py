@@ -2946,6 +2946,8 @@ DYNAMICS_ZERO = {"RGHIST": ("tend_w_pgf", "tend_w_buoy"), "SCLESH": ("prandtl_3d
 OTHER_ALARMS = {"RGINACTD": ("RG", 2, 3, "step"), "RGINACTR": ("RG", 2, 3, "step"), "RGRECDIA": ("RG", 4, 2, "step"),
                 "RGNODIAG": ("RG", 2, 0, "step")}  # a streams file without a stream `diagnostics` (ci/rgtut)
 INACTIVE = {"RGINACTD": "diagnostics", "RGINACTR": "restart"}
+# what MPAS writes into log.*.err for RGNODIAG (mpas_stream_manager.F, MPAS_stream_mgr_get_property)
+NO_DIAGNOSTICS = "ERROR: Stream diagnostics does not exist in call to MPAS_stream_mgr_get_property()."
 OUTPUT_CASES = (*CLOCK_ENDS, *DIAG_ALARMS, *OTHER_ALARMS, *DYNAMICS_FIELDS)
 FORM_CASES.update({case: ("RGL" if case == "RGLZERO" else "RGR", 0 if 0 in ends[:2] else 1, None) for case, ends in CLOCK_ENDS.items()})
 FORM_CASES["RGEQUALR"] = ("RGR", 6, (6, 0))
@@ -4664,6 +4666,8 @@ def prepare_forms(case, trial):
         tree.write(path, encoding="unicode")
     if case in ("RGAPX", "RGAPH", "RGMON"):  # MPAS reports the records of the forecast that `append` leaves as they are, in log.*.err, and goes on
         plan["allow_errors"] = [RESTART_PHASE]
+    if case == "RGNODIAG":  # MPAS reports the missing stream and goes on; validate_forms asks for that message and no other
+        plan["allow_errors"] = ["forecast"]
     plan.update(case=case, base_case=base, forecast_steps=steps, forecast_seconds=steps * dt, restart_template=template, steps_per_run=again[1] if again else steps,
                 phases=[p for p in plan_phases(plan) if p in INIT_CORE_PHASES + ("tables",)] + ["forecast"] + ([RESTART_PHASE] if again else []))
     # what the forecast's streams say
@@ -4982,6 +4986,10 @@ def validate_outputs(trial, plan):
                     raise ValueError(f"{case}: the increments {name} change")
         return
     base, output, diagnostics, when = {**DIAG_ALARMS, **OTHER_ALARMS}[case]
+    if case == "RGNODIAG":
+        errors = re.findall(r"^(?:CRITICAL )?ERROR: .*$", "\n".join(path.read_text() for path in sorted(run.glob("log.*.err"))), flags=re.M)
+        if [line.strip() for line in errors] != [NO_DIAGNOSTICS]:
+            raise ValueError(f"{case}: the error log has {errors}")
     for name, every in (("history", output), ("diag", 0 if case == "RGINACTD" else diagnostics)):
         if written(run, name) != (at(range(0, steps + 1, every)) if every else []):
             raise ValueError(f"{case}: {name} at {written(run, name)}")

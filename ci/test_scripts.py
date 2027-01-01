@@ -559,6 +559,7 @@ class Scripts(unittest.TestCase):
                 text, root = (run / "namelist.atmosphere").read_text(), ET.parse(run / "streams.atmosphere").getroot()
                 every = lambda name: cases.stream(root, name).get("output_interval")
                 self.assertEqual((plan["case"], plan["forecast_steps"]), (case, steps))
+                self.assertEqual(plan.get("allow_errors"), ["forecast"] if case == "RGNODIAG" else None)
                 first = again[0] if again else 0
                 count = again[1] if again else steps
                 log = "Begin timestep x\n" * count
@@ -634,6 +635,13 @@ class Scripts(unittest.TestCase):
                         with nc.Dataset(run / "extra.nc", "a") as data:
                             data[fields[0]][:] = 0
                 (run / "log.atmosphere.0000.out").write_text(log)
+                if case == "RGNODIAG":  # MPAS's one message, as it stands in the log; none, and one more, are found
+                    message = "Beginning MPAS-atmosphere Error Log File for task       0 of       1\n\nERROR: Stream diagnostics does not exist in call to MPAS_stream_mgr_get_property().\n"
+                    for text in ("", message + "ERROR: another\n", message + "CRITICAL ERROR: another\n"):
+                        (run / "log.atmosphere.0000.err").write_text(text)
+                        with self.assertRaises(ValueError):
+                            cases.validate_forms(trial)
+                    (run / "log.atmosphere.0000.err").write_text(message)
                 cases.validate_forms(trial)
                 wrong = [log + "Begin timestep x\n"]  # a step too many, and for the clock the warning where it must not be or none where it must
                 if case in ends:
