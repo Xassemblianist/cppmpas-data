@@ -1,6 +1,6 @@
 # References on other rank counts
 
-`PARALLEL_CASES` of 2, 3, 8, 16, 48 and 100 MPI ranks (`ci/cases.py` `RANK_CASES`, `SIZED_PARTITIONS`). What the number of
+`PARALLEL_CASES` of 2, 3, 8, 16, 32, 48 and 100 MPI ranks (`ci/cases.py` `RANK_CASES`, `SIZED_PARTITIONS`). What the number of
 ranks changes in MPAS-Atmosphere 8.4.2 is the block of each rank: the local order of its elements, its halo lists, and
 the number of columns its physics loops run over (`its..ite` = the owned cells), on which the vector and scalar parts of
 the loops gfortran vectorises depend. There is no floating-point sum over the ranks. These cases choose the blocks for that.
@@ -18,6 +18,7 @@ the loops gfortran vectorises depend. There is no floating-point sum over the ra
 | SCP48 | SC | one block of every size 1 .. 40, and eight of 3407 or 3408 |
 | MWP100 | MW | 100 blocks of 16 cells |
 | SCP16, MWP8, JWP16 | SC, MW, JW | NCAR's METIS partitions `graph.info.part.N` of the case archives |
+| SCP32 | SC | the same: 16 blocks of 900 cells and 16 of 855; the supercell run of NCAR's tutorial (32 MPI tasks) |
 
 RGN and RGCPN are RG24's and RGCP24's packages (`mesoscale_reference` and `convection_permitting` on x1.10242) with
 steps 0-10, a 6 h forecast (history and diagnostics every 3 h, one restart at 03:10) and the restart phase from the 03:10

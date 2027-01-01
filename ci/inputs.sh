@@ -125,7 +125,7 @@ case "$mode" in
                 RGLRP2|RGLRP3|RGLRP6|RGCPLP3|RGCPLRP6|RGLP8|RGLRP8|RGIAUP3) ids=(RG RGL) ;;
                 MWP8|MWP100) ids=(MW) ;;
                 JWP16|JWIDR2) ids=(JW) ;;
-                SCP16|SCP48) ids=(SC) ;;
+                SCP16|SCP32|SCP48) ids=(SC) ;;
                 *ML60) ids=(RG RGL RG60) ;;  # the option sets off the mesh they ran on (OFF_CASES of ci/cases.py)
                 *M60) ids=(RG RG60) ;;
                 *M120) ids=(RG RG120) ;;

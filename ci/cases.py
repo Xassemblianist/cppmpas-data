@@ -911,7 +911,7 @@ SWAP_GIB.update({case: SWAP_GIB["RGV48"] for case in VR48_CASES + tuple(VR48_PAR
 #   P3, P8          blocks of nearly equal size, with every remainder of the owned count by 4
 #   P16             41 .. 4007 owned cells
 #   P48, SCP48      one block of every size 1 .. 40 and eight large ones
-# SCP16, MWP8 and JWP16 read NCAR's own METIS partitions of the case archives.
+# SCP16, SCP32, MWP8 and JWP16 read NCAR's own METIS partitions of the case archives; SCP32 is the supercell run of NCAR's tutorial.
 RANK_CASES = {"RGN": "RG24", "RGCPN": "RGCP24"}
 CASES.update({case: CASES[base] for case, base in RANK_CASES.items()})
 RG_CASES += tuple(RANK_CASES)
@@ -947,7 +947,7 @@ SIZED_PARTITIONS = {
     "SCP48": every_size(28080),
 }
 RANK_PARALLEL = {case: (case[:case.rindex("P")], len(sizes)) for case, sizes in SIZED_PARTITIONS.items()}
-RANK_PARALLEL.update({"MWP8": ("MW", 8), "SCP16": ("SC", 16), "JWP16": ("JW", 16)})
+RANK_PARALLEL.update({"MWP8": ("MW", 8), "SCP16": ("SC", 16), "SCP32": ("SC", 32), "JWP16": ("JW", 16)})
 PARALLEL_CASES.update(RANK_PARALLEL)
 CASES.update({case: CASES[base] for case, (base, _) in RANK_PARALLEL.items()})
 SWAP_GIB.update({case: 16 for case, (_, ranks) in RANK_PARALLEL.items() if ranks >= 16})
