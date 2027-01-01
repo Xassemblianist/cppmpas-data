@@ -2758,10 +2758,11 @@ for _case, (_base, _dt, _steps, _first) in FINER_STEPS.items():
     if _base in ("RG60R", "RGCP60"):  # 163842 cells: one trial a job
         ONE_TRIAL_CASES += (_case,)
         SWAP_GIB[_case], DISK_GIB[_case] = 48, 48 if _base == "RGCP60" else DISK_GIB[_base]
-# The same steps on 4 ranks, with rg_partition's longitude sectors
+# The same steps on 4 ranks: METIS's blocks of RGCPF03P4, and rg_partition's longitude sectors of x1.40962
 FINER_RANKS = {"RGCPF03S15P4": "RGCPF03S15", "RG120D10P4": "RG120D10", "RGCP120D10P4": "RGCP120D10"}
 for _case, _base in FINER_RANKS.items():
     PARALLEL_CASES[_case], CASES[_case], SWAP_GIB[_case] = (_base, 4), CASES[_base], 16
+METIS_PARTITIONS["RGCPF03S15P4"] = METIS_PARTITIONS["RGCPF03P4"]
 
 # ---- The supercell with 40 thin or uneven layers (ci/sclev/README.md); none has run ------
 # case: the case whose set-up it takes, the thicknesses in m from the surface up. Its init runs a patched init_atmosphere_model (levels.py)

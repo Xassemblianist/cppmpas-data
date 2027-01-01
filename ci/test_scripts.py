@@ -2157,7 +2157,7 @@ exec {shutil.which('rm')} "$@"
         self.assertEqual(cases.NCA_CASES["RGKFD15"], 1800)
 
     def test_finer_steps(self):
-        """ci/rgbetween: the finer meshes' steps keep the base's mesh, area and boundaries of six hours; 60 km runs one trial a job; the ranks' blocks are sectors"""
+        """ci/rgbetween: the finer meshes' steps keep the base's mesh, area and boundaries of six hours; 60 km runs one trial a job; the blocks are RGCPF03P4's or sectors"""
         inputs = (CI / "inputs.sh").read_text()
         for case, (base, dt, steps, first) in cases.FINER_STEPS.items():
             self.assertEqual(cases.BETWEEN_STEPS[case], (base, dt, steps, first))
@@ -2177,7 +2177,8 @@ exec {shutil.which('rm')} "$@"
         for case, base in cases.FINER_RANKS.items():
             self.assertEqual((cases.PARALLEL_CASES[case], cases.CASES[case]), ((base, 4), cases.CASES[base]), case)
             self.assertIn(base, cases.BETWEEN_STEPS)
-            self.assertFalse(case in cases.SIZED_PARTITIONS or case in cases.METIS_PARTITIONS, case)
+            self.assertNotIn(case, cases.SIZED_PARTITIONS)
+            self.assertEqual(cases.METIS_PARTITIONS.get(case), cases.METIS_PARTITIONS["RGCPF03P4"] if case == "RGCPF03S15P4" else None, case)
             self.assertRegex(inputs, rf"[ |]{case}[|)]")
 
     def test_between_ranks(self):

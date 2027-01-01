@@ -41,7 +41,7 @@ Other steps that ordinary runs take (`USUAL_STEPS`), in the same form. None has 
 
 On the limited area (`RESTART_STEPS`): RGLS600 and RGCPLS600 with 600 s, checkpoint after step 5; RGLS360 and RGCPLS360 with 360 s, after step 7; 12 steps, the boundaries of 00 and 06 UTC.
 
-Steps of finer meshes (`FINER_STEPS`), in the same form, and three of the steps on 4 ranks in longitude sectors (`FINER_RANKS`). None has run.
+Steps of finer meshes (`FINER_STEPS`), in the same form, and three of the steps on 4 ranks (`FINER_RANKS`): RGCPF03S15P4 with RGCPF03P4's blocks (1089, 1120, 1080 and 1086 cells), the two of 120 km in longitude sectors (10241, 10241, 10240 and 10240). None has run.
 
 | Case | Base | `config_dt` (s) | Steps | Checkpoint after step |
 | --- | --- | --- | --- | --- |
