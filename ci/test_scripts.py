@@ -3362,7 +3362,7 @@ exec {shutil.which('rm')} "$@"
         self.assertNotIn("went on", made.stdout)
 
     def test_cut_made(self):
-        """The tool of the package cuts the mesh the job made; another number of cells is refused, and the global file goes."""
+        """The tool of the package cuts the mesh the job made; another number of cells is refused, and the global file and the tool go."""
         tool = self.path / "MPAS-Limited-Area" / "create_region"
         tool.parent.mkdir()
         package = self.path / "package"
@@ -3375,7 +3375,7 @@ exec {shutil.which('rm')} "$@"
             (package / "x1.72252.static.nc").write_text("mesh")
             if cells == 20018:
                 cases.cut_made(package, "RGL90")
-                self.assertEqual(sorted(p.name for p in package.iterdir()), [cases.REGION_TOOL, "rgl90.graph.info", "rgl90.static.nc"])
+                self.assertEqual(sorted(p.name for p in package.iterdir()), ["rgl90.graph.info", "rgl90.static.nc"])
             else:
                 self.assertRaisesRegex(ValueError, "20003 cells", cases.cut_made, package, "RGL90")
 
@@ -3647,7 +3647,8 @@ exec {shutil.which('rm')} "$@"
         tool.mkdir()
         (tool / "gh").write_text('#!/bin/bash\nwhile (( $# )); do if [[ $1 == --pattern ]]; then echo "$2" >> "$GOT"; fi; shift; done\n')
         (tool / "sha256sum").write_text("#!/bin/bash\ncat > /dev/null\n")
-        for name in ("gh", "sha256sum"):
+        (tool / "curl").write_text('#!/bin/bash\necho "curl:${!#}" >> "$GOT"\n')
+        for name in ("gh", "sha256sum", "curl"):
             (tool / name).chmod(0o755)
 
         def fetched(case):
@@ -3661,6 +3662,16 @@ exec {shutil.which('rm')} "$@"
             self.assertEqual({name for name in names if name.endswith(".wps")}, {name for name, _ in cases.LBC_CASES[case][1]}, case)
             self.assertTrue(cases.CASES[case][1] in names and "rgl_static.tar.gz" not in names, case)
         self.assertIn("rg-gfs-20261012T12.wps", fetched("RGCPL60"))
+
+        # MPAS-Limited-Area has no licence: every case that reads it takes it from its own address, never from the release, and nothing else does so
+        name = cases.make_mesh.CUT_ARCHIVES[0]
+        address, = (line.split("\t")[2] for line in (CI / "upstream.tsv").read_text().splitlines() if line.split("\t")[1:2] == [name])
+        self.assertEqual(address, "https://codeload.github.com/MPAS-Dev/MPAS-Limited-Area/tar.gz/657d8970f67b612b5085fce19380fadb1d3f3693")
+        for case in ("RGL", "RGL30", "RGL60", "RGL90", "RGCPVL", "RGLBC3", "RGTUL60"):
+            names = fetched(case)
+            self.assertEqual({x for x in names if x.startswith("curl:")}, {"curl:" + address}, case)
+            self.assertNotIn(name, names, case)
+        self.assertFalse([x for x in fetched("RGTUT") if x.startswith("curl:")])
 
 
 if __name__ == "__main__":

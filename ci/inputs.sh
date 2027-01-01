@@ -3,7 +3,9 @@
 # ci/inputs.sh build DEST | ci/inputs.sh cases DEST ID...
 # Downloads the pinned tarballs of the given role(s) from this repository's `inputs` release into DEST
 # and checks each against ci/upstream.sha256. ci/upstream.tsv records where each tarball came from;
-# the workflows never fetch from those URLs because GitHub's generated archives are not byte-stable.
+# the workflows do not fetch from those URLs, because GitHub's generated archives are not promised to be byte-stable, but for
+# MPAS-Limited-Area: it has no licence that lets this repository hand it on. If its archive ever comes with other bytes, the check
+# below stops every case with a cut region; then compare the files with commit 657d897 and pin the new SHA-256.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 mode=${1:?use build, cases or region}
@@ -155,9 +157,10 @@ unread=" "
 if [[ "$mode" == region ]]; then unread=" rgl_static.tar.gz rg-gfs-20261012T06.wps rg-gfs-20261012T12.wps rg-gfs-20261012T18.wps rg-gfs-20261013T00.wps "; fi
 if [[ "$mode" == cases && ( "$*" == RGL30 || "$*" == RGCPL30 ) ]]; then unread=" rgl_static.tar.gz rg-gfs-20261012T12.wps rg-gfs-20261012T18.wps rg-gfs-20261013T00.wps "; fi
 (( ${#roles[@]} > 0 )) || { echo "No case IDs given" >&2; exit 2; }
+upstream=" mpas-limited-area-657d897.tar.gz "  # from its own address
 mkdir -p "$dest"
 fetched=()
-while IFS=$'\t' read -r -u 3 role file _url; do
+while IFS=$'\t' read -r -u 3 role file url; do
     [[ -z "$role" || "$role" == \#* ]] && continue
     [[ " ${roles[*]} " == *" $role "* && "$unread" != *" $file "* ]] || continue
     digest=$(awk -v f="$file" '$2 == f && NF == 2 {print $1}' "$root/ci/upstream.sha256")
@@ -165,7 +168,11 @@ while IFS=$'\t' read -r -u 3 role file _url; do
         echo "Missing or invalid SHA-256 for $file in ci/upstream.sha256" >&2
         exit 1
     fi
-    gh release download inputs --repo "${GITHUB_REPOSITORY:?}" --pattern "$file" --dir "$dest" < /dev/null
+    if [[ "$upstream" == *" $file "* ]]; then
+        curl -fsSL --retry 5 --retry-all-errors -o "$dest/$file" "$url" < /dev/null
+    else
+        gh release download inputs --repo "${GITHUB_REPOSITORY:?}" --pattern "$file" --dir "$dest" < /dev/null
+    fi
     printf '%s  %s\n' "$digest" "$dest/$file" | sha256sum -c -
     fetched+=("$role")
 done 3< "$root/ci/upstream.tsv"

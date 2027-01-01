@@ -2161,6 +2161,7 @@ def cut_made(package, case):
         for name in names:
             print(f"{case}: {make_mesh.sha256(work / name)}  {name}", flush=True)
             shutil.move(work / name, package / name)
+    (package / REGION_TOOL).unlink()  # the package is published, the tool has no licence
 
 
 def region_facts(case, downloads, out):
