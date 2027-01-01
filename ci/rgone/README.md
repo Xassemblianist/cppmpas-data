@@ -28,7 +28,7 @@ One change each to a case that has been run. Not run yet.
 | RGLRK3 | RGL, with RGDYL's phases | the same | the lateral boundaries at a third of the step (2329-2332, 2451-2468, 2704) and the split transport's density weight of a third (4752) |
 | SCMPT | SC | `config_microphysics_top = 8000.0` | Kessler's `qc`, `qr` and `rt_diabatic_tend` set to 0 above it (`mpas_atmphys_interface.F:938-946`) |
 | SCBUK | SC | `config_bucket_update = '00:05:00'`, `config_bucket_rainnc = 0.1` | nothing: without a convection scheme `l_acrain` stays false (`mpas_atmphys_manager.F:344`, 709), so `rainnc` passes 0.1 mm and `i_rainnc` stays 0 |
-| SCTKESP | SCTKE | `config_split_dynamics_transport = true`, `config_dynamics_split_steps = 3` | the TKE's production and the scalars' mixing in the first of three dynamics steps alone (`mpas_atm_dissipation_models.F:440`, 1334) |
+| SCTKESP | SCTKE | `config_split_dynamics_transport = true`, `config_dynamics_split_steps = 3` | the TKE's production and the scalars' horizontal mixing in the first of three dynamics steps alone (`mpas_atm_dissipation_models.F:440`, 1334), their vertical mixing in each of them (:1559) |
 | RGLESV | RGN | `config_les_model = '3d_smagorinsky'`, `config_les_surface = 'varying'`, `config_mix_scalars = true` | the surface layer's `ustm`, `hfx` and `qfx` as the lowest fluxes of the LES model's vertical mixing (`mpas_atm_dissipation_models.F:918-923`, 1532-1534). Whether MPAS is stable with it at 240 km is not known |
 
 **RGLUS has `config_relax_zone_divdamp_coef = 2.0`.** What was seen: with the default 6.0 MPAS 8.4.2 itself fails without the split on RGL's mesh, at 360 s (runs 52366004973,

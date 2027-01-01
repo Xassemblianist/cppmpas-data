@@ -1,7 +1,7 @@
 name	base	namelist	streams	config_dt	steps	keep	history	restart	ranks	partition	precisions	device	witness	source
 RGDT3	RG	-	base	180	12	1,2,10	2160	12+0	1	even	64,32	GPU	differs:STATE@1	18
 RGCPDT6	RGCP	-	base	360	12	1,2,10	4320	12+0	1	even	64,32	GPU	differs:STATE@1	13
-RGD12	RGN	-	base	720	12	1,2,10	8640	12+0	1	even	64,32	CPU	differs:STATE@1	-
+RGD12	RGN	-	base	720	12	steps	8640	6+6	1	even	64,32	CPU	differs:STATE@1	-
 RGCPD15	RGCPN	-	base	900	12	1,2,10	10800	12+0	1	even	64,32	CPU	differs:STATE@1	-
 RGDYA	RGN	config_smdiv=0.0875 config_visc4_2dsmag=0.0435 config_coef_3rd_order=0.3175 config_smagorinsky_coef=0.1775 config_del4u_div_factor=7.3 config_apvm_upwinding=0.6175 config_epssm=0.0775 config_zd=17321.7 config_xnutr=0.1375 config_epssm_minimum=0.1325 config_epssm_maximum=0.4325 config_epssm_transition_bottom_z=11234.5 config_epssm_transition_top_z=23456.7	base	600	36	steps	10800	19+17	1	even	64,32	CPU	differs:u@10	-
 RGPDF	RGN	config_monotonic=false config_positive_definite=true	base	600	36	steps	10800	19+17	1	even	64,32	CPU	differs:qv@10	-
@@ -11,6 +11,6 @@ RGMPT	RG	config_microphysics_top=15000.0	base	600	36	steps	10800	19+0	1	even	64,
 RGOVLM	RG	config_radt_cld_overlap=maximum	base	600	36	steps	10800	19+0	1	even	64,32	CPU	differs:theta@10	-
 RGP2	RG	-	base	600	12	steps	3600	7+0	2	sectors	64,32	CPU	same	-
 RGP4	RG	-	base	600	12	steps	3600	7+0	4	sectors	64,32	CPU	same	-
-RGNP6	RGN	-	base	600	36	steps	10800	19+17	6	41,1546,1547,1549,1551,4008	64,32	CPU	same	-
+RGNP6	RGN	-	base	600	36	steps	10800	19+17	6	1262,1500,1501,1603,1815,2561	64,32	CPU	same	-
 RGN	RG	-	base	600	36	steps	10800	19+17	1	even	64,32	CPU	same	-
 RGCPN	RGCP	-	base	600	36	steps	10800	19+17	1	even	64,32	CPU	same	-
