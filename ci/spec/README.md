@@ -60,7 +60,7 @@ the archive partition length, still run at staging.
 To refresh [registry.json](registry.json) from the pinned source, run
 
 ```sh
-python3 ci/spec/extract.py ~/sidework/mpas_src/src
+python3 ci/spec/extract.py "$MPAS_SRC/src"   # MPAS_SRC: a checkout of MPAS-Model at the pinned revision
 ```
 
 The table records the revision and SHA-256 of each file read. It includes

@@ -290,9 +290,9 @@ class Cases(unittest.TestCase):
             spec.load(c, path)
 
     def test_source(self):
-        src = Path("~/sidework/mpas_src/src").expanduser()
-        if not src.exists():
-            self.skipTest("source unavailable")
+        if "MPAS_SRC" not in os.environ:
+            self.skipTest("MPAS_SRC does not name MPAS's source")
+        src = Path(os.environ["MPAS_SRC"]) / "src"
         self.assertEqual(REG, extract.extract(src))
         with mock.patch.object(spec, "SOURCE", self.path / "absent"):
             for case in c.GENERATED.values():
