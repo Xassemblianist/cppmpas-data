@@ -34,6 +34,7 @@ CPPMPAS's side, by mutants against these references. References are to MPAS 8.4.
 | `RGSSTC` | RGSSTT with a restart at 18:00 | the restart run reads the file of its own day, then the next day's |
 | `RGFLT1` | RGR's cold start from an init file with `theta` alone in single precision (double precision build only) | widens that field only |
 | `RGAPH` | RGAPX, but the restart run's stream lacks `hfx`, which the file has between its other variables | leaves `hfx` alone |
+| `RGMON` | RGR: the User's Guide's 5.3.3 as the `diagnostics` stream (`filename_interval="01-00_00:00:00"`, a `reference_time` in 2014, single precision, `append`), and `output` with a file a year whose year turns an hour after the start | names a file after the start of its month or year (`mpas_stream_manager.F:4136-4199`, `mpas_timekeeping.F:1849-1932`); the restart run appends to the month's file |
 | `RGWA`, `RGCPWA` | RG, RGCP: the `diagnostics` stream every step, with `relhum` and `refl10cm` | the diagnostics alarm in every step from the first on |
 | `MWDIAG`, `JWDIAG` | MW, JW: MPAS's default `diagnostics` stream every 3 steps, 12 steps | calls the diagnostics manager without a physics suite too (`mpas_atm_core.F:692-694, 855-856`) |
 | `RGINTOK` | RG, 12 steps: the `input` stream's template `x1.$M242.init.nc` | expands it for the mesh and for the state (`mpas_atm_core.F:129-151`); only October's name exists |

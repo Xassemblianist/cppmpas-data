@@ -1523,6 +1523,7 @@ FORM_CASES = {
     "RGREC30": ("RGR", 12, None), "RGTSN": ("RGR", 6, (6, 12)), "RGAPX": ("RGR", 12, (6, 12)), "RGRATT": ("RGR", 12, (6, 12)),
     "RGPIOP4": ("RGR24P4", 12, (6, 12)), "RGPIOSP4": ("RGR24P4", 12, (6, 12)), "RGPIODP4": ("RGR24P4", 12, (6, 12)),
     "RGSSTH": ("RGSST", 60, None), "RGSSTM": ("RGSST", 36, None), "RGSSTC": ("RGSST", 90, (90, 36)), "RGFLT1": ("RGR", 12, None),
+    "RGMON": ("RGR", 12, (6, 12)),  # files a month and a year long
     "RGAPH": ("RGR", 12, (6, 12)), "RGWA": ("RGR", 6, None), "RGCPWA": ("RGCP", 6, None), "MWDIAG": ("MW", 12, None), "JWDIAG": ("JW", 12, None)}
 FORM_SURFACE = ("RGSSTI", "RGSSTT", "RGSSTF", "RGSSTC")  # the surface file cut into several
 FORM_EARLY = {"RGSSTF": 3 * 3600, "RGSSTH": 3600}  # s from the surface stream's reference_time to the start
@@ -4519,6 +4520,15 @@ def prepare_forms(case, trial):
         if case == "RGDIR":
             output.set("filename_template", "out/history/history.$Y-$M-$D_$h.$m.$s.nc")
             diagnostics.set("filename_template", "out/diag.$Y-$M-$D_$h.$m.$s.nc")
+        if case == "RGMON":
+            # the User's Guide's 5.3.3: a file a month, counted from the first of a month of another year, appended to; and a file a
+            # year whose year turns an hour after the start, so that the run writes two
+            for name, value in (("filename_template", "diagnostics.$Y-$M.nc"), ("filename_interval", "01-00_00:00:00"), ("reference_time", "2014-01-01_00:00:00"),
+                                ("precision", "single"), ("clobber_mode", "append"), ("output_interval", duration(6 * dt))):
+                diagnostics.set(name, value)
+            turn = start + timedelta(seconds=6 * dt)
+            for name, value in (("filename_template", "history.$Y-$M-$D_$h.$m.$s.nc"), ("filename_interval", "01-00-00_00:00:00"), ("reference_time", stamp_of(turn.replace(year=2011)))):
+                output.set(name, value)
         if case == "RGREC30":  # the diagnostics alarm every 30 minutes, the streams every hour: refl10cm_1km_max is the largest of both
             output.set("record_interval", duration(3 * dt))
             diagnostics.set("output_interval", duration(6 * dt))
@@ -4601,7 +4611,7 @@ def prepare_forms(case, trial):
         tree = ET.parse(path)
         stream(tree.getroot(), "output").set("precision", "single")
         tree.write(path, encoding="unicode")
-    if case in ("RGAPX", "RGAPH"):  # MPAS reports the records of the forecast that `append` leaves as they are, in log.*.err, and goes on
+    if case in ("RGAPX", "RGAPH", "RGMON"):  # MPAS reports the records of the forecast that `append` leaves as they are, in log.*.err, and goes on
         plan["allow_errors"] = [RESTART_PHASE]
     plan.update(case=case, base_case=base, forecast_steps=steps, forecast_seconds=steps * dt, restart_template=template, steps_per_run=again[1] if again else steps,
                 phases=[p for p in plan_phases(plan) if p in INIT_CORE_PHASES + ("tables",)] + ["forecast"] + ([RESTART_PHASE] if again else []))
@@ -4779,6 +4789,9 @@ def stage_forms(trial, phase):
                 for v in o.variables.values():
                     if v.dtype in ("f4", "f8"):
                         v[...] = v[...] * 0.5
+    if case == "RGMON" and phase == RESTART_PHASE:
+        for path in (trial / "forecast").glob("diagnostics.*.nc"):
+            shutil.copyfile(path, run / path.name)
     if case == "RGAPH" and phase == RESTART_PHASE:
         shutil.copyfile(trial / "forecast" / "history.nc", run / "history.nc")
     if case == "RGLONE":
@@ -5129,6 +5142,16 @@ def validate_forms(trial):
             for place in ("out/history/history.*.nc", "out/diag.*.nc", "rst/restart.*.nc"):
                 if not [p for p in (trial / phase).glob(place) if not p.is_symlink()]:
                     raise ValueError(f"{case} {phase}: nothing at {place}")
+    if case == "RGMON":
+        start = form_start(trial)
+        hour = lambda n: stamp_of(start + timedelta(seconds=6 * n * int(plan["dt_seconds"])))
+        turn = start + timedelta(seconds=6 * int(plan["dt_seconds"]))
+        names = [f"history.{stamp_of(turn.replace(year=turn.year - back)).replace(':', '.')}.nc" for back in (1, 0)]
+        month = f"diagnostics.{start:%Y-%m}.nc"
+        for phase, files in (("forecast", {names[0]: [0], names[1]: [1, 2], month: [0, 1, 2]}), (RESTART_PHASE, {names[1]: [2, 3], month: [0, 1, 2, 3]})):
+            found = {p.name: records(p) for p in (trial / phase).glob("*.nc") if not p.is_symlink() and p.name.startswith(("history.", "diagnostics."))}
+            if found != {name: [hour(n) for n in at] for name, at in files.items()}:
+                raise ValueError(f"{case} {phase}: the files hold {found}")
     if case == "RGAPH":
         with nc.Dataset(trial / RESTART_PHASE / "history.nc") as data, nc.Dataset(trial / "forecast" / "history.nc") as first:
             for d in (data, first):
