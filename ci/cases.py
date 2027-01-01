@@ -1523,6 +1523,7 @@ FORM_CASES = {
     "RGREC30": ("RGR", 12, None), "RGTSN": ("RGR", 6, (6, 12)), "RGAPX": ("RGR", 12, (6, 12)), "RGRATT": ("RGR", 12, (6, 12)),
     "RGPIOP4": ("RGR24P4", 12, (6, 12)), "RGPIOSP4": ("RGR24P4", 12, (6, 12)), "RGPIODP4": ("RGR24P4", 12, (6, 12)),
     "RGSSTH": ("RGSST", 60, None), "RGSSTM": ("RGSST", 36, None), "RGSSTC": ("RGSST", 90, (90, 36)), "RGFLT1": ("RGR", 12, None),
+    "RGABS": ("RGR", 12, (6, 12)),  # output under an absolute path
     "RGMON": ("RGR", 12, (6, 12)),  # files a month and a year long
     "RGAPH": ("RGR", 12, (6, 12)), "RGWA": ("RGR", 6, None), "RGCPWA": ("RGCP", 6, None), "MWDIAG": ("MW", 12, None), "JWDIAG": ("JW", 12, None)}
 FORM_SURFACE = ("RGSSTI", "RGSSTT", "RGSSTF", "RGSSTC")  # the surface file cut into several
@@ -4354,6 +4355,10 @@ def validate_streams(trial):
         print(phase, *sorted(p.name for p in (trial / phase).glob("*.nc") if not p.is_symlink()), flush=True)
 
 
+def absolute_output(phase):
+    return f"/var/tmp/mpas_rgabs_{FLAVOUR}_{phase}"
+
+
 def form_start(trial):
     text = nml_value((trial / "package" / "namelist.atmosphere").read_text(), "config_start_time")
     return datetime.strptime(re.sub("^0000-", "2000-", text), "%Y-%m-%d_%H:%M:%S")
@@ -4520,6 +4525,9 @@ def prepare_forms(case, trial):
         if case == "RGDIR":
             output.set("filename_template", "out/history/history.$Y-$M-$D_$h.$m.$s.nc")
             diagnostics.set("filename_template", "out/diag.$Y-$M-$D_$h.$m.$s.nc")
+        if case == "RGABS":  # stage_forms makes the first directory a link into the run's own
+            output.set("filename_template", absolute_output(phase) + "/out/history/history.$Y-$M-$D_$h.$m.$s.nc")
+            diagnostics.set("filename_template", absolute_output(phase) + "/diag.$Y-$M-$D_$h.$m.$s.nc")
         if case == "RGMON":
             # the User's Guide's 5.3.3: a file a month, counted from the first of a month of another year, appended to; and a file a
             # year whose year turns an hour after the start, so that the run writes two
@@ -4789,6 +4797,12 @@ def stage_forms(trial, phase):
                 for v in o.variables.values():
                     if v.dtype in ("f4", "f8"):
                         v[...] = v[...] * 0.5
+    if case == "RGABS":  # the files of an absolute path stay with the run's others; both trials have one text of the streams
+        (run / "absolute").mkdir(exist_ok=True)
+        link = Path(absolute_output(phase))
+        if link.is_symlink():
+            link.unlink()
+        link.symlink_to((run / "absolute").resolve())
     if case == "RGMON" and phase == RESTART_PHASE:
         for path in (trial / "forecast").glob("diagnostics.*.nc"):
             shutil.copyfile(path, run / path.name)
@@ -5141,6 +5155,11 @@ def validate_forms(trial):
         for phase in ("forecast", RESTART_PHASE):
             for place in ("out/history/history.*.nc", "out/diag.*.nc", "rst/restart.*.nc"):
                 if not [p for p in (trial / phase).glob(place) if not p.is_symlink()]:
+                    raise ValueError(f"{case} {phase}: nothing at {place}")
+    if case == "RGABS":
+        for phase in ("forecast", RESTART_PHASE):
+            for place in ("absolute/out/history/history.*.nc", "absolute/diag.*.nc"):
+                if not list((trial / phase).glob(place)):
                     raise ValueError(f"{case} {phase}: nothing at {place}")
     if case == "RGMON":
         start = form_start(trial)
