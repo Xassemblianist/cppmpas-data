@@ -285,17 +285,19 @@ class Scripts(unittest.TestCase):
             for path in [root / mesh, *root.glob("namelist.*"), *root.glob("streams.*")]:
                 out.add(path, path.name)
         runs = {"RGSCA": 2, "RGVEL": 2, "RGNL101": 12, "RGCPNL101": 12, "RGTH": 12, "RGINTOK": 12,
-                "RGR24TS": 144, "RGSTRAEX": 24, "RGR24MULT": 73, "MWSTR": 10, "MWPER": 10, "RGRQUOTE": 12, "RGSNDCR": 12,
+                "RGR24TS": 144, "RGSTRAEX": 24, "RGR24MULT": 73, "MWSTR": 10, "MWPER": 10, "RGRQUOTE": 12, "RGRCR": 12, "RGSNDCR": 12,
                 "RGRECSFC": 33, "RGSFCZERO": 6, "RGSUSROT": 38, "RGSUSREF": 38, "RGSUSDATE": 38, "RGSSTROT": 65, "RGSSTREF": 35, "RGSSTTOK": 12}
         whole = ["x1.10242.sfc_update.nc"]
         names = {"RGSUSDATE": ["sfc.2026-10-12.nc"], "RGSUSROT": [f"sfc.2026-10-12_{h}.00.00.nc" for h in ("00", "06")],
                  "RGSSTROT": [f"surface.{h}.nc" for h in ("00", "06", "12")], "RGSUSREF": whole, "RGRECSFC": whole, "RGSSTREF": whole, "RGSSTTOK": whole}
-        for case, times in {"RGDATE": ("2026-10-12", "2026-10-13_0:0:0"), "RGDATE2": ("2026-10-12_0:0:0", "2026-10-13")}.items():
+        for case, times in {"RGDATE": ("2026-09-08", "2026-9-9_0:0:0"), "RGDATE2": ("2026-9-8_0:0:0", "2026-09-09")}.items():
             with self.subTest(case):
                 cases.prepare(case, root, root, root / case)
                 nml = (root / case / "forecast" / "namelist.atmosphere").read_text()
                 self.assertEqual(tuple(cases.nml_value(nml, f"config_{x}_time") for x in ("start", "stop")), times)
                 self.assertEqual(cases.nml_value(nml, "config_run_duration"), "none")
+                init = (root / case / "init" / "namelist.init_atmosphere").read_text()
+                self.assertEqual(cases.nml_value(init, "config_start_time"), "2026-09-08_00:00:00")
         for case, steps in runs.items():
             with self.subTest(case):
                 trial = root / case
@@ -336,15 +338,17 @@ class Scripts(unittest.TestCase):
                     text = (cold / plan["soundings"]["locations"]).read_bytes()
                     self.assertEqual(text.count(b"\r\n"), text.count(b"\n"))
                     self.assertEqual(text.replace(b"\r\n", b"\n"), (CI / "rgsnd" / plan["soundings"]["locations"]).read_bytes())
-                if case == "RGRQUOTE":
+                if case in ("RGRQUOTE", "RGRCR"):
                     cases.stage_forms(trial, cases.RESTART_PHASE)
-                    self.assertEqual((resume / "restart_timestamp").read_bytes(), b"\r\n '2026-10-12_01:00:00'\r\n")
+                    self.assertEqual((resume / "restart_timestamp").read_bytes(), b"\r\n '2026-10-12_01:00:00'\r\n" if case == "RGRQUOTE" else b" 2026-10-12_01:00:00\r\n")
                     again = ET.parse(resume / "streams.atmosphere").getroot()
                     self.assertEqual(cases.stream(again, "restart").get("output_interval"), "none")
                     self.assertEqual(cases.nml_value((resume / "namelist.atmosphere").read_text(), "config_start_time"), "file")
                 if case == "MWPER":
                     geometry = cases.stream(xml, "geometry")
-                    self.assertEqual(geometry.get("output_interval"), "initial_only")
+                    self.assertEqual(geometry.get("output_interval"), "1:00:00")
+                    self.assertLess(steps * dt, 3600)
+                    self.assertFalse([s.get("name") for s in xml if s.get("output_interval") in ("initial_only", "final_only")])
                     self.assertEqual([v.get("name") for v in geometry.findall("var")][-len(cases.PLANE_GEOMETRY):], list(cases.PLANE_GEOMETRY))
                     self.assertFalse(resume.exists())
                 if case == "RGSFCZERO":
@@ -430,7 +434,8 @@ class Scripts(unittest.TestCase):
                     spoil = lambda: late.unlink() or write(late, [start + timedelta(seconds=600 * (first + count) + 1)], ("u",))
                 elif case in alarms:
                     listed = [v.get("name") for v in cases.stream(root, "state")]
-                    self.assertEqual(listed, ["xtime", *(cases.DIAG_FIELDS[:-1] if case.endswith("MAX") else cases.DIAG_FIELDS)])
+                    self.assertEqual(listed, ["xtime", *(cases.DIAG_FIELDS[:-1] if case.endswith("MAX") or case == "RGINACTD" else cases.DIAG_FIELDS)])
+                    self.assertEqual([v.get("name") for v in cases.stream(root, "diagnostics")], ["xtime", "u"] + ["w_velocity_max"] * (case == "RGINACTD"))
                     self.assertEqual([v.get("name") for v in cases.stream(root, "output")], ["xtime", "u"])
                     _, a, b, when = {**cases.DIAG_ALARMS, **cases.OTHER_ALARMS}[case]
                     self.assertEqual((every("output"), every("diagnostics")), tuple(cases.duration(600 * n) if n else "none" for n in (a, b)))
@@ -442,6 +447,12 @@ class Scripts(unittest.TestCase):
                         if n:
                             make(name, range(0, 5, n))
                     make("state", range(5) if when == "step" else [4], cases.DIAG_FIELDS)
+                    if case == "RGINACTD":  # the last step's own maximum, without the level above nVertLevels and not below 0
+                        make("late", [4], ("w_velocity_max",))
+                        with nc.Dataset(next(run.glob("late.*.nc")), "a") as data:
+                            data.createDimension("nVertLevelsP1", 3)
+                            data.createVariable("w", "f8", ("Time", "nCells", "nVertLevelsP1"))[0] = [[1, 2, 9], [3, 1, 9], [-2, -1, 9], [0, 0, 9]]
+                            data["w_velocity_max"][0] = [2, 3, 0, 0]
                     for n in range(5):
                         path = run / f"state.{stamp(n).replace(':', '.')}.nc"
                         if path.is_file():
@@ -481,6 +492,16 @@ class Scripts(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         cases.validate_forms(trial)
                 (run / "log.atmosphere.0000.out").write_text(log)
+                if case == "RGINACTD":
+                    late = next(run.glob("late.*.nc"))
+                    for held in ([2, 3, 0, 4], [9, 9, 9, 9], [0, 0, 0, 0]):  # of an earlier step, with the top level, never computed
+                        with nc.Dataset(late, "a") as data:
+                            data["w_velocity_max"][0] = held
+                        with self.assertRaisesRegex(ValueError, "w_velocity_max is not the last step's"):
+                            cases.validate_forms(trial)
+                    with nc.Dataset(late, "a") as data:
+                        data["w_velocity_max"][0] = [2, 3, 0, 0]
+                    cases.validate_forms(trial)
                 spoil()
                 with self.assertRaises(ValueError):
                     cases.validate_forms(trial)
@@ -2592,6 +2613,9 @@ exec {shutil.which('rm')} "$@"
             if case in cases.SET_FORMS:
                 continue
             self.assertEqual(cases.RG_MET_NAMES[case], f"FILE:{start[:13]}")
+            if case == "RGSEP8":  # a base alone: a day whose month and day have one digit
+                self.assertEqual(start, "2026-09-08_00:00:00")
+                continue
             begin = datetime.strptime(start, "%Y-%m-%d_%H:%M:%S")
             forecast = timedelta(seconds=cases.LONG_CASES[case][0])
             if case in cases.YE_OFF:

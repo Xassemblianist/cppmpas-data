@@ -37,5 +37,6 @@ The alarm rings at the shorter of the intervals of `output` and `diagnostics`, o
 
 `RGINACTD`, `RGINACTR` (not run yet): `RGAUX` with `packages="iau"` on `diagnostics` or `restart` and `config_IAU_option = 'off'`: no file is
 written, but the alarm of `diagnostics` still sets `refl10cm_1km_max` back, and that of `restart` still writes `restart_timestamp`
-(`mpas_atm_core.F:879-902`; the packages are looked at in the write alone, `mpas_stream_manager.F:3135-3138`). `RGRECDIA`: `output` every 4 steps,
+(`mpas_atm_core.F:879-902`; the packages are looked at in the write alone, `mpas_stream_manager.F:3135-3138`). `RGINACTD`'s `diagnostics` lists
+`w_velocity_max`, which else only the stream `late` has, at the end: it holds the last step's maximum. `RGRECDIA`: `output` every 4 steps,
 `diagnostics` every 2 with `record_interval` of one, the interval of the physics' diagnostics (`mpas_atmphys_manager.F:615-645`).
