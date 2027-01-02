@@ -5149,7 +5149,7 @@ def validate_forms(trial):
             every = count
         wanted = [form_stamp(case, first + timedelta(seconds=n * dt)) for n in range(0, count + 1, every)]
         found = [stamp for path in sorted((trial / phase).rglob("restart_timestamp" if case == "RGSTRSTAMP" else "history*.nc")) if not path.is_symlink() for stamp in records(path)]
-        if case in ("RGAPX", "RGAPH") and phase == RESTART_PHASE:  # the forecast's records at steps 0, 6 and 12, then the run's own
+        if case in ("RGAPX", "RGAPH", "RGUSRP3") and phase == RESTART_PHASE:  # the forecast's records at steps 0, 6 and 12, then the run's own
             wanted = [stamp_of(start + timedelta(seconds=n * dt)) for n in range(0, again[0] + count + 1, 6)]
         if phase == RESTART_PHASE and (case in ("MWSTR", *IDEAL_RESTARTS, "RGR24MULT", "RGSUSDATE") or found == wanted[1:]):
             wanted = wanted[1:]
