@@ -2509,7 +2509,9 @@ PLANE_COPIES = {"SCY6": 6}
 # make_rain on a mesh RAIN_SCALE times SC's, 60 s, with the LES models; SCSED90: 30 times, 90 s, 12 steps (MPAS ends in NaN after half an hour)
 RAIN_CASES.update({"SCLESSED": None, "SCTKESED": None})
 RAIN_SCALES["SCSED90"] = 30
-RAIN_SCALES["SCSED129"] = 10  # 30 s: 0.19 s for each metre of the 155 m layers, as SCSED63 has
+# 15 s: the vertical diffusion is explicit, K dt / dz**2 = 500 * 15 / 155**2 = 0.31, as SCSED63's 0.30; with 30 s it was 0.62, above the limit of 0.5, and MPAS
+# ended in NaN (runs 53150646255, 53150656064)
+RAIN_SCALES["SCSED129"] = 5
 # JW on NCAR's 30-km mesh: the static file's mesh brought back to the unit sphere that init_atmosphere's case 2 reads (unit_sphere)
 JW_SPHERES = {case: ("x1.655362_static.tar.gz", "x1.655362.static.nc", "30000.0") for case in ("JW30", "JW30S180")}
 CASES.update({case: (*CASES["JW"][:2], "x1.655362.grid.nc") for case in JW_SPHERES})
@@ -2801,6 +2803,7 @@ THIN_RAIN = ("SCDZ20", "SCLESDZ250", "SCTKEDZ250", "SCY2DZ250", "SCDZ")
 RAIN_CASES.update({case: None for case in THIN_RAIN})
 RAIN_SCALES.update({case: 1 for case in THIN_RAIN})
 RAIN_RADIUS = {case: 15.0e3 for case in THIN_RAIN}
+RAIN_RADIUS["SCSED129"] = 75.0e3  # as SCSED's 300 km on a mesh 20 times SC's
 # 3 s and 250 m: Kessler splits a fall faster than 62.5 m/s, which no rain has (README); there must be rain, not a split
 RAIN_WHOLE = ("SCLESDZ250", "SCTKEDZ250", "SCY2DZ250P4", "SCY2DZ250", "SCDZP4", "SCDZ")
 LAYER_PARALLEL = {"SCY2DZ250P4": ("SCY2DZ250", 4), "SCDZ450P4": ("SCDZ450", 4), "SCDZP4": ("SCDZ", 4)}

@@ -2481,7 +2481,7 @@ exec {shutil.which('rm')} "$@"
         inputs = (CI / "inputs.sh").read_text()
         steps = {"JW": 450, "JW642": 450, "MW": 6, "SC": 3, "SCLES": 3, "SCTKE": 3, "SCSED": 3}
         levels = {"JW642L4": 4, "JW642L256": 256, "MWNL4": 4, "MWNL25": 25, "MWNL256": 256, "SCSED129": 129}
-        rain = {"SCSED90": 30, "SCSED129": 10, "SCLESSED": 20, "SCTKESED": 20}
+        rain = {"SCSED90": 30, "SCSED129": 5, "SCLESSED": 20, "SCTKESED": 20}
         plane = {"SCDT6": 2, "SCLESDT6": 2, "SCTKEDT6": 2, "SCY6": 1}
         for case, (base, lengths) in cases.IDEAL_CASES.items():
             dt = float(cases.TIME_STEP_CASES.get(case, steps[base])) * rain.get(case, 1)
@@ -2503,6 +2503,9 @@ exec {shutil.which('rm')} "$@"
             self.assertFalse(case in cases.SIZED_PARTITIONS or case in cases.METIS_PARTITIONS or case in cases.RANGE_PARTITIONS, case)
             self.assertRegex(inputs, rf"[ |]{case}[|)]")
         self.assertEqual(cases.PLANE_COPIES, {"SCY6": 6})
+        # the explicit vertical diffusion of SCSED129, 500 m2/s over 20 km / 129, is stable (MPAS ended in NaN with 30 s)
+        self.assertLess(500 * 3 * cases.RAIN_SCALES["SCSED129"] / (20000 / 129) ** 2, 0.5)
+        self.assertEqual(cases.RAIN_RADIUS["SCSED129"] / cases.RAIN_SCALES["SCSED129"], 300.0e3 / cases.RAIN_SCALE)
         self.assertLessEqual(set(cases.JW_SPHERES), set(cases.ONE_TRIAL_CASES) & set(cases.SWAP_GIB) & set(cases.DISK_GIB))
 
     def test_layer_cases(self):
