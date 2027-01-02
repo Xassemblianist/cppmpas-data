@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Read-only: in every published reference with Thompson's aerosols, nwfa and nifa above 20 km in MPAS's restart files, over
+# MPAS's own profiles (ci/aerosol_origin.py). Is a checkpoint's aerosol source (the profiles or the init file) always to be told?
+name: aerosol_origin
+on:
+  workflow_dispatch:
+    inputs:
+      tags: {description: "a regular expression of release tags", default: "^mpas842-(dbl|sgl)-rg(cp|cpcft)?tha"}
+permissions: {contents: read}
+defaults: {run: {shell: bash}}
+env: {GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}"}
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    outputs: {tags: "${{ steps.l.outputs.tags }}"}
+    steps:
+      - id: l
+        env: {RX: "${{ inputs.tags }}"}
+        run: |
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name' | grep -E "$RX" | sort | tee tags.txt
+          echo "tags=$(jq -Rnc '[inputs]' tags.txt)" >> "$GITHUB_OUTPUT"
+  measure:
+    needs: list
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy: {fail-fast: false, max-parallel: 12, matrix: {tag: "${{ fromJSON(needs.list.outputs.tags) }}"}}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m venv v && v/bin/pip -q install netCDF4 numpy
+      - env: {TAG: "${{ matrix.tag }}"}
+        run: |
+          mkdir dl x; gh release download "$TAG" -p "$TAG.tar.zst*" -D dl
+          cat dl/"$TAG".tar.zst* | zstd -dc | tar -x -C x --wildcards '*restart.[0-9]*.nc'
+          rm -r dl; cd x; find . -name 'restart.[0-9]*.nc' | sort | xargs ../v/bin/python ../ci/aerosol_origin.py | sed "s|^|$TAG	|" | tee ../out.tsv
+          test -s ../out.tsv
+      - uses: actions/upload-artifact@v4
+        with: {name: "aerosol-${{ matrix.tag }}", path: out.tsv}
