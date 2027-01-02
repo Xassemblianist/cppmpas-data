@@ -1143,7 +1143,7 @@ CASES.update({case: CASES[base] for case, base in YE_PARALLEL.items()})
 # hold both fields with and without it. RGDGP4: RGDG with every model run on 4 ranks.
 DIAG_HISTORY_FIELDS = ("cldfrac_low_UPP", "cldfrac_high_UPP", "cldfrac_tot_UPP", "dtheta_dt_mix", "tend_u_phys")
 DIAG_DIAGNOSTICS_FIELDS = ("cldfrac_mid_UPP", "dtheta_dt_mp")
-DIAG_CASES = ("RGDG", "RGCPDG")
+DIAG_CASES = ("RGDG", "RGCPDG", "RGPV")
 CASES.update({case: CASES["RG"] for case in DIAG_CASES})
 RG_CASES += DIAG_CASES
 CP_CASES += ("RGCPDG",)
@@ -1153,6 +1153,11 @@ RESTART_CASES.update({case: (10200, 10200, 10200) for case in DIAG_CASES})  # 03
 RG_PACKAGES.update({case: RG_PACKAGES["RG"] for case in DIAG_CASES})
 PARALLEL_CASES["RGDGP4"] = ("RGDG", 4)
 CASES["RGDGP4"] = CASES["RGDG"]
+# RGPV: RGDG with every field of Registry_pv.xml in its two streams, the ones that RGDG leaves out. At the top level
+# calc_gradxu_cell reads a wind that it never set (mpas_pv_diagnostics.F:1032): whether the two trials agree there, and
+# an Intel and an AMD runner, is what this case asks.
+PV_FIELDS = ("ertel_pv", "u_pv", "v_pv", "theta_pv", "vort_pv", "iLev_DT", "inTropo", "depv_dt_lw", "depv_dt_sw", "depv_dt_bl",
+             "depv_dt_cu", "depv_dt_mp", "depv_dt_mix", "depv_dt_diab", "depv_dt_fric", "depv_dt_diab_pv", "depv_dt_fric_pv")
 
 # RGPO?P4: the fields outside MPAS's default streams (ci/rgpo's and ci/rgdg's) written on 4 ranks with each scheme that
 # computes them (ci/rgpop4/README.md); STREAMS_COLD: the cold start only
@@ -3168,7 +3173,8 @@ def configure_rg(case, downloads, package):
         for name, fields in (("output", DIAG_HISTORY_FIELDS), ("diagnostics", DIAG_DIAGNOSTICS_FIELDS)):
             path = package / f"stream_list.atmosphere.{name}"
             names = path.read_text().split()
-            if set(names) & set(DIAG_HISTORY_FIELDS + DIAG_DIAGNOSTICS_FIELDS):
+            fields += PV_FIELDS if case == "RGPV" else ()
+            if set(names) & set(DIAG_HISTORY_FIELDS + DIAG_DIAGNOSTICS_FIELDS + fields):
                 raise ValueError(f"{case}: the {name} stream list already has the added fields")
             path.write_text("".join(f"{field}\n" for field in names + list(fields)))
     if case in NOAHMP_CASES:
